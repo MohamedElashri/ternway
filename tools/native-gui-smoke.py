@@ -278,6 +278,27 @@ try:
     check('terminal tabs finish drag over the terminal overlay and accept the next ordinary click')
 
     execute("""const input=document.querySelector('.terminal-host:not([hidden]) .ghostty-input');
+      const data=new DataTransfer();data.setData('text/plain',arguments[0]);
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));""",
+      r"printf '\033[2J\033[H\033[48;2;41;218;123m    \033[0mCI_IDLE_TAB\n'")
+    request('POST', f'/session/{session}/actions', {'actions':[{'type':'key','id':'terminal-paint-marker','actions':[
+        {'type':'keyDown','value':'\ue007'}, {'type':'keyUp','value':'\ue007'}]}]})
+    def idle_tab_painted():
+        return read("""
+            const host = document.querySelector('.terminal-host:not([hidden])');
+            if (!host?.querySelector('.ghostty-accessibility').textContent.includes('CI_IDLE_TAB')) return false;
+            const pixel = host.querySelector('canvas').getContext('2d').getImageData(2, 2, 1, 1).data;
+            return pixel[0] === 41 && pixel[1] === 218 && pixel[2] === 123 && pixel[3] === 255;
+        """)
+    wait(idle_tab_painted, 'first terminal tab paints its idle output')
+    click(f'.term-tab[data-tab-group="{tab_ids[1]}"]')
+    # Simulate a discarded backing store without changing the canvas dimensions or the native frame.
+    execute("const canvas=document.querySelector('.terminal-host[hidden] canvas');canvas.width=canvas.width;")
+    click(f'.term-tab[data-tab-group="{tab_ids[0]}"]')
+    wait(idle_tab_painted, 'returning to the idle tab restores the canvas before any input', timeout=5)
+    check('switching back to an idle terminal repaints its output without keyboard input')
+
+    execute("""const input=document.querySelector('.terminal-host:not([hidden]) .ghostty-input');
       input.focus();const data=new DataTransfer();data.setData('text/plain',arguments[0]);
       input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));""",
       r"sleep 1; printf '\033]2;CI_LIVE_TITLE\007\033]7;file://localhost/tmp\007'")

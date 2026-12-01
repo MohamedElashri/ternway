@@ -128,6 +128,7 @@ function indexedSearchSpans(frame: GhosttyFrame): Map<number, [number, number][]
  * Images use full compositing so changed/deleted placements never leave stale pixels. */
 export class GhosttyPaintState {
   private previous: { lines: GhosttyCell[][]; ids: string[]; cols: number; rows: number; offset: number; background: string; foreground: string; style: string; images: boolean; spans: Map<number, [number, number][]>; highlights: (Highlight[] | undefined)[] } | undefined;
+  invalidate(): void { this.previous = undefined; }
   changedRows(frame: GhosttyFrame, style: string, highlights: Map<string, Highlight[]>): Set<number> | undefined {
     const spans = indexedSearchSpans(frame), old = this.previous;
     const full = !old || old.cols !== frame.cols || old.rows !== frame.rows || old.offset !== frame.offset || old.background !== frame.background || old.foreground !== frame.foreground || old.style !== style || old.images || frame.images.length > 0;

@@ -119,6 +119,7 @@ export class TerminalSurface {
     this.canvas.addEventListener("pointerup", event => this.pointer(event, "release"));
     this.canvas.addEventListener("pointercancel", event => { if (this.nativeButton !== undefined) this.mouse(event, "release", this.nativeButton); this.nativeButton = undefined; this.selectionStart = undefined; });
     this.canvas.addEventListener("click", event => { if (opensLink(event)) void this.openLink(event).catch(() => undefined); });
+    this.canvas.addEventListener("contextrestored", () => { this.paintState.invalidate(); this.schedulePaint(); });
     this.host.addEventListener("wheel", event => {
       if (!this.frame) return; event.preventDefault();
       if (this.frame.mouse && !event.shiftKey) { this.mouse(event, "press", event.deltaY < 0 ? 3 : 4); }
@@ -166,7 +167,13 @@ export class TerminalSurface {
     if (this.host.parentElement !== layer) layer.append(this.host);
     this.host.hidden = false; this.resizeObserver.observe(this.host); this.scheduleFit(); this.schedulePaint();
   }
-  hide(): void { this.host.hidden = true; this.resizeObserver.disconnect(); }
+  hide(): void {
+    this.host.hidden = true;
+    this.resizeObserver.disconnect();
+    // The webview can discard a hidden canvas's pixels. Repaint from the
+    // cached terminal frame when this pane is shown again, even if it is idle.
+    this.paintState.invalidate();
+  }
   hasFocus(): boolean { return this.host.contains(document.activeElement); }
   setDimmed(dimmed: boolean): void { this.host.classList.toggle("dimmed", dimmed); }
   setFontSize(size: number): void {
