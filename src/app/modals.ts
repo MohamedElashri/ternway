@@ -4,7 +4,6 @@ import { renderSettingsPages, type SettingsPageContent } from "./settings-pages"
 
 import { renderThemePicker } from "./theme-picker";
 import { libraryToolsContent } from "./library-tools";
-import { transferQueueContent } from "./transfer-queue";
 import { workspaceLibraryContent } from "./workspace-library";
 import { renderAboutContent } from "./about";
 import { icon } from "../icons";
@@ -51,7 +50,6 @@ export function finishAppDialog(value: boolean): void {
 
 export function renderModal(): string {
   if (state.modal === "library-tools") return renderModalShell("Connection library", "Organize, back up and recover your connections.", libraryToolsContent(), "modal-settings modal-library");
-  if (state.modal === "transfers") return renderModalShell("Transfer queue", "Review, pause and retry file transfers.", transferQueueContent(), "modal-settings modal-library");
   if (state.modal === "workspaces") return renderModalShell("Workspaces", "Saved connections and terminal layouts for each project.", workspaceLibraryContent(), "modal-workspaces");
   if (state.modal === "server") return renderServerModal();
   if (state.modal === "workspace-tab-rename") return renderWorkspaceTabRenameModal();
@@ -86,7 +84,7 @@ function tipButton(inAbout: boolean): string {
 
 export function renderModalShell(title: string, subtitle: string, body: string, size = "", headerAction = ""): string {
   const close = `<button class="close-button" data-action="close-modal" aria-label="Close dialog"${size === "modal-about" ? " autofocus" : ""}>${icon("close")}</button>`;
-  return `<div class="backdrop" data-backdrop><div class="modal ${size}" role="dialog" aria-modal="true" aria-labelledby="modal-title"${subtitle ? ' aria-describedby="modal-subtitle"' : ""}><div class="modal-head"><div><h2 id="modal-title">${title}</h2>${subtitle ? `<p id="modal-subtitle">${subtitle}</p>` : ""}</div>${headerAction ? `<div class="modal-header-actions">${headerAction}${close}</div>` : close}</div>${body}</div></div>`;
+  return `<div class="backdrop" data-backdrop><div class="modal ${size}" role="dialog" aria-modal="true" aria-labelledby="modal-title"${subtitle ? ' aria-describedby="modal-subtitle"' : ""}><div class="modal-head">${size === "modal-server" ? `<span class="workspace-host-icon">${icon("server")}</span>` : ""}<div><h2 id="modal-title">${title}</h2>${subtitle ? `<p id="modal-subtitle">${subtitle}</p>` : ""}</div>${headerAction ? `<div class="modal-header-actions">${headerAction}${close}</div>` : close}</div>${body}</div></div>`;
 }
 
 export function renderTextInputModal(): string {
@@ -190,10 +188,40 @@ export function renderTunnelModal(): string {
 
 export function renderServerModal(): string {
   const server = state.editingServer;
-  const isEdit = Boolean(server);
-  const bastions = state.snapshot.servers.filter((candidate) => candidate.authMethod !== "openSsh" && candidate.id !== server?.id && !profileRouteContains(candidate, server?.id));
-  const route = `<div class="form-divider"><span>Connection route</span></div><label class="field"><span>Bastion host <small>optional</small></span><select name="jumpHostId"><option value="">Direct connection</option>${bastions.map((candidate) => `<option value="${escapeHtml(candidate.id)}" ${server?.jumpHostId === candidate.id ? "selected" : ""}>${escapeHtml(profileRouteLabel(candidate))}</option>`).join("")}</select><small class="field-hint">Ternway connects to this profile through the selected bastion. Bastions may use another bastion, creating a secure jump chain.</small></label>`;
-  return renderModalShell(isEdit ? "Edit connection" : "New SSH connection", isEdit ? "Update the profile without losing its saved secrets." : "Choose a host and how to sign in. You can organize the connection later.", `<form class="modal-body form-stack" data-form="server" data-connection-id="${escapeHtml(server?.id ?? "new")}"><div class="form-grid"><label class="field"><span>Display name <small>optional</small></span><input name="name" value="${escapeHtml(server?.name ?? "")}" placeholder="Uses the hostname when blank"/></label><label class="field field-wide"><span>Host or IP</span><input name="host" ${server?.authMethod === "openSsh" ? "disabled" : "required autofocus"} autocapitalize="none" spellcheck="false" value="${escapeHtml(server?.host ?? "")}" placeholder="203.0.113.10"/></label><label class="field"><span>Username</span><input name="username" ${server?.authMethod === "sshAgent" || server?.authMethod === "openSsh" ? "disabled" : "required"} value="${escapeHtml(server?.username ?? "")}" placeholder="ubuntu"/></label></div>${state.snapshot.sshConfigEntries.length ? `<label class="field"><span>Import from ~/.ssh/config</span><select data-field="ssh-config"><option value="">Choose a saved host alias…</option>${state.snapshot.sshConfigEntries.map((entry) => `<option value="${escapeHtml(entry.alias)}" ${entry.service || entry.issues?.length ? "disabled" : ""}>${escapeHtml(entry.alias)}${entry.host ? ` · ${escapeHtml(entry.host)}` : ""}</option>`).join("")}</select></label>` : ""}<div class="form-divider"><span>Authentication</span></div><div class="auth-switch"><label class="auth-option"><input type="radio" name="authMethod" value="password" ${!server || server.authMethod === "password" ? "checked" : ""}/><span>${icon("shield")}<strong>Password</strong><small>Ask when connecting or save locally</small></span></label><label class="auth-option"><input type="radio" name="authMethod" value="privateKey" ${server?.authMethod === "privateKey" ? "checked" : ""}/><span>${icon("key")}<strong>Private key</strong><small>Use a key from ~/.ssh</small></span></label><label class="auth-option"><input type="radio" name="authMethod" value="sshAgent" ${server?.authMethod === "sshAgent" ? "checked" : ""}/><span>${icon("key")}<strong>SSH agent</strong><small>Reusable identity</small></span></label><label class="auth-option"><input type="radio" name="authMethod" value="openSsh" ${server?.authMethod === "openSsh" ? "checked" : ""}/><span>${icon("terminalSmall")}<strong>OpenSSH config</strong><small>Use your config unchanged</small></span></label></div><div class="auth-fields" data-auth-fields>${renderAuthFields(server)}</div><details class="connection-options" data-managed-route ${server?.authMethod === "openSsh" ? "hidden" : ""} ${server?.jumpHostId || (server && server.port !== 22) ? "open" : ""}><summary>Connection route <small>Port and jump host</small></summary><div class="form-stack"><label class="field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="${server?.port ?? 22}"/></label>${route}</div></details><details class="connection-options" open><summary>Organization <small>Folder, tags and notes</small></summary><div class="form-stack"><label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(server?.groupName ?? "")}" placeholder="Work/Production"/><datalist id="connection-groups">${[...new Set([...(state.snapshot.connectionFolders ?? []), ...state.snapshot.servers.map(s => s.groupName).filter(Boolean)])].map(g => `<option value="${escapeHtml(g!)}"></option>`).join("")}</datalist></label><label class="field"><span>Tags <small>comma separated</small></span><input name="tags" value="${escapeHtml(server?.tags.join(", ") ?? "")}" placeholder="production, api, eu-west"/></label><label class="field"><span>Notes <small>stored locally and included in search</small></span><textarea name="notes" rows="5" placeholder="Purpose, provider, URLs, emergency steps…">${escapeHtml(server?.notes ?? "")}</textarea></label><label class="favorite-check"><input type="checkbox" name="favorite" ${server?.favorite ? "checked" : ""}/><span></span>Favorite connection</label></div></details><div class="connection-form-error inline-error" data-connection-error role="alert" hidden></div><div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><div class="modal-actions-right"><button type="button" class="button button-quiet" data-action="save-and-test">${icon("refresh")} ${server?.authMethod === "openSsh" ? "Save & open" : "Save & test"}</button><button type="submit" class="button button-primary">${isEdit ? "Save changes" : "Save connection"}</button></div></div></form>`, "modal-server");
+  const auth = server?.authMethod ?? "password";
+  const linked = auth === "openSsh";
+  const usesUsername = !linked && auth !== "sshAgent";
+  const bastions = state.snapshot.servers.filter(candidate => candidate.authMethod !== "openSsh" && candidate.id !== server?.id && !profileRouteContains(candidate, server?.id));
+  const folders = [...new Set([...(state.snapshot.connectionFolders ?? []), ...state.snapshot.servers.flatMap(item => item.groupName ? [item.groupName] : [])])];
+  const methods = [["password", "Password"], ["privateKey", "Private key"], ["sshAgent", "SSH agent"], ["openSsh", "OpenSSH config"]] as const;
+  return renderModalShell(server ? "Edit connection" : "New SSH connection", "", `
+    <form data-form="server" data-connection-id="${escapeHtml(server?.id ?? "new")}" novalidate>
+      <div class="modal-body form-stack connection-fields">
+        <label class="field"><span>Display name <small>Optional</small></span><input name="name" value="${escapeHtml(server?.name ?? "")}" placeholder="e.g. Production API"/></label>
+        <div class="connection-endpoint" data-managed-endpoint ${linked ? "hidden" : ""}>
+          <label class="field"><span>Host or IP</span><input name="host" ${linked ? "disabled" : "required autofocus"} autocapitalize="none" spellcheck="false" value="${escapeHtml(linked ? "" : server?.host ?? "")}" placeholder="server.example.com"/></label>
+          <label class="field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="${server?.port ?? 22}" ${linked ? "disabled" : "required"}/></label>
+        </div>
+        <label class="field"><span>Authentication</span><select name="authMethod">${methods.map(([method, label]) => `<option value="${method}" ${auth === method ? "selected" : ""}>${label}</option>`).join("")}</select></label>
+        <label class="field" data-managed-username ${usesUsername ? "" : "hidden"}><span>Username</span><input name="username" ${usesUsername ? "required" : "disabled"} value="${escapeHtml(server?.username ?? "")}" placeholder="e.g. deploy"/></label>
+        <div class="auth-fields" data-auth-fields>${renderAuthFields(server, auth)}</div>
+        <details class="connection-options" data-managed-route ${linked ? "hidden" : ""} ${server?.jumpHostId ? "open" : ""}><summary>${icon("chevron")} Connection route</summary>
+          <div class="form-stack"><label class="field"><span>Jump host</span><select name="jumpHostId"><option value="">Direct connection</option>${bastions.map(candidate => `<option value="${escapeHtml(candidate.id)}" ${server?.jumpHostId === candidate.id ? "selected" : ""}>${escapeHtml(profileRouteLabel(candidate))}</option>`).join("")}</select></label>
+          <label class="field"><span>Sudo password <small>Optional</small></span><input name="sudoPassword" type="password" autocomplete="new-password" placeholder="For protected server actions"/></label></div>
+        </details>
+        <details class="connection-options"><summary>${icon("chevron")} Folder, tags and notes</summary><div class="form-stack">
+          <label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(server?.groupName ?? "")}" placeholder="${escapeHtml(state.snapshot.defaultConnectionFolder ?? "Default")}"/><datalist id="connection-groups">${folders.map(folder => `<option value="${escapeHtml(folder)}"></option>`).join("")}</datalist></label>
+          <label class="field"><span>Tags <small>Comma separated</small></span><input name="tags" value="${escapeHtml(server?.tags.join(", ") ?? "")}" placeholder="production, api"/></label>
+          <label class="field"><span>Notes</span><textarea name="notes" rows="3">${escapeHtml(server?.notes ?? "")}</textarea></label>
+          <label class="favorite-check"><input type="checkbox" name="favorite" ${server?.favorite ? "checked" : ""}/><span></span>Favorite connection</label>
+        </div></details>
+        <div class="connection-form-error inline-error" data-connection-error role="alert" hidden></div>
+      </div>
+      <div class="connection-form-footer">
+        <button type="button" class="text-button" data-action="import-ssh-config">${icon("download")} Import SSH config</button>
+        <div class="modal-actions-right"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button type="button" class="button button-quiet" data-action="save-and-test">${linked ? "Save & open" : "Save & test"}</button><button type="submit" class="button button-primary">${server ? "Save changes" : "Save connection"}</button></div>
+      </div>
+    </form>`, "modal-server");
 }
 
 export function profileRouteContains(profile: ServerProfile, serverId?: string): boolean {
@@ -220,11 +248,45 @@ export function profileRouteLabel(profile: ServerProfile): string {
   return names.reverse().join(" → ");
 }
 
-export function renderAuthFields(server: ServerProfile | null, auth = server?.authMethod ?? "password"): string {
-  if (auth === "openSsh") return `<p>OpenSSH handles authentication, jump hosts, proxies, certificates, forwarding and config rules. File browsing and tunnels can share the authenticated connection.</p><label class="field"><span>OpenSSH host alias</span><input name="openSshAlias" required value="${escapeHtml(server?.openSsh?.alias ?? server?.host ?? "")}" placeholder="work-server" autocapitalize="none" spellcheck="false"/></label><label class="field"><span>SSH config file <small>optional</small></span><input name="openSshConfigPath" value="${escapeHtml(server?.openSsh?.configPath ?? "")}" placeholder="Leave blank for normal user and system config" spellcheck="false"/></label><label class="field"><span>Connection sharing</span><select name="openSshSharing"><option value="shared" ${server?.openSsh?.shareConnection !== false ? "selected" : ""}>Share with files and tunnels</option><option value="config" ${server?.openSsh?.shareConnection === false ? "selected" : ""}>Use configured multiplexing (terminal only)</option></select></label><p class="field-hint">Config changes apply next time you connect. Configured commands and forwarding run only when you open a terminal. Passwords, key passphrases and host-key questions appear in the terminal.</p>`;
-  if (auth === "sshAgent") return `<label class="field"><span>Identity</span><select name="identityId" required><option value="">Choose an identity…</option>${state.snapshot.identities.filter(i => i.provider === "sshAgent").map(i => `<option value="${escapeHtml(i.id)}" ${server?.identityId === i.id ? "selected" : ""}>${escapeHtml(i.name)} (${escapeHtml(i.username)})</option>`).join("")}</select><small class="field-hint">Uses the identity's username. Create identities in Settings → SSH identities. Your agent may ask you to approve access.</small></label>`;
-  if (auth === "privateKey") return `<label class="field"><span>Private key</span><select name="keyPath"><option value="">Choose a key…</option>${state.snapshot.sshKeys.map((key) => `<option value="${escapeHtml(key.path)}" ${server?.keyPath === key.path ? "selected" : ""}>${escapeHtml(key.name)} · ${escapeHtml(key.kind)}</option>`).join("")}</select>${state.snapshot.sshKeys.length ? "" : `<small class="field-hint">No keys detected in ~/.ssh. You can still paste a path below.</small>`}<input name="customKeyPath" value="${escapeHtml(server?.keyPath && !state.snapshot.sshKeys.some((key) => key.path === server.keyPath) ? server.keyPath : "")}" placeholder="Absolute path to your private key"/></label><label class="field"><span>Key passphrase <small>optional · leave blank to keep</small></span><input name="keyPassphrase" type="password" autocomplete="new-password" placeholder="Only if the key is encrypted"/></label><label class="field"><span>Sudo password <small>optional · for protected actions</small></span><input name="sudoPassword" type="password" autocomplete="new-password" placeholder="Leave blank if sudo is passwordless"/></label>`;
-  return `<label class="field"><span>Password source</span><select name="passwordProvider"><option value="local" ${!server?.passwordReference ? "selected" : ""}>Ask when connecting / encrypted local vault</option><option value="onePassword" ${server?.passwordReference?.provider === "onePassword" ? "selected" : ""}>1Password CLI</option><option value="bitwarden" ${server?.passwordReference?.provider === "bitwarden" ? "selected" : ""}>Bitwarden CLI</option></select></label><label class="field"><span>Password reference <small>external providers only</small></span><input name="passwordReference" value="${escapeHtml(server?.passwordReference?.reference ?? "")}" placeholder="op://vault/item/password or Bitwarden item UUID" autocomplete="off" spellcheck="false"/><small class="field-hint">Only the reference is saved. Sign in to the provider CLI first; the password is read only when connecting. Leave the password below empty for external providers.</small></label><label class="field"><span>Password <small>${server ? "leave blank to keep" : ""}</small></span><input name="password" type="password" autocomplete="current-password" placeholder="Leave blank to ask when connecting"/></label><label class="field"><span>Sudo password <small>optional · leave blank to use passwordless sudo</small></span><input name="sudoPassword" type="password" autocomplete="new-password" placeholder="Only needed for protected actions"/></label>`;
+function renderAuthFields(server: ServerProfile | null, auth: ServerProfile["authMethod"]): string {
+  switch (auth) {
+    case "openSsh":
+      return `<label class="field"><span>OpenSSH host alias</span><input name="openSshAlias" required autofocus value="${escapeHtml(server?.openSsh?.alias ?? "")}" placeholder="work-server" autocapitalize="none" spellcheck="false"/></label>
+        <label class="field"><span>SSH config file <small>Optional</small></span><input name="openSshConfigPath" value="${escapeHtml(server?.openSsh?.configPath ?? "")}" placeholder="~/.ssh/config" spellcheck="false"/></label>
+        <label class="field"><span>Connection sharing</span><select name="openSshSharing"><option value="shared">Share with Files and SSH tunnels</option><option value="config" ${server?.openSsh?.shareConnection === false ? "selected" : ""}>Use configured multiplexing (terminal only)</option></select><small class="field-hint">OpenSSH handles authentication in the terminal.</small></label>`;
+    case "sshAgent":
+      return `<label class="field"><span>SSH identity</span><select name="identityId" required><option value="">Choose an identity…</option>${state.snapshot.identities.filter(identity => identity.provider === "sshAgent").map(identity => `<option value="${escapeHtml(identity.id)}" ${server?.identityId === identity.id ? "selected" : ""}>${escapeHtml(identity.name)} (${escapeHtml(identity.username)})</option>`).join("")}</select><small class="field-hint">The identity provides the username. Manage identities in Settings → Connections.</small></label>`;
+    case "privateKey":
+      return `<label class="field"><span>Private key</span><select name="keyPath"><option value="">Choose a key…</option>${state.snapshot.sshKeys.map(key => `<option value="${escapeHtml(key.path)}" ${server?.keyPath === key.path ? "selected" : ""}>${escapeHtml(key.name)} · ${escapeHtml(key.kind)}</option>`).join("")}</select></label>
+        <label class="field"><span>Or enter a key path</span><input name="customKeyPath" value="${escapeHtml(server?.keyPath && !state.snapshot.sshKeys.some(key => key.path === server.keyPath) ? server.keyPath : "")}" placeholder="~/.ssh/id_ed25519"/></label>
+        <label class="field"><span>Key passphrase <small>Optional</small></span><input name="keyPassphrase" type="password" autocomplete="new-password" placeholder="${server ? "Leave blank to keep the saved passphrase" : "For encrypted keys"}"/></label>`;
+    case "password": {
+      const reference = server?.passwordReference;
+      return `<label class="field"><span>Password source</span><select name="passwordProvider">
+        <option value="ask">${server?.authMethod === "password" && !reference ? "Use saved password or ask" : "Ask when connecting"}</option>
+        <option value="local">Encrypted vault</option>
+        <option value="onePassword" ${reference?.provider === "onePassword" ? "selected" : ""}>1Password CLI</option>
+        <option value="bitwarden" ${reference?.provider === "bitwarden" ? "selected" : ""}>Bitwarden CLI</option>
+      </select></label>
+      <label class="field" data-password-reference ${reference ? "" : "hidden"}><span>Password reference</span><input name="passwordReference" value="${escapeHtml(reference?.reference ?? "")}" placeholder="op://vault/item/password or Bitwarden item UUID" ${reference ? "required" : "disabled"} autocomplete="off" spellcheck="false"/><small class="field-hint">Sign in to the provider CLI before connecting. Ternway saves the reference.</small></label>
+      <label class="field" data-password-vault hidden><span>Password</span><input name="password" type="password" disabled autocomplete="current-password" placeholder="${server ? "Leave blank to keep the saved password" : "Password to save in your vault"}"/></label>`;
+    }
+  }
+}
+
+export function syncPasswordSource(form: HTMLFormElement): void {
+  const source = form.querySelector<HTMLSelectElement>('[name="passwordProvider"]')?.value;
+  if (!source) return;
+  for (const [selector, visible] of [
+    ["[data-password-vault]", source === "local"],
+    ["[data-password-reference]", source === "onePassword" || source === "bitwarden"],
+  ] as const) {
+    const group = form.querySelector<HTMLElement>(selector)!;
+    const input = group.querySelector("input")!;
+    group.hidden = !visible;
+    input.disabled = !visible;
+    input.required = visible && selector === "[data-password-reference]";
+  }
 }
 
 export function renderServiceModal(): string {
@@ -284,7 +346,7 @@ export function renderSecurityModal(): string {
           ${renderConfigEditor()}
         </section>`,
     connections: () => `<section class="settings-group" id="settings-connections" tabindex="-1" aria-labelledby="settings-connections-title">
-          <h3 id="settings-connections-title">Connections</h3><div class="settings-row"><div class="settings-row-copy"><h4>Connection library</h4><p>Bulk organization, portable backups and recovered remote edits.</p></div><button class="button button-quiet" data-action="library-tools">Manage library</button></div><div class="settings-row"><div class="settings-row-copy"><h4>Transfer queue</h4><p>Review paused jobs and resume interrupted file transfers.</p></div><button class="button button-quiet" data-action="transfer-queue">View transfers</button></div>
+          <h3 id="settings-connections-title">Connections</h3><div class="settings-row"><div class="settings-row-copy"><h4>Connection library</h4><p>Bulk organization, portable backups and recovered remote edits.</p></div><button class="button button-quiet" data-action="library-tools">Manage library</button></div><div class="settings-row"><div class="settings-row-copy"><h4>Transfer queue</h4><p>Pause, resume and review file transfers.</p></div><button class="button button-quiet" data-action="transfer-queue">View transfers</button></div>
           <div class="settings-row"><div class="settings-row-copy"><h4>SSH identities</h4><p>Manage the SSH agents used by your saved connections.</p></div><button class="button button-quiet" data-action="manage-identities">Manage identities</button></div>
         </section>`,
     security: () => `<section class="settings-group" id="settings-security" tabindex="-1" aria-labelledby="settings-security-title"><h3 id="settings-security-title">Security</h3>
@@ -317,24 +379,22 @@ export function renderResetCredentialsModal(): string {
 }
 
 export function renderAuthFieldsForForm(form: HTMLFormElement): void {
-  const selected = form.querySelector<HTMLInputElement>('input[name="authMethod"]:checked')?.value ?? "password";
-  const target = form.querySelector<HTMLElement>("[data-auth-fields]");
-  if (target) {
-    const username = form.elements.namedItem("username") as HTMLInputElement | null;
-    const linked = selected === "openSsh";
-    if (username) { username.disabled = selected === "sshAgent" || linked; username.required = selected !== "sshAgent" && !linked; }
-    const host = form.elements.namedItem("host") as HTMLInputElement | null;
-    if (host) { host.disabled = linked; host.required = !linked; }
-    const route = form.querySelector<HTMLElement>("[data-managed-route]");
-    if (route) {
-      route.hidden = linked;
-      route.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input,select").forEach(field => { field.disabled = linked; });
-    }
-    const test = form.querySelector<HTMLButtonElement>('[data-action="save-and-test"]');
-    if (test) test.textContent = linked ? "Save & open" : "Save & test";
-    target.innerHTML = renderAuthFields(state.editingServer, selected as "password" | "privateKey" | "sshAgent");
-    enhanceSelects(root, target);
-  }
+  const auth = (form.elements.namedItem("authMethod") as HTMLSelectElement).value as ServerProfile["authMethod"];
+  const linked = auth === "openSsh";
+  const username = form.querySelector<HTMLInputElement>('[name="username"]')!;
+  const managedUsername = !linked && auth !== "sshAgent";
+  username.closest<HTMLElement>("[data-managed-username]")!.hidden = !managedUsername;
+  username.disabled = !managedUsername;
+  username.required = managedUsername;
+  const endpoint = form.querySelector<HTMLElement>("[data-managed-endpoint]")!;
+  endpoint.hidden = linked;
+  endpoint.querySelectorAll("input").forEach(field => { field.disabled = linked; field.required = !linked; });
+  form.querySelector<HTMLElement>("[data-managed-route]")!.hidden = linked;
+  const test = form.querySelector<HTMLButtonElement>('[data-action="save-and-test"]')!;
+  test.textContent = linked ? "Save & open" : "Save & test";
+  const fields = form.querySelector<HTMLElement>("[data-auth-fields]")!;
+  fields.innerHTML = renderAuthFields(state.editingServer, auth);
+  enhanceSelects(root, fields);
 }
 
 function renderConfigSettings(): string {

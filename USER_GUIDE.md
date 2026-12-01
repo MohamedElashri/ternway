@@ -22,6 +22,11 @@ Remote features detect what each server supports instead of assuming a distribut
 
 ## Organizing connections
 
+Use **+** at the top of Connections to add a host. The connection form shows fields for the
+selected authentication method. **Save connection** adds the entry to your library.
+**Save & test** opens the SSH workspace after saving. The connection’s **…** menu has
+actions for editing, duplicating, opening a second workspace and moving the entry to a folder.
+
 Drag connections to change their order or drop them onto a folder heading to move them.
 Drag folder headings to reorder folders at the same level. The default folder stays first.
 With a connection or folder focused, **Alt+↑/↓** moves it using the keyboard.
@@ -36,7 +41,7 @@ ordering are saved across restarts, shared between windows and included in libra
 
 ## Importing and refreshing SSH connections
 
-Choose **Import SSH config** in the connection sidebar, select a file (usually
+Open **…** beside **Connections**, choose **Import SSH config**, and select a file (usually
 `~/.ssh/config`), and choose **Review connections**. Included files are read as well.
 Reviewing or importing does not connect to hosts or execute configured commands.
 
@@ -60,10 +65,18 @@ copying a changed file does not create a second linked connection for the same i
 
 ## Workspaces and tabs
 
+Ternway starts in your local shell. Choosing a saved host opens its workspace in **Terminal**.
+The top row switches between workspaces. The tabs inside Terminal switch between that
+workspace’s shells. For a connected managed host, use **Files**, **Overview** and **Logs**
+directly from the host header. **Tools** groups processes, services, containers, tunnels
+and the other server views. Unsupported tools show a reason in the menu.
+
+Use **Search commands** in the top bar to find a command, saved host or open shell.
+**Transfers** opens the shared transfer queue while you keep working in the current view.
+
 Close any local terminal with its **×**, including the last one. Ternway leaves an empty terminal
 workspace until you choose **New terminal**. The **×** on the **Local** workspace closes all its
-local tabs and splits, with confirmation when jobs are running. Reopen it using the local-terminal
-control in the workspace bar or **Local shells** in the command palette. Saved layouts remember
+local tabs and splits, with confirmation when jobs are running. Reopen it using the **+** menu in the workspace bar or **Local shells** in command search. Saved layouts remember
 when Local is closed.
 
 Workspace and terminal tabs use the same spacing and close controls. Use **←/→**, **Home** and
@@ -118,8 +131,8 @@ previous commands are not replayed. The button is disabled while a session is op
 
 ## Terminals beside server views
 
-In a server's Files, Logs, Docker or any other view, `Ctrl+\`` (or the **Terminal** button in the
-page header) docks that server's terminals beside the view, on the right or at the bottom, with
+In a server's Files, Logs, Containers or any other view, `Ctrl+\`` (or **Dock terminal** in the
+host navigation) docks that server's terminals beside the view, on the right or at the bottom, with
 their tabs and splits. Drag the divider to resize. Views keep one set of state per server, so one
 view at a time shares the screen with the terminals.
 
@@ -298,36 +311,28 @@ choice in each mode. Explicit terminal config and profile colors keep priority. 
 
 ## Sidebar layout
 
-The Connections library and connection tools each have a collapse/expand button at the top.
-Compact Connections keeps Search, New connection and Settings available; compact tools keeps
-its navigation icons. Search (or Ctrl+K / ⌘K outside a terminal) expands the library and focuses
-its search field. Collapsing either sidebar leaves the active terminal or tool view in place.
+Use **Hide connections** at the bottom of the library to give the workspace more room.
+The compact rail keeps search, new connection, saved workspaces and Settings available.
+A narrow window uses the compact rail automatically. Expand it to see the library over
+the workspace. Escape dismisses it. Your desktop width and collapse preference are
+restored when the window widens.
 
-Drag a sidebar's right edge to change its width. You can also focus that edge with Tab and use
-Left/Right arrows (10 pixels), Shift+Left/Right (40 pixels), Home (minimum), or End (available
-maximum). Release the pointer or key to save; Escape, lost pointer capture or window focus
-cancels an unfinished resize. Double-click the edge or use its top Reset width button to
-restore the default width. Narrow windows temporarily reduce the displayed widths to leave
-room for the workspace; enlarging the window restores your preferred widths. If the
-interface is too small to expand a rail, Expand and Search explain that you need to enlarge
-the window or reduce Interface scale; their controls remain keyboard-discoverable.
+Drag the library’s right edge to resize it. With the edge focused, use Left/Right arrows
+(10 pixels), Shift+Left/Right (40 pixels), Home (minimum) or End (available maximum).
+Release the pointer or key to save. Escape cancels an unfinished resize. Double-click
+the edge or use **Reset width** to restore the 238-pixel default.
 
-Widths and collapsed states are stored in the main configuration and can also be edited in
-Settings → Terminal → Workspace:
+The main config accepts widths from 160 to 600 pixels and the same preferences appear in
+**Settings → Terminal → Workspace**.
 
 ```ini
-sidebar-width = 260
+sidebar-width = 238
 sidebar-collapsed = false
-tools-sidebar-width = 190
-tools-sidebar-collapsed = false
 ```
-
-Connections accepts 160–600 pixels, and tools accepts 140–400 pixels. These settings apply
-across profiles and do not change the quick terminal window.
 
 ## Editing terminal settings
 
-Settings → Terminal provides controls for every supported config key, including fonts,
+Settings → Terminal provides controls for terminal and workspace settings, including fonts,
 colors and palettes, clipboard behavior, shortcuts, environment variables, output triggers,
 window behavior, notifications, quick terminal and updates. Expand a group, edit values and
 choose **Save settings**. **Use inherited / default value** removes a local override when you

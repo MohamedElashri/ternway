@@ -70,10 +70,10 @@ test('two immediate theme toggles return to the original variant while their wri
   const f = fixture();
   try {
     const first = f.appearance.toggleColorTheme();
-    assert.equal(f.state.themeId, 'github-light');
+    assert.equal(f.state.themeId, 'ternway-light');
     const second = f.appearance.toggleColorTheme();
     assert.equal(f.state.themeId, 'github-dark-dimmed');
-    assert.deepEqual(f.renders, ['github-light', 'github-dark-dimmed']);
+    assert.deepEqual(f.renders, ['ternway-light', 'github-dark-dimmed']);
     await tick();
     assert.equal(f.writes.length, 1);
     const watcher = f.terminal.loadTerminalConfig();

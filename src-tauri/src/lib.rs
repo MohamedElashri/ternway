@@ -861,6 +861,20 @@ fn accept_host_key(
 }
 
 #[tauri::command(async)]
+fn get_server_capabilities(
+    state: State<'_, AppState>,
+    server_id: String,
+    operation_id: Option<String>,
+) -> Result<ServerCapabilities, AppError> {
+    Ok(ssh::with_client(
+        &state.store,
+        &server_id,
+        operation_id.as_deref(),
+        |client, _| ssh::detect_capabilities(client),
+    )?)
+}
+
+#[tauri::command(async)]
 fn get_dashboard(
     state: State<'_, AppState>,
     server_id: String,
@@ -1961,6 +1975,7 @@ pub fn run() {
             replace_host_key,
             accept_host_key,
             get_dashboard,
+            get_server_capabilities,
             get_disk_snapshot,
             get_disk_varlog,
             get_processes,
@@ -2017,6 +2032,7 @@ pub fn run() {
             transfer_queue::enqueue_transfer,
             transfer_queue::transfer_job_action,
             transfer_queue::run_transfer_job,
+            transfer_queue::pause_running_transfer,
             upload_path,
             download_path,
             start_terminal,

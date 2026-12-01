@@ -5,27 +5,36 @@ import type { ProcessInfo, RemoteFile, ServiceInfo } from "../../types";
 import { leaves } from "../panes";
 import { groupTitle } from "../terminal";
 import type { TerminalGroup } from "../types";
-import { escapeHtml, formatBytes, formatDate, formatDuration, meter, sparkline } from "../format";
+import { escapeHtml, formatBytes, formatDate, formatDuration, meter } from "../format";
 import { renderViewLoading } from "../render";
-import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGroups, isLocalWorkspace, state } from "../state";
+import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGroups, isLocalWorkspace, quickMode, state } from "../state";
 import type { DashboardCardName } from "../types";
 import { renderUnsupported } from "./admin";
+import { workspaceMenu, workspaceMenuItem } from "../workspace-menu";
 
 export function renderDashboard(): string {
   if (!state.dashboard) return renderViewLoading();
   const { profile, cpu, memory, storage, uptime, network } = state.dashboard;
   const primaryDisk = storage?.disks.find(disk => disk.mount === "/");
   const cap = profile?.capabilities;
+  const metric = (key: DashboardCardName, label: string, glyph: string, value?: string, detail?: string, percentage?: number) => value === undefined
+    ? renderDashboardPlaceholder("div", "stat-card", label, key)
+    : `<section class="stat-card"><h3 class="overview-metric-name">${icon(glyph)} ${label}</h3><div class="stat-value">${escapeHtml(value)}</div><p class="stat-meta">${escapeHtml(detail ?? "")}</p>${percentage === undefined ? "" : meter(percentage)}</section>`;
+  const report = (title: string, content: string, action = "") =>
+    `<section class="panel overview-report"><div class="overview-report-head"><h3>${title}</h3>${action}</div><dl>${content}</dl></section>`;
+  const row = (label: string, value: string, mono = false) =>
+    `<div><dt>${escapeHtml(label)}</dt><dd${mono ? ' class="mono"' : ""}>${escapeHtml(value)}</dd></div>`;
+  const currentMemory = memory?.memory;
   return `<div class="dashboard-grid">
-    ${cpu ? `<div class="stat-card stat-card-large"><div class="stat-card-head"><span class="stat-icon accent">${icon("cpu")}</span><span>CPU load</span><span>SNAPSHOT</span></div><div class="stat-value">${cpu.cpuPercent.toFixed(1)}<small>%</small></div><div class="stat-meta">${cpu.cpuCores} cores · ${escapeHtml(cpu.cpuModel)}</div>${sparkline(cpu.cpuPercent, "accent")}</div>` : renderDashboardPlaceholder("div", "stat-card stat-card-large", "CPU load", "cpu")}
-    ${memory ? `<div class="stat-card stat-card-large"><div class="stat-card-head"><span class="stat-icon green">${icon("memory")}</span><span>Memory</span><span>${memory.memory.percent.toFixed(0)}%</span></div><div class="stat-value">${formatBytes(memory.memory.usedBytes)}<small> used</small></div><div class="stat-meta">${formatBytes(memory.memory.freeBytes)} available of ${formatBytes(memory.memory.totalBytes)}</div>${meter(memory.memory.percent, "green")}</div>` : renderDashboardPlaceholder("div", "stat-card stat-card-large", "Memory", "memory")}
-    ${storage ? `<div class="stat-card stat-card-large"><div class="stat-card-head"><span class="stat-icon orange">${icon("disk")}</span><span>System disk</span><span>${primaryDisk ? `${primaryDisk.percent.toFixed(0)}%` : "—"}</span></div><div class="stat-value">${primaryDisk ? formatBytes(primaryDisk.usedBytes) : "—"}<small> used</small></div><div class="stat-meta">${primaryDisk ? `${formatBytes(primaryDisk.availableBytes)} free on ${escapeHtml(primaryDisk.mount)}` : "No disk data"}</div>${meter(primaryDisk?.percent ?? 0, "orange")}</div>` : renderDashboardPlaceholder("div", "stat-card stat-card-large", "System disk", "storage")}
-    ${uptime ? `<div class="stat-card stat-card-large"><div class="stat-card-head"><span class="stat-icon cyan">${icon("clock")}</span><span>Uptime</span><span>STEADY</span></div><div class="stat-value">${formatDuration(uptime.uptimeSeconds)}</div><div class="stat-meta">Load ${uptime.loadAverages.map((value) => value.toFixed(2)).join(" · ")}</div>${sparkline(uptime.loadAverages[0] * 20, "cyan")}</div>` : renderDashboardPlaceholder("div", "stat-card stat-card-large", "Uptime", "uptime")}
-
-    ${profile ? `<section class="panel overview-panel"><div class="panel-head"><div><div class="panel-kicker">Machine profile</div><h2>${escapeHtml(profile.hostname)}</h2><p>${escapeHtml(profile.os)}</p></div><span class="status-badge status-good"><i></i>Reachable</span></div><div class="machine-details"><div><span>Kernel</span><strong>${escapeHtml(profile.kernel)}</strong></div><div><span>Architecture</span><strong>${escapeHtml(profile.architecture)}</strong></div><div><span>Last refresh</span><strong>${formatDate(profile.connectedAt)}</strong></div></div><div class="capability-row">${capabilityBadge("systemd", cap?.systemd ?? false)}${capabilityBadge("Containers", Boolean(cap?.docker || cap?.podman))}${capabilityBadge("sudo", Boolean(cap?.sudo || cap?.root))}${capabilityBadge("cron", cap?.cron ?? false)}${capabilityBadge(cap?.packageManager ?? "packages", Boolean(cap?.packageManager))}${capabilityBadge(cap?.networkTool ?? "network", Boolean(cap?.networkTool))}${capabilityBadge("journalctl", cap?.journalctl ?? false)}${capabilityBadge("logread", cap?.logread ?? false)}</div></section>` : renderDashboardPlaceholder("section", "panel overview-panel", "Machine profile", "profile")}
-    ${uptime ? `<section class="panel load-panel"><div class="panel-head compact"><div><div class="panel-kicker">Load averages</div><h2>How busy is it?</h2></div><span class="panel-note">1 · 5 · 15 min</span></div><div class="load-bars">${uptime.loadAverages.map((value, index) => `<div class="load-row"><span>${["01", "05", "15"][index]}</span>${meter(Math.min(100, value / Math.max(1, cpu?.cpuCores ?? 1) * 100), index === 0 ? "accent" : index === 1 ? "green" : "cyan")}<strong>${value.toFixed(2)}</strong></div>`).join("")}</div>${memory ? `<div class="swap-note"><span>${icon("memory")} Swap</span><strong>${formatBytes(memory.swap.usedBytes)} / ${formatBytes(memory.swap.totalBytes)}</strong>${meter(memory.swap.percent, "orange")}</div>` : `<div class="swap-note dashboard-inline-loading"><span>${icon("memory")} Swap</span><span>Waiting for memory…</span></div>`}</section>` : renderDashboardPlaceholder("section", "panel load-panel", "Load averages", "uptime")}
-    ${storage ? `<section class="panel disk-panel"><div class="panel-head compact"><div><div class="panel-kicker">Storage</div><h2>Mounted disks</h2></div><span class="panel-note">${storage.disks.length} mount${storage.disks.length === 1 ? "" : "s"}</span></div>${storage.disks.length ? `<div class="disk-list">${storage.disks.slice(0, 5).map((disk) => `<div class="disk-row"><div class="disk-row-name"><span>${icon("folder")}</span><strong>${escapeHtml(disk.mount)}</strong><small>${escapeHtml(disk.filesystem)}</small></div><div class="disk-row-meter">${meter(disk.percent, disk.percent > 85 ? "accent" : "orange")}<small>${formatBytes(disk.usedBytes)} of ${formatBytes(disk.totalBytes)}</small></div><strong class="disk-percent">${disk.percent.toFixed(0)}%</strong></div>`).join("")}</div>` : `<div class="empty-mini">Disk usage could not be read.</div>`}</section>` : renderDashboardPlaceholder("section", "panel disk-panel", "Mounted disks", "storage")}
-    ${network ? `<section class="panel network-panel"><div class="panel-head compact"><div><div class="panel-kicker">Network</div><h2>Interfaces</h2></div><button class="text-button" data-view="network">View ports ${icon("chevron")}</button></div>${network.interfaces.length ? `<div class="interface-list">${network.interfaces.slice(0, 5).map((item) => `<div class="interface-row"><span class="interface-dot"></span><strong>${escapeHtml(item.name)}</strong><span>${item.addresses.map(escapeHtml).join(" · ")}</span></div>`).join("")}</div>` : `<div class="empty-mini">No global network addresses reported.</div>`}</section>` : renderDashboardPlaceholder("section", "panel network-panel", "Network interfaces", "network")}
+    ${metric("cpu", "CPU", "cpu", cpu ? `${cpu.cpuPercent.toFixed(1)}%` : undefined, cpu ? `${cpu.cpuCores} cores · ${cpu.cpuModel}` : "", cpu?.cpuPercent)}
+    ${metric("memory", "Memory", "memory", currentMemory ? formatBytes(currentMemory.usedBytes) : undefined, currentMemory ? `of ${formatBytes(currentMemory.totalBytes)} used` : "", currentMemory?.percent)}
+    ${metric("storage", "System disk", "disk", primaryDisk ? formatBytes(primaryDisk.usedBytes) : storage ? "—" : undefined, primaryDisk ? `of ${formatBytes(primaryDisk.totalBytes)} used` : "Root mount unavailable", primaryDisk?.percent)}
+    ${metric("uptime", "Uptime", "clock", uptime ? formatDuration(uptime.uptimeSeconds) : undefined, uptime ? `1 min load average ${uptime.loadAverages[0]?.toFixed(2) ?? "—"}` : "")}
+    ${profile ? report("System", row("OS", profile.os) + row("Kernel", profile.kernel, true) + row("Architecture", profile.architecture, true) + row("Hostname", profile.hostname, true)) : renderDashboardPlaceholder("section", "panel overview-report", "System", "profile")}
+    ${storage ? report("Mounted disks", storage.disks.slice(0, 5).map(disk => row(disk.mount, `${formatBytes(disk.availableBytes)} free · ${disk.percent.toFixed(0)}% used`)).join("") || row("Storage", "No mounts reported"), '<button class="text-button" data-view="disk">Disk usage</button>') : renderDashboardPlaceholder("section", "panel overview-report", "Mounted disks", "storage")}
+    ${uptime ? report("Load averages", uptime.loadAverages.map((value, index) => row(`${[1, 5, 15][index]} minutes`, value.toFixed(2))).join("") + (memory ? row("Swap", `${formatBytes(memory.swap.usedBytes)} of ${formatBytes(memory.swap.totalBytes)} used`) : "")) : renderDashboardPlaceholder("section", "panel overview-report", "Load averages", "uptime")}
+    ${network ? report("Network interfaces", network.interfaces.slice(0, 5).map(entry => row(entry.name, entry.addresses.join(" · ") || "No global address", true)).join("") || row("Network", "No interfaces reported"), cap?.networkTool ? '<button class="text-button" data-view="network">View ports</button>' : "") : renderDashboardPlaceholder("section", "panel overview-report", "Network interfaces", "network")}
+    ${cap ? report("Server tools", row("Service manager", cap.systemd ? "systemd" : "Unavailable") + row("Containers", [cap.docker && "Docker", cap.podman && "Podman"].filter(Boolean).join(" · ") || "Unavailable") + row("Package manager", cap.packageManager || "Unavailable") + row("Log reader", cap.journalctl ? "journalctl" : cap.logread ? "logread" : "Files") + row("Cron", cap.cron ? "Available" : "Unavailable") + row("Elevated access", cap.root ? "Root" : cap.sudo ? "sudo" : "Unavailable")) : ""}
   </div>`;
 }
 
@@ -42,16 +51,12 @@ export function renderCollectionFooter(hasMore: boolean, loaded: number, noun: s
   return `<div class="collection-footer"><span>${loaded} ${noun} loaded</span><button class="button button-quiet small-button" data-action="load-more" ${state.activeOperation ? "disabled" : ""}>${state.activeOperation ? "Loading…" : `Load more ${noun}`}</button></div>`;
 }
 
-export function capabilityBadge(label: string, enabled: boolean): string {
-  return `<span class="capability ${enabled ? "enabled" : "disabled"}"><i></i>${label}</span>`;
-}
-
 export function renderTerminal(): string {
   if (isLocalWorkspace()) return renderLocalTerminal();
   const current = state.terminalTabs.find((tab) => tab.id === state.activeTerminalTabId);
   const server = activeServer();
   const linked = server?.authMethod === "openSsh";
-  const controls = renderTerminalControls(current);
+  const controls = renderTerminalControls(current?.remoteEditId ? undefined : current);
   return `<section class="terminal-workspace terminal-workspace-remote" aria-label="Remote terminal"><div class="terminal-session-bar">${renderTabStrip()}${controls}</div>${current ? `<div class="terminal-surface" data-terminal-surface="${current.id}"></div>` : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>${linked ? "Open an OpenSSH session." : "Open a terminal."}</h2><p>${linked ? "Your SSH configuration is read each time you connect." : "Connect to start an interactive shell."}</p><button class="button button-primary" data-action="new-terminal">${icon("terminalSmall")} Open terminal</button></div>`}</section>`;
 }
 
@@ -82,7 +87,7 @@ export function paneCount(group: TerminalGroup): string {
 /** Local shells fill the content area below their tab strip. */
 function renderLocalTerminal(): string {
   const current = state.terminalTabs.find(tab => tab.id === state.activeTerminalTabId);
-  return `<section class="terminal-workspace terminal-workspace-local">${renderTabStrip()}${current?.phase === "dormant" ? `<div class="terminal-meta"><span>Saved layout · session not started</span><button class="text-button" data-action="reconnect-terminal">Start session</button></div>` : ""}${current ? `<div class="terminal-surface" data-terminal-surface></div>` : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>No local terminals open</h2><p>Open a new terminal when you’re ready.</p><button class="button button-primary" data-action="new-terminal">${icon("plus")} New terminal</button></div>`}</section>`;
+  return `<section class="terminal-workspace terminal-workspace-local" aria-label="Local terminal"><div class="terminal-session-bar">${renderTabStrip()}${quickMode ? "" : renderTerminalControls(current, false)}</div>${current?.phase === "dormant" ? `<div class="terminal-meta"><span>Saved layout · session not started</span>${quickMode ? '<button class="text-button" data-action="reconnect-terminal">Start session</button>' : ""}</div>` : ""}${current ? '<div class="terminal-surface" data-terminal-surface></div>' : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>No local terminals open</h2><button class="button button-primary" data-action="new-terminal">${icon("plus")} New terminal</button></div>`}</section>`;
 }
 
 export function renderProcesses(): string {
@@ -106,16 +111,71 @@ export function renderServiceRow(service: ServiceInfo): string {
 }
 
 export function renderFiles(): string {
-  const filtered = state.remoteFiles.filter((file) => file.name.toLowerCase().includes(state.remoteFileSearch.toLowerCase()));
+  const query = state.remoteFileSearch.toLowerCase();
+  let count = 0;
+  const rows = state.remoteFiles.map(file => {
+    const matches = file.name.toLowerCase().includes(query);
+    if (matches) count++;
+    return renderFileRow(file, !matches);
+  }).join("");
   const parts = state.remotePath.split("/").filter(Boolean);
-  let accumulated = "";
-  const crumbs = [`<button data-file-path="/">root</button>`, ...parts.map((part) => { accumulated += `/${part}`; return `<span>/</span><button data-file-path="${escapeHtml(accumulated)}">${escapeHtml(part)}</button>`; })].join("");
-  return `<section class="files-workspace"><div class="files-toolbar"><div class="breadcrumbs">${crumbs}</div><div class="files-toolbar-actions"><label class="toggle-control"><input type="checkbox" data-field="show-hidden" ${state.showHidden ? "checked" : ""}/><span></span>Hidden</label><button class="button button-quiet" data-action="new-folder">${icon("folder")} New folder</button><button class="button button-quiet" data-action="upload-file">${icon("upload")} File</button><button class="button button-quiet" data-action="upload-folder">${icon("folder")} Folder</button></div></div><div class="file-drop-zone" data-file-drop>${icon("upload")} Drop files or folders here to upload</div><div class="panel table-panel file-table-panel"><div class="file-table-search"><span>${icon("search")}</span><input data-field="file-search" value="${escapeHtml(state.remoteFileSearch)}" placeholder="Search loaded files…"/><span class="file-location">${escapeHtml(state.remotePath)}</span><button class="icon-button" data-action="refresh">${icon("refresh")}</button></div><div class="table-scroll"><table><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Permissions</th><th>Owner</th><th></th></tr></thead><tbody>${state.remotePath !== "/" ? `<tr class="parent-row"><td colspan="6"><button class="file-name-button" data-file-path="${escapeHtml(parentPath(state.remotePath))}">${icon("back")} ..</button></td></tr>` : ""}${filtered.length ? filtered.map(renderFileRow).join("") : `<tr><td colspan="6"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty or could not be read."}</div></td></tr>`}</tbody></table></div>${renderCollectionFooter(state.filesHaveMore, state.remoteFiles.length, "files")}</div></section>`;
+  const crumbs = ["root", ...parts].map((name, index) => {
+    if (index === parts.length) return `<span aria-current="location" title="${escapeHtml(state.remotePath)}">${escapeHtml(name)}</span>`;
+    return `<button type="button" data-file-path="/${escapeHtml(parts.slice(0, index).join("/"))}">${escapeHtml(name)}</button>${icon("chevron")}`;
+  }).join("");
+  const upload = workspaceMenu("Upload files or folders", "upload",
+    workspaceMenuItem("Upload files…", "file", 'data-action="upload-file"') +
+    workspaceMenuItem("Upload folder…", "folder", 'data-action="upload-folder"'), "Upload", "button button-primary");
+  return `<section class="files-workspace" aria-label="Files">
+    <div class="files-toolbar">
+      <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
+      <div class="files-toolbar-actions"><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
+    </div>
+    <div class="panel table-panel file-table-panel" data-file-drop>
+      <div class="file-table-search"><span>${icon("search")}</span><input data-field="file-search" aria-label="Filter files" value="${escapeHtml(state.remoteFileSearch)}" placeholder="Filter files…"/>
+        <label class="toggle-control"><input type="checkbox" data-field="show-hidden" ${state.showHidden ? "checked" : ""}/><span></span>Show hidden</label>
+        <button class="icon-button" type="button" data-action="refresh" aria-label="Refresh files" title="Refresh files">${icon("refresh")}</button>
+      </div>
+      <div class="table-scroll"><table aria-label="Remote files"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Permissions</th><th>Owner</th><th aria-label="Actions"></th></tr></thead>
+        <tbody>${rows}<tr data-file-empty ${count ? "hidden" : ""}><td colspan="6"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty."}</div></td></tr></tbody></table></div>
+      ${state.filesHaveMore ? renderCollectionFooter(true, state.remoteFiles.length, "files") : `<div class="collection-footer"><span data-file-count>${fileCount(count)}</span><span class="files-drop-hint">Drop files or folders here to upload</span></div>`}
+    </div></section>`;
 }
 
-export function renderFileRow(file: RemoteFile): string {
+function fileCount(count: number): string { return `${count} ${count === 1 ? "item" : "items"}`; }
+
+export function filterFileRows(panel: Element, value: string): void {
+  const query = value.toLowerCase();
+  let count = 0;
+  for (const row of panel.querySelectorAll<HTMLTableRowElement>("[data-file-row]")) {
+    const matches = row.dataset.fileRow!.includes(query);
+    if (row.hidden === matches) row.hidden = !matches;
+    if (matches) count++;
+  }
+  const empty = panel.querySelector<HTMLTableRowElement>("[data-file-empty]");
+  if (empty && empty.hidden !== Boolean(count)) empty.hidden = Boolean(count);
+  const footer = panel.querySelector("[data-file-count]");
+  const text = fileCount(count);
+  if (footer && footer.textContent !== text) footer.textContent = text;
+}
+
+export function renderFileActions(file: RemoteFile): string {
   const isDir = file.kind === "directory";
-  return `<tr><td><button class="file-name-button" data-file-${isDir ? "path" : "edit"}="${escapeHtml(file.path)}">${icon(isDir ? "folder" : "file")}<strong>${escapeHtml(file.name)}</strong>${file.kind === "symlink" ? `<small>symlink</small>` : ""}</button></td><td class="muted-text">${isDir ? "—" : formatBytes(file.sizeBytes)}</td><td class="muted-text">${formatDate(file.modifiedAt)}</td><td><span class="mono muted-text">${escapeHtml(file.permissions ?? "—")}</span></td><td class="muted-text">${file.uid ?? "—"}:${file.gid ?? "—"}</td><td><div class="row-actions"><button class="row-action" data-file-download="${escapeHtml(file.path)}" title="Download">${icon("download")}</button><button class="row-action" data-file-edit="${escapeHtml(file.path)}" title="Edit">${icon("edit")}</button><button class="row-action" data-file-edit-local="${escapeHtml(file.path)}" title="Edit in local editor (saves upload)">${icon("terminalSmall")}</button><button class="row-action" data-file-chmod="${escapeHtml(file.path)}" title="Change permissions">${icon("settings")}</button><button class="row-action" data-file-chown="${escapeHtml(file.path)}" title="Change owner">${icon("shield")}</button><button class="row-action danger" data-file-delete="${escapeHtml(file.path)}" title="Delete">${icon("trash")}</button></div></td></tr>`;
+  const path = escapeHtml(file.path);
+  return workspaceMenuItem("Download", "download", `data-file-download="${path}"`) +
+    (isDir ? "" : workspaceMenuItem("Edit", "edit", `data-file-edit="${path}"`) + workspaceMenuItem("Open in local editor", "terminalSmall", `data-file-edit-local="${path}"`)) +
+    workspaceMenuItem("Change permissions", "settings", `data-file-chmod="${path}"`) +
+    workspaceMenuItem("Change owner", "shield", `data-file-chown="${path}"`) +
+    '<div class="workspace-menu-divider"></div>' + workspaceMenuItem("Delete…", "trash", `data-file-delete="${path}"`);
+}
+
+function renderFileRow(file: RemoteFile, hidden: boolean): string {
+  const isDir = file.kind === "directory";
+  const path = escapeHtml(file.path);
+  const actions = workspaceMenu(`Actions for ${file.name}`, "more", null);
+  return `<tr data-file-row="${escapeHtml(file.name.toLowerCase())}" data-remote-path="${path}" ${hidden ? "hidden" : ""}><td><button type="button" class="file-name-button${isDir ? " directory" : ""}" data-file-${isDir ? "path" : "edit"}="${path}">${icon(isDir ? "folder" : "file")}<strong>${escapeHtml(file.name)}</strong>${file.kind === "symlink" ? "<small>symlink</small>" : ""}</button></td>
+    <td class="muted-text">${isDir ? "—" : formatBytes(file.sizeBytes)}</td><td class="muted-text">${formatDate(file.modifiedAt)}</td>
+    <td class="mono muted-text">${escapeHtml(file.permissions ?? "—")}</td><td class="mono muted-text">${file.uid ?? "—"}:${file.gid ?? "—"}</td><td>${actions}</td></tr>`;
 }
 
 export function parentPath(path: string): string { const value = path.replace(/\/$/, ""); const parent = value.slice(0, value.lastIndexOf("/")); return parent || "/"; }

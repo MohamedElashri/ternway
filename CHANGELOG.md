@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 - 2026-12-01
+
+- Open SSH connections in Terminal, with clearer workspace tabs and direct access to Files, Overview, Logs, and Tools.
+- Simplify the connection form and library, and add Ternway Dark and Light themes.
+- Manage transfers from any workspace with a shared drawer for progress, pause, retry, and history.
+- Speed up Settings and large lists. Keep the file filter caret and terminal menu focus during updates.
+
 ## 0.5.4 - 2026-11-23
 
 - Keep the Ko-fi tip visible in the headers of both About views, including while scrolling.

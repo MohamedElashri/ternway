@@ -3,7 +3,7 @@ import type { CredentialStatus } from "../types";
 import { createCommandClient, errorText, OperationCancelledError } from "./command-client";
 import { render } from "./render";
 import { connectedServerIds, root, state } from "./state";
-import type { HostKeyMismatch, HostKeyUnknown, MasterPasswordPromptMode } from "./types";
+import type { ActiveOperation, HostKeyMismatch, HostKeyUnknown, MasterPasswordPromptMode } from "./types";
 
 export function errorKind(error: unknown): string | null {
   const structured = error !== null && typeof error === "object" ? (error as { kind?: unknown }) : null;
@@ -104,22 +104,51 @@ export async function unlockForCredentialError(error: unknown): Promise<void> {
   }
 }
 
-export const { cancelCurrentOperation, invokeCommand } = createCommandClient({
-  getActiveOperation: () => state.activeOperation,
-  setActiveOperation: (operation) => { state.activeOperation = operation; },
-  onRemoteOperationSuccess: (serverId) => {
+function cancelRecovery(): void {
+  if (state.finishSshPasswordWaiter) finishSshPasswordPrompt(null);
+  if (state.hostKeyWaiter) finishHostKeyPrompt(false);
+  if (state.masterPasswordWaiter) finishMasterPasswordPrompt(null);
+}
+
+let transferOperation: ActiveOperation | null = null;
+let transferPrompt = false;
+async function withTransferPrompt<T>(request: () => Promise<T>): Promise<T> {
+  transferPrompt = true;
+  try { return await request(); }
+  finally { transferPrompt = false; }
+}
+
+const recoveryOptions = {
+  onRemoteOperationSuccess: (serverId: string) => {
     if (state.snapshot.servers.find(server => server.id === serverId)?.authMethod !== "openSsh") connectedServerIds.add(serverId);
   },
-  render,
   unlockForCredentialError,
   requestHostKeyDecision,
   requestHostKeyTrust,
   requestSshPassword: supplySshPassword,
-  cancelRecovery: () => {
-    if (state.finishSshPasswordWaiter) finishSshPasswordPrompt(null);
-    if (state.hostKeyWaiter) finishHostKeyPrompt(false);
-    if (state.masterPasswordWaiter) finishMasterPasswordPrompt(null);
-  },
+};
+
+export const { cancelCurrentOperation, invokeCommand } = createCommandClient({
+  ...recoveryOptions,
+  getActiveOperation: () => state.activeOperation,
+  setActiveOperation: operation => { state.activeOperation = operation; },
+  render,
+  canRecover: () => !transferPrompt || !state.modal,
+  cancelRecovery,
+});
+
+/** Transfers retain their own operation when the active view changes. */
+export const { cancelCurrentOperation: cancelCurrentTransfer, invokeCommand: invokeTransfer } = createCommandClient({
+  ...recoveryOptions,
+  getActiveOperation: () => transferOperation,
+  setActiveOperation: operation => { transferOperation = operation; },
+  render: () => {},
+  canRecover: () => !state.activeOperation && !state.modal && !state.appDialogPrompt,
+  unlockForCredentialError: error => withTransferPrompt(() => unlockForCredentialError(error)),
+  requestHostKeyDecision: mismatch => withTransferPrompt(() => requestHostKeyDecision(mismatch)),
+  requestHostKeyTrust: unknown => withTransferPrompt(() => requestHostKeyTrust(unknown)),
+  requestSshPassword: (serverId, message) => withTransferPrompt(() => supplySshPassword(serverId, message)),
+  cancelRecovery,
 });
 
 export function setError(error: unknown): void {

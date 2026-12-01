@@ -2,7 +2,8 @@
 
 Settings → Connections → Manage library provides bulk group, tag and favorite editing,
 portable library backup/restore and abandoned remote-edit recovery. The command palette
-also opens the library and transfer queue. Bulk metadata changes are transactional: if
+also opens the library and transfer queue. **Transfers** in the workspace header opens
+the queue from any workspace. Bulk metadata changes are transactional: if
 any selected connection disappeared, none are changed.
 
 ## SSH config import
@@ -24,8 +25,9 @@ copies require explicit reconciliation to incorporate supported config changes.
 Uploads/downloads enqueue durable intent and run serially. The queue is shared across
 windows. Resume/retry is explicit after restart; startup never connects to remote hosts.
 Pause cancels the current operation and retains a file checkpoint. Open Transfer queue
-from Settings or the command palette to review errors, retry/resume, confirm replacement,
-or run queued jobs. Removing history leaves partial files for recovery.
+from the workspace header to pause or resume a job, review failures, approve a replacement,
+or run queued jobs. **View history** shows completed transfers. Switching workspaces keeps
+a running transfer going. Removing history leaves partial files for recovery.
 
 Regular files resume by comparing **every byte** in the checkpoint against the current
 source before appending at its offset. Oversized, changed or non-regular checkpoints

@@ -14,14 +14,16 @@ const store = (entries: Record<string,string> = {}) => {
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key,value); } };
 };
 
-test("GitHub Dark and Light are the defaults", () => {
-  assert.equal(restoredTheme(store()).id, "github-dark");
-  assert.equal(restoredTheme(store({"ternway-theme":"light"})).id, "github-light");
+test("Ternway Dark and Light are the defaults and retain the original terminal palettes", () => {
+  assert.equal(restoredTheme(store()).id, "ternway-dark");
+  assert.equal(restoredTheme(store({"ternway-theme":"light"})).id, "ternway-light");
   assert.equal(DEFAULT_THEME.background, "#0d1117");
   assert.equal(DEFAULT_THEME.foreground, "#e6edf3");
   assert.equal(themePreset("github-light").terminal.background, "#ffffff");
   assert.equal(themePreset("github-dark").terminal.red, "#ff7b72");
   assert.equal(namedTheme("GitHub Dark")?.id, "github-dark");
+  assert.deepEqual(themePreset("ternway-dark").terminal, themePreset("github-dark").terminal);
+  assert.deepEqual(themePreset("ternway-light").terminal, themePreset("github-light").terminal);
   assert.equal(findTheme("unknown"), undefined);
 });
 
@@ -38,7 +40,7 @@ test("all light ANSI colors remain legible on the default terminal background", 
 
 test("all presets have complete terminal palettes, readable text and readable primary buttons", () => {
   const tokens = Object.keys(THEME_PRESETS[0].chrome).sort();
-  assert.equal(THEME_PRESETS.length, 8);
+  assert.equal(THEME_PRESETS.length, 10);
   assert.equal(new Set(THEME_PRESETS.map(theme=>theme.id)).size, THEME_PRESETS.length);
   for (const theme of THEME_PRESETS) {
     assert.deepEqual(Object.keys(theme.chrome).sort(), tokens);
@@ -60,8 +62,8 @@ test("preset preferences survive restoration and light/dark switches retain the 
   const light = oppositeTheme(preset); rememberTheme(storage,light);
   assert.equal(oppositeTheme(light,storage.getItem("ternway-last-dark-theme")).id,preset.id);
   assert.equal(oppositeTheme(themePreset("github-dark-high-contrast")).id,"github-light-high-contrast");
-  assert.equal(restoredTheme(store({[THEME_STORAGE_KEY]:"invalid", "ternway-theme":"light"})).id,"github-light");
-  assert.equal(restoredTheme({getItem:()=>{throw Error("denied");}}).id,"github-dark");
+  assert.equal(restoredTheme(store({[THEME_STORAGE_KEY]:"invalid", "ternway-theme":"light"})).id,"ternway-light");
+  assert.equal(restoredTheme({getItem:()=>{throw Error("denied");}}).id,"ternway-dark");
   assert.doesNotThrow(()=>rememberTheme({setItem:()=>{throw Error("full");}},preset));
 });
 
@@ -75,7 +77,7 @@ test("terminal config and profile colors keep priority over the selected workspa
 test("picker identifies the selected preset and applies all interface tokens", () => {
   const dom = new JSDOM(`<main>${renderThemePicker("github-light")}</main>`);
   const root=dom.window.document.querySelector("main")!;
-  assert.equal(root.querySelectorAll('.theme-card').length,8);
+  assert.equal(root.querySelectorAll('.theme-card').length,10);
   assert.equal(root.querySelectorAll('[aria-pressed="true"]').length,1);
   assert.equal((root.querySelector('[aria-pressed="true"]') as HTMLElement).dataset.themeId,"github-light");
   applyThemeTokens(root,themePreset("github-light"));

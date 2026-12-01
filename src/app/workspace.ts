@@ -1,6 +1,7 @@
 import { confirmTerminalClose } from "./terminal-close";
+import { closeConnectionsOverlay } from "./sidebar-layout";
 import { invoke } from "@tauri-apps/api/core";
-import type { AccountSnapshot, AppStateSnapshot, AuthorizedKey, CommandResult, ComposeProject, CronJob, DiskExplorerSnapshot, FirewallSnapshot, PackagePage, Page, PortInfo, ProcessInfo, SavedCommand, SecuritySnapshot, ServiceInfo, TunnelConfig, TunnelStatus } from "../types";
+import type { AccountSnapshot, AppStateSnapshot, AuthorizedKey, CommandResult, ComposeProject, CronJob, DiskExplorerSnapshot, FirewallSnapshot, PackagePage, Page, PortInfo, ProcessInfo, SavedCommand, SecuritySnapshot, ServerCapabilities, ServiceInfo, TunnelConfig, TunnelStatus } from "../types";
 import { ensureDockerContainersForLogs } from "./actions/containers";
 import { loadLogFileChoices, loadLogViewer, stopLogViewer, updateLogTargetLabel } from "./actions/logs";
 import { loadDashboard, loadDockerSection, loadFiles } from "./actions/remote";
@@ -69,7 +70,11 @@ export function clearCommandResults(): void {
   state.shouldScrollToCommandResults = false;
 }
 
+let workspaceSelection = 0;
+const fileLocations = new Map<string, { path: string; query: string }>();
+
 export async function selectServer(serverId: string, openAnother = false): Promise<void> {
+  closeConnectionsOverlay(root);
   const tab = (!openAnother ? state.openServerTabs.find((item) => item.serverId === serverId) : undefined)
     ?? { id: crypto.randomUUID(), serverId };
   if (!state.openServerTabs.includes(tab)) state.openServerTabs.push(tab);
@@ -78,24 +83,33 @@ export async function selectServer(serverId: string, openAnother = false): Promi
 
 async function leaveActiveWorkspace(): Promise<void> {
   cancelCurrentOperation();
-  if (state.logsViewer.streamId) await stopLogViewer(state.logsViewer, "paused");
-  if (state.containerLogViewer?.streamId) await stopLogViewer(state.containerLogViewer, "paused");
   if (state.activeWorkspaceTabId) {
+    if (state.activeServerId) fileLocations.set(state.activeWorkspaceTabId, { path: state.remotePath, query: state.remoteFileSearch });
     if (state.dashboard) dashboardSnapshots.set(state.activeWorkspaceTabId, state.dashboard);
     serverTabViews.set(state.activeWorkspaceTabId, state.activeView);
     if (state.activeTerminalTabId) activeTerminalTabByWorkspace.set(state.activeWorkspaceTabId, state.activeTerminalTabId);
   }
+  const logs = state.logsViewer;
+  const containerLogs = state.containerLogViewer;
+  await Promise.all([
+    logs.streamId && stopLogViewer(logs, "paused"),
+    containerLogs?.streamId && stopLogViewer(containerLogs, "paused"),
+  ]);
 }
 
 /** Switches to the local workspace, starting a shell if none is open. */
 export async function selectLocalWorkspace(): Promise<void> {
+  const selection = ++workspaceSelection;
   state.localWorkspaceOpen = true;
   if (!isLocalWorkspace()) {
     await leaveActiveWorkspace();
+    if (selection !== workspaceSelection) return;
     clearRefreshTimer();
+    state.navigationVersion += 1;
     state.activeWorkspaceTabId = LOCAL_WORKSPACE_ID;
     state.activeServerId = null;
     state.connection = null;
+    state.detectedCapabilities = null;
     state.dashboard = null;
     state.viewTransition = null;
   }
@@ -110,17 +124,21 @@ export async function selectLocalWorkspace(): Promise<void> {
 
 export async function selectWorkspaceTab(workspaceTabId: string): Promise<void> {
   if (workspaceTabId === LOCAL_WORKSPACE_ID) return selectLocalWorkspace();
+  const selection = ++workspaceSelection;
+  if (workspaceTabId === state.activeWorkspaceTabId) return;
   const nextTab = state.openServerTabs.find((tab) => tab.id === workspaceTabId);
   if (!nextTab) return;
   await leaveActiveWorkspace();
+  if (selection !== workspaceSelection || !state.openServerTabs.includes(nextTab)) return;
   state.activeWorkspaceTabId = workspaceTabId;
   state.activeServerId = nextTab.serverId;
-  state.activeView = serverTabViews.get(workspaceTabId) ?? "dashboard";
+  state.activeView = serverTabViews.get(workspaceTabId) ?? "terminal";
   const savedTerminalId = activeTerminalTabByWorkspace.get(workspaceTabId);
   state.activeTerminalTabId = savedTerminalId && state.terminalTabs.some((tab) => tab.id === savedTerminalId && tab.workspaceTabId === workspaceTabId)
     ? savedTerminalId
     : activeTerminalTabs().at(-1)?.id ?? null;
   state.connection = null;
+  state.detectedCapabilities = null;
   state.dashboard = dashboardSnapshots.get(workspaceTabId) ?? null;
   state.processes = [];
   state.services = [];
@@ -132,6 +150,9 @@ export async function selectWorkspaceTab(workspaceTabId: string): Promise<void> 
   state.packagePage = null;
   state.accounts = null;
   state.remoteFiles = [];
+  const fileLocation = fileLocations.get(workspaceTabId);
+  state.remotePath = fileLocation?.path ?? "/";
+  state.remoteFileSearch = fileLocation?.query ?? "";
   state.logsViewer = createLogViewer({ source: "system", label: "System logs" }, 100);
   clearContainerLogs();
   resetPaginationState();
@@ -174,6 +195,7 @@ export async function closeLocalWorkspace(): Promise<void> {
     state.activeWorkspaceTabId = null;
     state.activeServerId = null;
     state.connection = null;
+    state.detectedCapabilities = null;
     state.dashboard = null;
     const next = state.openServerTabs.at(-1);
     if (next) { await selectWorkspaceTab(next.id); return; }
@@ -191,6 +213,7 @@ export async function closeWorkspaceTab(workspaceTabId: string): Promise<void> {
   await closeWorkspaceInteractiveSessions(workspaceTabId);
   serverTabViews.delete(workspaceTabId);
   dashboardSnapshots.delete(workspaceTabId);
+  fileLocations.delete(workspaceTabId);
   state.openServerTabs = state.openServerTabs.filter((tab) => tab.id !== workspaceTabId);
   if (!state.openServerTabs.some((tab) => tab.serverId === closingTab.serverId)) {
     await invoke("disconnect_server", { serverId: closingTab.serverId }).catch(() => undefined);
@@ -201,6 +224,7 @@ export async function closeWorkspaceTab(workspaceTabId: string): Promise<void> {
   state.activeWorkspaceTabId = null;
   state.activeServerId = null;
   state.connection = null;
+  state.detectedCapabilities = null;
   if (nextTab) await selectWorkspaceTab(nextTab.id);
   else if (state.localWorkspaceOpen) await selectLocalWorkspace();
   else render();
@@ -236,14 +260,18 @@ export async function applySnapshot(snapshot: AppStateSnapshot, loadView = false
 }
 
 export async function setView(view: View): Promise<void> {
-  if (!state.activeServerId) return;
-  if (activeServer()?.authMethod === "openSsh" && (view !== "terminal" && (!["files", "tunnels"].includes(view) || !connectedServerIds.has(state.activeServerId)))) view = "terminal";
+  const serverId = state.activeServerId;
+  if (!serverId) return;
+  const server = activeServer();
+  if (server?.authMethod === "openSsh" && view !== "terminal" &&
+    (!["files", "tunnels"].includes(view) || server.openSsh?.shareConnection === false || !connectedServerIds.has(serverId))) view = "terminal";
   cancelCurrentOperation();
-  state.navigationVersion += 1;
+  const version = ++state.navigationVersion;
   if (state.activeView !== view) clearCommandResults();
   if (state.activeView === "logs" && view !== "logs") {
     state.logsViewer.following = false;
     await stopLogViewer(state.logsViewer, "paused");
+    if (version !== state.navigationVersion || serverId !== state.activeServerId) return;
   }
   if (state.activeView === "docker" && view !== "docker") clearContainerLogs();
   state.activeView = view;
@@ -254,7 +282,7 @@ export async function setView(view: View): Promise<void> {
   const reuseContainerSnapshot = view === "docker" && (state.containerPlatformTab === "compose"
     ? state.composeProjectsServerId === state.activeServerId
     : state.dockerLoaded[state.dockerTab]);
-  state.viewTransition = view === "terminal" || reuseDashboardSnapshot || reuseContainerSnapshot ? null : { serverId: state.activeServerId, view, version: state.navigationVersion };
+  state.viewTransition = view === "terminal" || reuseDashboardSnapshot || reuseContainerSnapshot ? null : { serverId, view, version };
   render();
   if (view === "terminal") {
     if (!activeTerminalTabs().length) await openNewTerminal();
@@ -309,9 +337,14 @@ export async function loadActiveView(showTransition = false, forceRefresh = fals
         break;
       }
       case "logs": {
+        if (!activeCapabilities()) {
+          const capabilities = await invokeCommand<ServerCapabilities>("get_server_capabilities", { serverId });
+          if (!viewRequestIsCurrent(serverId, view, version)) return;
+          state.detectedCapabilities = capabilities;
+        }
         const capabilities = activeCapabilities();
         if (state.logsViewer.target.source === "system" && !capabilities?.journalctl && !capabilities?.logread) {
-          state.logsViewer = createLogViewer({ source: "file", label: "/var/log/", filePath: "/var/log/" }, state.logsViewer.lines);
+          state.logsViewer = createLogViewer({ source: "file", label: "Log file" }, state.logsViewer.lines);
         }
         updateLogTargetLabel(state.logsViewer);
         if (state.logsViewer.target.source === "container" || (state.logsViewer.target.source === "file" && Boolean(capabilities?.docker || capabilities?.podman))) {
@@ -319,6 +352,7 @@ export async function loadActiveView(showTransition = false, forceRefresh = fals
         }
         if (state.logsViewer.target.source === "file") await loadLogFileChoices(serverId, version);
         if (!viewRequestIsCurrent(serverId, view, version)) return;
+        if (state.logsViewer.target.source === "file" && !state.logsViewer.target.filePath) break;
         await loadLogViewer(state.logsViewer, "workspace", false);
         break;
       }

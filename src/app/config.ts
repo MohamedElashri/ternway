@@ -94,10 +94,12 @@ export interface ParsedConfig {
   errors: string[];
 }
 
+export const CONNECTION_SIDEBAR_WIDTH = { min: 160, max: 600, default: 238 } as const;
+
 export const DEFAULT_CONFIG: TerminalConfig = {
   appTheme: null,
   interfaceScale: null,
-  sidebarWidth: 260,
+  sidebarWidth: CONNECTION_SIDEBAR_WIDTH.default,
   sidebarCollapsed: false,
   toolsSidebarWidth: 190,
   toolsSidebarCollapsed: false,
@@ -220,8 +222,9 @@ export function parseConfig(entries: ConfigEntry[]): ParsedConfig {
       case "sidebar-width":
       case "tools-sidebar-width": {
         const tools = key === "tools-sidebar-width";
-        const width = value ? Number(value) : tools ? 190 : 260;
-        if (!Number.isInteger(width) || width < (tools ? 140 : 160) || width > (tools ? 400 : 600)) { invalid(); break; }
+        const limits = tools ? { min: 140, max: 400, default: 190 } : CONNECTION_SIDEBAR_WIDTH;
+        const width = value ? Number(value) : limits.default;
+        if (!Number.isInteger(width) || width < limits.min || width > limits.max) { invalid(); break; }
         if (tools) config.toolsSidebarWidth = width; else config.sidebarWidth = width;
         break;
       }

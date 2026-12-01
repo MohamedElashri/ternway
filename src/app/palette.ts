@@ -79,10 +79,9 @@ function buildItems(): PaletteItem[] {
   const tabs: PaletteItem[] = state.terminalGroups.map((group) => ({
     title: `${workspaceName(group)} › ${groupTitle(group)}`, kind: "Tab", run: () => goToGroup(group),
   }));
-  const servers: PaletteItem[] = state.snapshot.servers.flatMap((server) => [
-    { title: `Open ${server.name}`, detail: `${server.username}@${server.host}`, kind: "Server" as const, run: () => selectServer(server.id) },
-    { title: `SSH to ${server.name}`, detail: `${server.username}@${server.host}`, kind: "Server" as const, run: async () => { await selectServer(server.id); await openNewTerminal(); } },
-  ]);
+  const servers: PaletteItem[] = state.snapshot.servers.map(server => ({
+    title: `Open ${server.name}`, detail: `${server.username}@${server.host}`, kind: "Server", run: () => selectServer(server.id),
+  }));
   const app: PaletteItem[] = [
     { title: "Manage connection library and backups", kind: "App", run: () => runAction("library-tools") },
     { title: "Transfer queue", kind: "App", run: () => runAction("transfer-queue") },
@@ -94,7 +93,7 @@ function buildItems(): PaletteItem[] {
     { title: "Open config file", kind: "App", run: () => invoke("open_config_file") },
     { title: "Settings", kind: "App", run: () => runAction("credential-settings") },
     { title: "Check for updates", kind: "App", run: () => runAction("check-updates") },
-    { title: "Add server", kind: "App", run: () => runAction("add-server") },
+    { title: "New connection", kind: "App", run: () => runAction("add-server") },
     { title: state.darkMode ? "Switch to light appearance" : "Switch to dark appearance", kind: "App", run: () => runAction("theme") },
   ];
   return [...actions, ...profiles, ...tabs, ...servers, ...app];

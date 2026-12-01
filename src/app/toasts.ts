@@ -7,14 +7,14 @@ import { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS, appWebview, root, stat
 export function renderTransferToast(): string {
   if (!state.transfer) return "";
   const percent = state.transfer.totalBytes ? state.transfer.completedBytes / state.transfer.totalBytes * 100 : 0;
-  return `<div class="transfer-toast" data-transfer-direction="${state.transfer.direction}"><span class="transfer-icon" data-transfer-icon>${icon(state.transfer.direction === "upload" ? "upload" : "download")}</span><div><strong data-transfer-label>${state.transfer.direction === "upload" ? "Uploading" : "Downloading"}</strong><span data-transfer-path>${escapeHtml(state.transfer.path)}</span></div><div class="transfer-progress"><div>${meter(percent, "accent")}</div><small data-transfer-bytes>${formatBytes(state.transfer.completedBytes)} / ${formatBytes(state.transfer.totalBytes)}</small></div><button class="transfer-cancel" type="button" data-action="cancel-transfer">Cancel</button></div>`;
+  return `<div class="transfer-toast" data-transfer-direction="${state.transfer.direction}"><span class="transfer-icon" data-transfer-icon>${icon(state.transfer.direction === "upload" ? "upload" : "download")}</span><div><strong data-transfer-label>${state.transfer.direction === "upload" ? "Uploading" : "Downloading"}</strong><span data-transfer-path>${escapeHtml(state.transfer.path)}</span></div><div class="transfer-progress"><div>${meter(percent, "accent")}</div><small data-transfer-bytes>${formatBytes(state.transfer.completedBytes)} / ${formatBytes(state.transfer.totalBytes)}</small></div><button class="transfer-cancel" type="button" data-action="cancel-transfer">Pause</button></div>`;
 }
 
 export function syncTransferToast(): void {
   const toast = root.querySelector<HTMLElement>(".transfer-toast");
-  const markup = state.transfer && !state.transfer.done ? renderTransferToast() : "";
+  const markup = state.transfer && !state.transfer.done && !state.transferQueueOpen ? renderTransferToast() : "";
   if (toast) {
-    if (!state.transfer || state.transfer.done) {
+    if (!markup || !state.transfer) {
       toast.remove();
       return;
     }

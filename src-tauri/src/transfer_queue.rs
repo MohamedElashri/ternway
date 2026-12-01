@@ -30,6 +30,7 @@ struct Document {
 pub struct TransferQueue {
     path: PathBuf,
     jobs: Mutex<Vec<Job>>,
+    running_operation: Mutex<Option<(String, String)>>,
     recovery_notice: Option<String>,
 }
 impl TransferQueue {
@@ -66,6 +67,7 @@ impl TransferQueue {
         Ok(Self {
             path,
             jobs: Mutex::new(jobs),
+            running_operation: Mutex::new(None),
             recovery_notice: None,
         })
     }
@@ -252,6 +254,7 @@ pub fn list_transfer_jobs(queue: State<'_, TransferQueue>) -> Result<Vec<Job>, S
 
 #[tauri::command]
 pub fn enqueue_transfer(
+    app: AppHandle,
     queue: State<'_, TransferQueue>,
     state: State<'_, AppState>,
     server_id: String,
@@ -278,11 +281,13 @@ pub fn enqueue_transfer(
         jobs.push(job.clone());
         Ok(())
     })?;
+    let _ = app.emit("transfer-queue-changed", ());
     Ok(job)
 }
 
 #[tauri::command]
 pub fn transfer_job_action(
+    app: AppHandle,
     queue: State<'_, TransferQueue>,
     id: String,
     action: String,
@@ -317,6 +322,16 @@ pub fn transfer_job_action(
         }
         Ok(())
     })?;
+    let _ = app.emit("transfer-queue-changed", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn pause_running_transfer(queue: State<'_, TransferQueue>, id: String) -> Result<(), String> {
+    let running = queue.running_operation.lock().map_err(|e| e.to_string())?;
+    if let Some((_, operation)) = running.as_ref().filter(|(job, _)| job == &id) {
+        crate::ssh::cancel_operation(operation)?;
+    }
     Ok(())
 }
 
@@ -338,12 +353,15 @@ pub fn run_transfer_job(
         .ok_or("Transfer no longer exists")?;
     if route_key(&state.store, &job.server_id)? != job.connection_key {
         queue.update(|jobs| { if let Some(job)=jobs.iter_mut().find(|j|j.id==id) {job.status="invalidated".into();job.error=Some("Connection routing or the library changed. Review the connection and create a new transfer.".into());} Ok(()) })?;
+        let _ = app.emit("transfer-queue-changed", ());
         return Err(
             "Connection routing changed; create a new transfer after reviewing its destination"
                 .to_string()
                 .into(),
         );
     }
+    let operation_id = operation_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let mut running = queue.running_operation.lock().map_err(|e| e.to_string())?;
     let jobs = queue.update(|jobs| {
         if jobs.iter().any(|j| j.status == "running") {
             return Err("Another transfer is already running".into());
@@ -355,9 +373,9 @@ pub fn run_transfer_job(
         job.status = "running".into();
         Ok(())
     })?;
+    *running = Some((id.clone(), operation_id.clone()));
+    drop(running);
     let job = jobs.into_iter().find(|j| j.id == id).unwrap();
-    // Replace queued controls with Pause as soon as the backend starts work.
-    // Waiting until completion leaves the queue modal displaying stale actions.
     let _ = app.emit("transfer-queue-changed", ());
     let result = if job.direction == "upload" {
         crate::providers::upload_path(
@@ -368,7 +386,7 @@ pub fn run_transfer_job(
             job.overwrite,
             app.clone(),
             crate::providers::TransferOptions {
-                operation_id: operation_id.as_deref(),
+                operation_id: Some(&operation_id),
                 queue_id: Some(&id),
             },
         )
@@ -380,12 +398,13 @@ pub fn run_transfer_job(
             &job.local_path,
             app.clone(),
             crate::providers::TransferOptions {
-                operation_id: operation_id.as_deref(),
+                operation_id: Some(&operation_id),
                 queue_id: Some(&id),
             },
         )
     };
-    queue.update(|jobs| {
+    let mut running = queue.running_operation.lock().map_err(|e| e.to_string())?;
+    let update = queue.update(|jobs| {
         let job = jobs
             .iter_mut()
             .find(|j| j.id == id)
@@ -403,7 +422,10 @@ pub fn run_transfer_job(
             .err()
             .map(|error| error.chars().take(2048).collect());
         Ok(())
-    })?;
+    });
+    *running = None;
+    drop(running);
+    update?;
     let _ = app.emit("transfer-queue-changed", ());
     Ok(result?)
 }

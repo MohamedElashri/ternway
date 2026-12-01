@@ -6,6 +6,8 @@ import { confirmTerminalClose } from "./terminal-close";
 import { parseSavedLayout, type SavedPane, type SavedSession } from "./saved-layout";
 export type { SavedPane, SavedSession } from "./saved-layout";
 import { freshSessionRequest } from "./connection-lifecycle";
+import { icon } from "../icons";
+import { updateTerminalTabTitle } from "./tab-view";
 import { invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "./clipboard";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
@@ -20,7 +22,7 @@ import { openPicker, type PaletteItem } from "./palette";
 import { layoutPanes, leaf, leaves, mapLeaves, MIN_RATIO, neighbor, removeLeaf, replaceLeaf, splitLeaf, type Divider, type FocusDirection, type PaneNode, type Rect, type SplitDirection } from "./panes";
 import { render } from "./render";
 import { cancelCurrentOperation, invokeCommand, setError } from "./session";
-import { activeDock, activeTerminalGroup, activeTerminalGroups, activeTerminalTabByWorkspace, connectedServerIds, dockShown, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, root, serverTabViews, state, terminalDocks, terminalGroupOf, terminalInputChains, terminalSurfaces } from "./state";
+import { activeDock, activeTerminalGroup, activeTerminalGroups, activeTerminalTabByWorkspace, connectedServerIds, dockShown, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, quickMode, root, serverTabViews, state, terminalDocks, terminalGroupOf, terminalInputChains, terminalSurfaces } from "./state";
 import { TerminalSurface, type TerminalAppearance } from "./terminal-surface";
 import { showToast } from "./toasts";
 import { loadTerminalConfig, profileConfig, profileForServer, terminalAppearance } from "./terminal-config";
@@ -64,12 +66,17 @@ export function createTerminalSurface(tab: TerminalTab): TerminalSurface {
       open: (path, line, column) => { void openFileInEditor(tab, path, line, column); },
     } : undefined,
     onDirectory: (path) => {
+      if (tab.cwd === path) return;
       tab.cwd = path;
-      if (tab.id === state.activeTerminalTabId) scheduleRender();
+      updatePaneHeading(tab);
     },
     onTitle: (title) => {
-      tab.paneTitle = title.trim() || undefined;
-      if (terminalGroupOf(tab.id)?.focusedId === tab.id) scheduleRender();
+      const next = title.trim() || undefined;
+      if (tab.paneTitle === next) return;
+      tab.paneTitle = next;
+      updatePaneHeading(tab);
+      const group = terminalGroupOf(tab.id);
+      if (group?.focusedId === tab.id && group.workspaceTabId === state.activeWorkspaceTabId) scheduleTabTitle(group);
     },
     onFinished: (command, seconds) => notifyCommandFinished(tab, command.exitCode ?? 0, seconds),
     onInput: (data) => {
@@ -124,13 +131,26 @@ export async function flushRemoteEdits(tabs: TerminalTab[]): Promise<boolean> {
   return true;
 }
 
-let renderPending = false;
+const pendingTabTitles = new Set<TerminalGroup>();
 
-/** Title and directory reports can come with every prompt; batch their re-renders per frame. */
-function scheduleRender(): void {
-  if (renderPending) return;
-  renderPending = true;
-  requestAnimationFrame(() => { renderPending = false; render(); });
+/** Shell reports can arrive with every prompt. Update labels without disturbing the live workspace. */
+function scheduleTabTitle(group: TerminalGroup): void {
+  if (!pendingTabTitles.size) {
+    requestAnimationFrame(() => {
+      for (const pending of pendingTabTitles) {
+        if (pending.workspaceTabId !== state.activeWorkspaceTabId) continue;
+        const label = groupTitle(pending);
+        const tab = root.querySelector<HTMLElement>(`.term-tab[data-tab-group="${CSS.escape(pending.id)}"]`);
+        if (tab) updateTerminalTabTitle(tab, label);
+        if (isLocalWorkspace() && pending.focusedId === state.activeTerminalTabId) {
+          const caption = root.querySelector(".titlebar-context span");
+          if (caption && caption.textContent !== label) caption.textContent = label;
+        }
+      }
+      pendingTabTitles.clear();
+    });
+  }
+  pendingTabTitles.add(group);
 }
 
 /** The tab's name: the focused pane's program title (OSC 2) when it has one. */
@@ -310,6 +330,8 @@ async function openTerminal(placement: Placement, command?: string, title?: stri
   const startSession = async (): Promise<void> => {
     try {
       const engineId = await surface.ready;
+      if (!state.terminalTabs.includes(tab)) return;
+      if (!local && workspaceTabId !== state.activeWorkspaceTabId) throw new OperationCancelledError();
       const started = local
         ? await invoke<TerminalStarted>("start_local_terminal", { request: localRequest, engineId })
         : await invokeCommand<TerminalStarted>("start_terminal", { request: { ...freshSessionRequest(id, serverId, cols, rows, config.remoteShellIntegration && !tabCommand, remoteWorkingDirectory(placement, serverId)), command: tabCommand }, engineId });
@@ -503,6 +525,17 @@ terminalLayer.hidden = true;
 const layerInner = document.createElement("div");
 layerInner.className = "terminal-layer-inner";
 terminalLayer.append(layerInner);
+const paneHeadings = new Map<string, HTMLDivElement>();
+const PANE_HEADING_HEIGHT = 30;
+
+function updatePaneHeading(tab: TerminalTab): void {
+  const heading = paneHeadings.get(tab.id);
+  if (!heading) return;
+  const label = tab.cwd ?? tab.paneTitle ?? (tab.serverId === LOCAL_SERVER_ID ? "Local shell" : "SSH shell");
+  if (heading.title === label) return;
+  heading.querySelector("span")!.textContent = label;
+  heading.title = label;
+}
 document.body.append(terminalLayer);
 
 const shownSurfaces = new Set<TerminalSurface>();
@@ -593,13 +626,36 @@ function layoutPanesInLayer(): Map<string, Rect> {
   const area = { x: 0, y: 0, width: layerInner.clientWidth, height: layerInner.clientHeight };
   const ids = group ? leaves(group.root) : [];
   const layout = group && !group.zoomed ? layoutPanes(group.root, area) : { panes: new Map(group ? [[group.focusedId, area]] : []), dividers: [] };
+  const split = !quickMode && layout.panes.size > 1;
+  for (const [id, heading] of paneHeadings) {
+    if (!split || (layout.panes.get(id)?.height ?? 0) < PANE_HEADING_HEIGHT * 2) {
+      heading.remove();
+      paneHeadings.delete(id);
+    }
+  }
   for (const surface of shownSurfaces) {
     if (![...layout.panes.keys()].some((id) => terminalSurfaces.get(id) === surface)) { surface.hide(); shownSurfaces.delete(surface); }
   }
   for (const [id, rect] of layout.panes) {
     const surface = terminalSurfaces.get(id);
     if (!surface) continue;
-    surface.show(layerInner, rect);
+    const titleHeight = split && rect.height >= PANE_HEADING_HEIGHT * 2 ? PANE_HEADING_HEIGHT : 0;
+    if (titleHeight) {
+      let heading = paneHeadings.get(id);
+      if (!heading) {
+        heading = document.createElement("div");
+        heading.className = "terminal-pane-heading";
+        heading.innerHTML = icon("terminal") + "<span></span>";
+        heading.addEventListener("click", () => focusPane(id));
+        paneHeadings.set(id, heading);
+        layerInner.append(heading);
+      }
+      const tab = state.terminalTabs.find(candidate => candidate.id === id);
+      if (tab) updatePaneHeading(tab);
+      heading.classList.toggle("active", id === group?.focusedId);
+      Object.assign(heading.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${titleHeight}px` });
+    }
+    surface.show(layerInner, { ...rect, y: rect.y + titleHeight, height: rect.height - titleHeight });
     surface.setDimmed(ids.length > 1 && !group?.zoomed && id !== group?.focusedId);
     surface.host.classList.toggle("broadcasting", Boolean(group?.broadcast));
     shownSurfaces.add(surface);
@@ -725,7 +781,7 @@ function positionSearchBar(): void {
   const id = [...terminalSurfaces].find(([, surface]) => surface === searchSurface)?.[0];
   const rect = id ? lastPaneRects.get(id) : undefined;
   if (!rect) { closeSearch(false); return; }
-  searchBar.style.top = `${rect.y + 8}px`;
+  searchBar.style.top = `${rect.y + (id && paneHeadings.has(id) ? PANE_HEADING_HEIGHT : 0) + 8}px`;
   searchBar.style.right = `${layerInner.clientWidth - rect.x - rect.width + 8}px`;
   searchBar.style.maxWidth = `${Math.max(0, rect.width - 16)}px`;
 }

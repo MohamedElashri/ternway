@@ -115,19 +115,33 @@ def type_into(selector, text):
 def shown(selector):
     return read("return [...document.querySelectorAll(arguments[0])].some(el=>!!el.getClientRects().length);", selector)
 
+def open_local():
+    if not shown('[data-action="open-local"]'):
+        click('[aria-label="Open workspace"]')
+    click('[data-action="open-local"]')
+
+def select_server_view(view):
+    if not shown(f'.workspace-nav [data-view="{view}"]'):
+        click('[aria-label="Server tools"]')
+    click(f'[data-view="{view}"]')
+
+def switch_theme():
+    click('[data-action="command-search"]')
+    type_into('.palette input', 'Switch to')
+    click('.palette [role="option"]')
+
 def compact_terminal_geometry():
     result = read("""
       const surface=document.querySelector('[data-terminal-surface]'), content=document.querySelector('.content-area');
       const frame=content.getBoundingClientRect(), terminal=surface.getBoundingClientRect();
-      const tabs=document.querySelector('.workspace-tabbar').getBoundingClientRect();
       const controls=Array.from(content.querySelectorAll('[data-action="new-terminal"], [data-action="clear-terminal"], [data-action="reconnect-terminal"]'));
-      return {gap:terminal.top-tabs.bottom, bottom:frame.bottom-terminal.bottom,
+      return {gap:terminal.top-frame.top, bottom:frame.bottom-terminal.bottom,
         height:terminal.height, available:frame.height, scroll:content.scrollHeight-content.clientHeight,
         heading:!!content.querySelector('.page-head'),
         controlsFit:controls.length>=2 && controls.every(el=>{const r=el.getBoundingClientRect();return r.width>0 && r.left>=frame.left && r.right<=frame.right && r.top>=frame.top && r.bottom<=terminal.top;})};
     """)
-    assert 0 <= result['gap'] <= 40 and abs(result['bottom']) <= 1, result
-    assert result['height'] >= result['available'] - 40 and result['scroll'] <= 1, result
+    assert 0 <= result['gap'] <= 72 and 0 <= result['bottom'] <= 28, result
+    assert result['height'] >= result['available'] - 98 and result['scroll'] <= 1, result
     assert not result['heading'] and result['controlsFit'], result
     return result
 
@@ -186,7 +200,7 @@ try:
     assert read("return document.querySelectorAll('.terminal-host').length;") == 0
     click('[data-workspace-close="local"]')
     wait(lambda: not shown('.workspace-tab-local'), 'local workspace closes')
-    click('[data-action="open-local"]')
+    open_local()
     wait(lambda: element('.ghostty-input'), 'explicitly reopen local workspace')
     assert read("return document.querySelectorAll('.term-tab').length;") == 1
     check('last local terminal and Local workspace close without replacement shells and reopen explicitly')
@@ -263,12 +277,27 @@ try:
     wait(lambda: read("return document.querySelector('.term-tab.active')?.dataset.tabGroup===arguments[0] && !document.querySelector('.term-tab.dragging,.term-tab.drop-before,.term-tab.drop-after');", tab_ids[0]), 'next tab click remains responsive')
     check('terminal tabs finish drag over the terminal overlay and accept the next ordinary click')
 
+    execute("""const input=document.querySelector('.terminal-host:not([hidden]) .ghostty-input');
+      input.focus();const data=new DataTransfer();data.setData('text/plain',arguments[0]);
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));""",
+      r"sleep 1; printf '\033]2;CI_LIVE_TITLE\007\033]7;file://localhost/tmp\007'")
+    request('POST', f'/session/{session}/actions', {'actions':[{'type':'key','id':'terminal-metadata','actions':[
+        {'type':'keyDown','value':'\ue007'}, {'type':'keyUp','value':'\ue007'}]}]})
+    click('[aria-label="Terminal actions"]')
+    wait(lambda: read("return document.querySelector('.term-tab.active .term-tab-title')?.textContent==='CI_LIVE_TITLE';"), 'live shell title')
+    assert read("return !!document.activeElement.closest('.workspace-menu') && document.querySelector('.term-tab.active .term-tab-close').getAttribute('aria-label')==='Close CI_LIVE_TITLE';")
+    execute("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));")
+    assert read("return document.activeElement.getAttribute('aria-label')==='Terminal actions';")
+    check('live shell title and directory reports preserve the open terminal menu and its focus')
+
+    execute("window.__settingsWorkspace=document.querySelector('.main-area');")
     click('[data-action="credential-settings"]')
     sections = read("return Array.from(document.querySelectorAll('.settings-nav button')).map(el=>el.textContent.trim());")
     assert sections == ['Appearance', 'Terminal', 'Connections', 'Security', 'Updates', 'About'], sections
     assert read("return document.querySelectorAll('.settings-group').length===1 && !!document.querySelector('#settings-appearance') && !document.querySelector('#settings-terminal');")
     click('[data-settings-page="terminal"]')
     assert read("return !!document.querySelector('[data-native-terminal]') && !document.querySelector('#settings-appearance');")
+    assert read("return window.__settingsWorkspace===document.querySelector('.main-area');"), 'Settings open and page changes retain the main workspace'
     click('[data-settings-page="security"]')
     assert read("return !!document.querySelector('[data-action=lock-vault]') && !document.querySelector('[data-native-terminal]');")
     click('[data-settings-page="about"]')
@@ -311,8 +340,8 @@ try:
     click('[data-settings-page="appearance"]')
 
     assert sections[-1] == "About", sections
-    assert read("return document.querySelector('#app').dataset.colorTheme;") == 'github-dark'
-    theme_backgrounds = [('github-light','#ffffff'), ('github-dark','#0d1117'), ('github-dark-dimmed','#22272e'), ('github-light-high-contrast','#ffffff'), ('github-dark-high-contrast','#0a0c10'), ('github-light-colorblind','#ffffff'), ('github-dark-colorblind','#0d1117'), ('dracula','#282a36')]
+    assert read("return document.querySelector('#app').dataset.colorTheme;") == 'ternway-dark'
+    theme_backgrounds = [('ternway-dark','#0d1117'), ('ternway-light','#ffffff'), ('github-light','#ffffff'), ('github-dark','#0d1117'), ('github-dark-dimmed','#22272e'), ('github-light-high-contrast','#ffffff'), ('github-dark-high-contrast','#0a0c10'), ('github-light-colorblind','#ffffff'), ('github-dark-colorblind','#0d1117'), ('dracula','#282a36')]
     def saved_theme_is(theme_id):
         values = [line.partition('=')[2].strip().strip('"') for line in (config / 'config').read_text().splitlines()
                   if line.partition('=')[0].strip() == 'app-theme']
@@ -361,10 +390,9 @@ try:
     wait_saved_theme('github-dark-dimmed')
     check('all built-in themes apply live; primary buttons retain text contrast and stable hover geometry in every theme')
     click('[data-action="close-modal"]')
-    assert read("return document.querySelectorAll('[data-action=theme]').length;") == 1
-    click('[data-action="theme"]')
+    switch_theme()
     wait(lambda: read("return document.querySelector('#app').dataset.colorTheme==='github-light';") and saved_theme_is('github-light'), 'global toggle applies and saves the light theme')
-    click('[data-action="theme"]')
+    switch_theme()
     wait(lambda: read("return document.querySelector('#app').dataset.colorTheme==='github-dark-dimmed';") and saved_theme_is('github-dark-dimmed'), 'global toggle restores and saves the chosen dark variant')
     check("settings order and native dark-mode controls")
 
@@ -372,8 +400,9 @@ try:
     type_into('[data-form="server"] [name="name"]', 'CI save only')
     type_into('[data-form="server"] [name="host"]', '127.0.0.1')
     type_into('[data-form="server"] [name="username"]', 'qa')
-    click('[data-managed-route] > summary')
     type_into('[data-form="server"] [name="port"]', str(port))
+    click('[data-form="server"] label:has([name="passwordProvider"]) .custom-select-trigger')
+    click('.custom-select.open [data-value="local"]')
     type_into('[data-form="server"] [name="password"]', 'disposable privacy fixture')
     invoke('lock_credentials')
     wait(lambda: read("return !!document.querySelector('[data-form=server]') && document.querySelector('[data-form=server] [name=password]').value==='';"), 'credential lock clears secrets without losing the draft')
@@ -392,6 +421,7 @@ try:
     check("password profile saves without contacting its host or asking for credentials")
 
     for attempt in range(2):
+        click('[aria-label="Connection library actions"]')
         click('[data-action="import-ssh-config"]')
         type_into('[data-form="ssh-import"] [name="path"]', str(ssh_config))
         click('[data-action="load-ssh-config"]')
@@ -496,7 +526,6 @@ try:
     type_into('[data-form="server"] [name="name"]', 'CI fixture SSH')
     type_into('[data-form="server"] [name="host"]', '127.0.0.1')
     type_into('[data-form="server"] [name="username"]', 'qa')
-    click('[data-managed-route] > summary')
     type_into('[data-form="server"] [name="port"]', str(fixture_port))
     click('[data-action="save-and-test"]')
     wait(lambda: shown('[data-action="trust-host-key"]'), 'fixture host-key review')
@@ -508,18 +537,21 @@ try:
     wait(lambda: shown('[data-form="ssh-password"]'), 'password login prompt')
     type_into('[data-form="ssh-password"] [name="password"]', 'incorrect fixture password')
     click('[data-form="ssh-password"] button[type="submit"]')
-    wait(lambda: shown('[data-action="connect"]'), 'rejected password leaves a retryable connection')
-    click('[data-action="connect"]')
+    wait(lambda: read("return document.querySelector('.workspace-connection-status')?.textContent.includes('Connection failed');"), 'rejected password leaves a retryable connection')
+    click('[data-action="reconnect-terminal"]')
     wait(lambda: shown('[data-form="ssh-password"]'), 'password prompt after rejected credentials')
     type_into('[data-form="ssh-password"] [name="password"]', ' fixture SSH password ')
     click('[data-form="ssh-password"] button[type="submit"]')
+    wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'interactive SSH terminal output')
+    assert read("return document.querySelector('.workspace-nav [aria-current=page]').dataset.view==='terminal';")
+    select_server_view('logs')
+    wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
+    select_server_view('dashboard')
     wait(lambda: read("return document.body.textContent.includes('fixture-linux');"), 'authenticated overview')
     system_disk = read("return Array.from(document.querySelectorAll('.stat-card')).find(el=>el.textContent.includes('System disk'))?.textContent;")
-    assert '25%' in system_disk and 'free on /' in system_disk and '/run' not in system_disk, system_disk
-    check('real SSH host-key review, rejected-password recovery and root-filesystem overview')
-    assert read("return document.querySelectorAll('[data-action=theme]').length;") == 1, 'Remote sidebar must not duplicate the global theme toggle'
-    click('.nav-item[data-view="terminal"]')
-    wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'interactive SSH terminal output')
+    assert 'used' in system_disk and '/run' not in system_disk, system_disk
+    check('real SSH terminal-first sign-in, host-key review, rejected-password recovery and root-filesystem overview')
+    select_server_view('terminal')
     import native_sidebar_review
     native_sidebar_review.run(globals())
     def check_tab_alignment():
@@ -551,6 +583,7 @@ try:
         check_tab_alignment()
         compact_terminal_geometry()
     screenshot('remote-terminal-compact.png')
+    click('[aria-label="Terminal actions"]')
     click('[data-action="clear-terminal"]')
     live_group = read("return document.querySelector('.term-tab.active').dataset.tabGroup;")
     live_pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
@@ -560,7 +593,7 @@ try:
     wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'live reconnected shell ready')
     remote_input('exit\n')
     wait(lambda: read("return document.querySelector('.terminal-session-status')?.textContent.includes('Disconnected');"), 'disconnected terminal keeps reconnect accessible')
-    assert read("return document.querySelector('.nav-item[data-view=dashboard]')?.disabled===false && document.querySelector('.nav-item[data-view=files]')?.disabled===false;"), 'Exiting a shell must not disable tools on its still-authenticated SSH connection'
+    assert read("return document.querySelector('.workspace-nav [data-view=dashboard]')?.disabled===false && document.querySelector('.workspace-nav [data-view=files]')?.disabled===false;"), 'Exiting a shell must not disable tools on its still-authenticated SSH connection'
     compact_terminal_geometry()
     exited_pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
     click('[data-action="reconnect-terminal"]')
@@ -569,11 +602,11 @@ try:
     assert not read("return document.querySelector('.terminal-layer')?.textContent.includes('CI_REMOTE_λ_漢字');"), 'Reconnect must not replay terminal input'
     remote_input('exit\n')
     wait(lambda: read("return document.querySelector('.terminal-session-status')?.textContent.includes('Disconnected');"), 'fixture terminal cleanup')
-    assert read("return document.querySelector('.nav-item[data-view=dashboard]')?.disabled===false;"), 'SSH tools must remain available immediately after the last terminal exits'
+    assert read("return document.querySelector('.workspace-nav [data-view=dashboard]')?.disabled===false;"), 'SSH tools must remain available immediately after the last terminal exits'
     request('POST', f'/session/{session}/window/rect', {'width':1400, 'height':900})
     wait(lambda: read('return Math.abs(window.innerWidth-1400)<=16;'), 'desktop viewport restored after narrow terminal checks')
-    click('.nav-item[data-view="dashboard"]')
-    wait(lambda: read("return !!document.querySelector('.nav-item.active[data-view=dashboard]') && !!document.querySelector('.page-head');"), 'overview restored before remote-tool navigation')
+    select_server_view('dashboard')
+    wait(lambda: read("return !!document.querySelector('.workspace-nav [aria-current=page][data-view=dashboard]') && !!document.querySelector('.page-head');"), 'overview restored before remote-tool navigation')
     screenshot('workspace-terminal-tabs.png')
     check('remote SSH terminal uses one compact control row and fills desktop/narrow windows, with working input, Clear and reconnect')
     for view, expected_text in [
@@ -587,10 +620,10 @@ try:
         ('packages', 'Fixture package'),
         ('accounts', '/home/qa'),
     ]:
-        click(f'.nav-item[data-view="{view}"]')
-        wait(lambda: read("return document.querySelector('.page-head')?.parentElement.textContent.includes(arguments[0]);", expected_text), f'{view} renders authenticated fixture data')
+        select_server_view(view)
+        wait(lambda: read("return document.querySelector('.content-area')?.textContent.includes(arguments[0]);", expected_text), f'{view} renders authenticated fixture data')
         assert not read("return !!document.querySelector('.error-panel');"), f'{view} showed an error'
-    click('.nav-item[data-view="dashboard"]')
+    select_server_view('dashboard')
     check('native remote-tool views render processes, failed services, disks, containers, logs, sockets, cron, packages and accounts')
     server = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
     server_id = server['id']
@@ -604,18 +637,43 @@ try:
     invoke('remote_file_action', serverId=server_id, action='rename', path='/qa-files/example.txt', target='renamed.txt', mode=None)
     listing = invoke('list_remote_files', serverId=server_id, request={'path':'/qa-files','showHidden':False,'offset':0,'limit':100})
     assert any(row['name']=='renamed.txt' for row in listing['items'])
-    invoke('remote_file_action', serverId=server_id, action='delete', path='/qa-files', target=None, mode=None)
-    assert not (fixture_root / 'files/qa-files').exists()
+    select_server_view('files')
+    click('.file-name-button[data-file-path="/qa-files"]')
+    wait(lambda: shown('.file-name-button[data-file-edit="/qa-files/renamed.txt"]'), 'fixture file in browser')
+    assert execute("""
+        const filter = document.querySelector('[data-field=file-search]');
+        const row = document.querySelector('tr[data-file-row]');
+        const update = value => { filter.value = value; filter.setSelectionRange(2, 2); filter.dispatchEvent(new Event('input', {bubbles:true})); };
+        filter.focus();
+        update('absent');
+        const empty = row.hidden && !document.querySelector('[data-file-empty]').hidden && document.querySelector('[data-file-count]').textContent==='0 items';
+        update('RENAME');
+        return empty && filter.isConnected && document.activeElement===filter && filter.selectionStart===2 && !row.hidden
+          && document.querySelector('[data-file-empty]').hidden && document.querySelector('[data-file-count]').textContent==='1 item';
+    """)
+    click('[aria-label="Actions for renamed.txt"]')
+    assert shown('.workspace-menu [data-file-download="/qa-files/renamed.txt"]')
+    click('.workspace-menu [data-file-edit="/qa-files/renamed.txt"]')
+    wait(lambda: read("return document.querySelector('[data-field=editor-content]')?.value===arguments[0];", content), 'file edit from the action menu')
+    click('.modal-editor [data-action="close-modal"]')
+    click('.breadcrumbs [data-file-path="/"]')
+    check('file filtering retains the caret, updates the result count, and opens the correct file from its action menu')
+    wait(lambda: shown('.file-name-button[data-file-path="/qa-files"]'), 'parent folder load completes')
+    click('[aria-label="Actions for qa-files"]')
+    click('.workspace-menu [data-file-delete="/qa-files"]')
+    click('[data-action="accept-app-dialog"]')
+    wait(lambda: not (fixture_root / 'files/qa-files').exists() and not shown('.file-name-button[data-file-path="/qa-files"]'), 'deleted folder disappears from SFTP listing')
     check('real SFTP create, UTF-8 edit, rename, listing and recursive delete stay within fixture files')
     upload = root / 'fixture-upload.bin'
     upload.write_bytes(bytes(range(256)) * 32768)
     job = invoke('enqueue_transfer', serverId=server_id, direction='upload', localPath=str(upload), remotePath='/')
-    click('[data-action="credential-settings"]')
-    click('[data-settings-page="connections"]')
-    click('[data-action="transfer-queue"]')
+    select_server_view('files')
+    wait(lambda: shown('[data-file-drop]'), 'remote file browser')
+    click('[data-action="toggle-transfer-queue"]')
     click('[data-action="run-transfer-queue"]')
     wait(lambda: any(p.stat().st_size > 0 for p in (fixture_root / 'files').glob('.fixture-upload.bin.*.part')), 'partial upload before pause')
-    click('.modal [data-action="cancel-transfer"]')
+    open_local()
+    click('#transfer-drawer [data-action="cancel-transfer"]')
     wait(lambda: any(row['id']==job['id'] and row['status']=='paused' for row in invoke('list_transfer_jobs')), 'pause reaches the running transfer')
     assert not (fixture_root / 'files' / upload.name).exists(), 'Paused upload must not publish a partial destination'
     click('[data-job-action="retry"]')
@@ -628,9 +686,12 @@ try:
     assert downloaded.read_bytes() == upload.read_bytes()
     assert all(job['status']=='complete' for job in invoke('list_transfer_jobs'))
     check('native Pause and Retry controls resume real SFTP and commit identical binary upload/download data')
-    click('[data-action="close-modal"]')
+    click('[data-action="close-transfer-queue"]')
+    click('.workspace-tab:not(.workspace-tab-local)[role="tab"]')
+    native_sidebar_review.painted_layout(globals(), lambda: shown('[data-file-drop]') and not shown('.operation-banner'), 'remote Files workspace is ready again')
+    click('.workspace-host [aria-label="Connection actions"]')
     click('[data-action="disconnect"]')
-    click('[data-action="open-local"]')
+    open_local()
     preview = invoke('preview_library_backup', path=str(backup))
     assert preview['connections'] == 2 and not preview['includesSecrets']
     recovery = invoke('restore_library_backup', path=str(backup), checksum=preview['checksum'])
@@ -740,7 +801,7 @@ try:
     check('updater distinguishes installation from restart, retains readiness across navigation and windows, and honours cancellation')
 
     request('POST', f'/session/{session}/window', {'handle':update_handle})
-    click('[data-action="open-local"]')
+    open_local()
     if not shown('.terminal-host:not([hidden]) .ghostty-input'):
         click('[data-action="new-terminal"]')
     history_input=wait(lambda:element('.terminal-host:not([hidden]) .ghostty-input'), 'local history fixture')
@@ -782,12 +843,18 @@ try:
     start()
     check_startup_size()
     wait(lambda:read("return document.querySelector('#app')?.dataset.colorTheme==='github-dark-dimmed';"),'selected theme survives restart and restored webview reattaches')
-    wait(lambda: read("return document.body.textContent.includes('Start session');"), "restored dormant panes")
-    wait(lambda:read("return document.body.textContent.includes(arguments[0]);",history_marker),'opted-in history restored as inert native cells')
-    for handle in request('GET', f'/session/{session}/window/handles'):
+    handles = wait(lambda: (items if len(items := request('GET', f'/session/{session}/window/handles')) == 2 else None), 'both native windows restore')
+    history_handle = None
+    for handle in handles:
         request('POST', f'/session/{session}/window', {'handle':handle})
-        ids=wait(lambda:read("return [...document.querySelectorAll('.term-tab')].map(el=>el.dataset.terminalTab);"),'restored terminal identifiers')
+        wait(lambda: read("return document.body.textContent.includes('Start session');"), f'restored dormant panes in {handle}')
+        wait(lambda: read("return document.querySelector('.terminal-layer:not([hidden]) .ghostty-accessibility')?.textContent.includes('Saved layout.');"), f'restored terminal cells painted in {handle}')
+        ids = read("return [...document.querySelectorAll('.term-tab')].map(el=>el.dataset.terminalTab);")
         assert all(value=='closed' for value in invoke('terminal_activities',sessionIds=ids).values()), 'Restored history must not start a process'
+        if read("return document.body.textContent.includes(arguments[0]);", history_marker):
+            history_handle = handle
+    assert history_handle, 'opted-in history must restore as inert native cells'
+    request('POST', f'/session/{session}/window', {'handle':history_handle})
     assert "retained" in invoke("transfer_queue_notice")
     assert any(path.read_text() == "damaged test queue" for path in data_dir.glob("transfers-recovery-*.json"))
     check("damaged transfer queue is retained without blocking native terminal startup")

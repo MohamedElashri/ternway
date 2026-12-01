@@ -111,8 +111,9 @@ export function updatesFromFields(fields: Iterable<[string, string]>, baseline: 
 export const MAIN_ONLY_SETTINGS = new Set(["sidebar-width", "sidebar-collapsed", "tools-sidebar-width", "tools-sidebar-collapsed", "app-theme", "interface-scale", "fullscreen", "window-width", "window-height", "window-theme", "window-decoration", "window-save-state", "clipboard-history", "save-scrollback", "quick-terminal-position", "quick-terminal-size", "quick-terminal-autohide", "auto-update", "auto-update-channel"]);
 
 export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<string, string>, profile = false): string {
-  const groups = [...new Set(CONFIG_SETTINGS.map(field => field.group))];
-  return groups.map(group => `<details class="config-setting-group" ${["Text", "Workspace"].includes(group) ? "open" : ""}><summary>${escapeHtml(group)}</summary><div class="config-setting-grid">${CONFIG_SETTINGS.filter(field => field.group === group).map(field => {
+  const settings = CONFIG_SETTINGS.filter(field => !field.key.startsWith("tools-sidebar-"));
+  const groups = [...new Set(settings.map(field => field.group))];
+  return groups.map(group => `<details class="config-setting-group" ${["Text", "Workspace"].includes(group) ? "open" : ""}><summary>${escapeHtml(group)}</summary><div class="config-setting-grid">${settings.filter(field => field.group === group).map(field => {
     const value = values?.get(field.key) ?? settingValue(field, config);
     const name = `config:${field.key}`;
     const global = profile && MAIN_ONLY_SETTINGS.has(field.key);

@@ -10,6 +10,7 @@ export class OperationCancelledError extends Error {
 
 export const remoteOperationLabels: Record<string, string> = {
   connect_server: "Connecting securely to your server…",
+  get_server_capabilities: "Checking available server tools…",
   get_dashboard: "Updating the overview…",
   get_processes: "Reading the process list…",
   signal_process: "Applying the process action…",
@@ -156,6 +157,7 @@ export interface CommandClientOptions {
   requestHostKeyTrust: (unknown: HostKeyUnknown) => Promise<boolean>;
   requestSshPassword?: (serverId: string, message: string) => Promise<void>;
   cancelRecovery?: () => void;
+  canRecover?: () => boolean;
 }
 
 export function createCommandClient(options: CommandClientOptions) {
@@ -208,7 +210,7 @@ export function createCommandClient(options: CommandClientOptions) {
   ): Promise<T> => {
     ensureCurrent(requestGeneration);
     const recovery = recoveryFor(error, retryWithMasterPassword, retryWithHostKey, retryWithSshPassword);
-    if (!recovery) throw error;
+    if (!recovery || options.canRecover?.() === false) throw error;
     beforeRetry();
     if (recovery.type === "sshPassword") {
       if (!options.requestSshPassword) throw error;

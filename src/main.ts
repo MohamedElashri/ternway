@@ -4,12 +4,12 @@ import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connec
 import { installTabNavigation } from "./app/tab-view";
 import { watchColorTheme } from "./app/appearance";
 import { freezeShutdown, releaseShutdown, shutdownFrozen } from "./app/shutdown-freeze";
-import { refreshTransferQueue } from "./app/transfer-queue";
+import { closeTransferQueue, refreshTransferQueue, syncDrawerProgress } from "./app/transfer-queue";
 import { flushRemoteEdits } from "./app/terminal";
 import { installCredentialPrivacy } from "./app/credential-privacy";
 import { installWindowEvents } from "./app/window-events";
 import { confirmTerminalClose } from "./app/terminal-close";
-import { cancelCurrentOperation, setError } from "./app/session";
+import { cancelCurrentOperation, cancelCurrentTransfer, setError } from "./app/session";
 import { watchSharedSsh } from "./app/shared-ssh";
 import { rememberGroup } from "./app/connection-groups";
 import { connectionFolderToggled } from "./app/connection-list";
@@ -26,10 +26,11 @@ import { appendLogOutput } from "./app/actions/logs";
 import { transferUpload } from "./app/actions/remote";
 import { errorText } from "./app/command-client";
 import { handleChange, handleClick, renameWorkspaceTab, handleInput, handleKeydown, handleSubmit, runAction, workspaceTabDrag } from "./app/events";
-import { render, renderConnectionSidebar } from "./app/render";
+import { render, renderConnectionSidebar, renderRowMenu } from "./app/render";
 import { composingText, matchKeybinding } from "./app/keybindings";
 import { appWindow, DEFAULT_INTERFACE_SCALE, platform, quickMode, root, state } from "./app/state";
-import { togglePalette } from "./app/palette";
+import { isPaletteOpen, togglePalette } from "./app/palette";
+import { installWorkspaceMenus } from "./app/workspace-menu";
 import { loadTerminalConfig, persistWorkspaceSetting } from "./app/terminal-config";
 import { installTabStripHandlers } from "./app/terminal-tabs";
 import { closeTerminalGroup, dropOnPane, installDockDivider, moveTab, paneAt, renameTab, restoreSession, runTerminalAction, type SavedSession } from "./app/terminal";
@@ -43,6 +44,7 @@ import "./sidebar-layout.css";
 import "./ssh-import.css";
 import "./tabs.css";
 import "./buttons.css";
+import "./workspace.css";
 import type { CredentialStatus, TerminalEvent, TransferProgress } from "./types";
 
 let finishBootstrap: () => void;
@@ -60,6 +62,7 @@ async function prepareQuit(token: string, restart = false): Promise<void> {
   freezeShutdown(token, restart);
   if (!await flushRemoteEdits(state.terminalTabs)) { await invoke("acknowledge_quit", { token, ready: false }); return; }
   cancelCurrentOperation();
+  cancelCurrentTransfer();
   let ready = false;
   try { if (!quickMode && bootstrapSucceeded) await saveSession(); ready = true; }
   catch (error) { showToast(`Could not save the workspace: ${errorText(error)}`, "info"); }
@@ -76,7 +79,7 @@ async function installEventListeners(): Promise<void> {
     updates: () => { void runAction("check-updates"); },
   }, listen));
   state.terminalUnlisteners.push(await listen("library-changed", () => { void refreshConnectionLibrary().catch(setError); }));
-  state.terminalUnlisteners.push(await listen("transfer-queue-changed", () => { void refreshTransferQueue(); }));
+  state.terminalUnlisteners.push(await listen("transfer-queue-changed", () => { void refreshTransferQueue().catch(error => showToast(errorText(error), "info")); }));
   state.terminalUnlisteners.push(await listen<{token: string; message: string}>("shutdown-aborted", event => { releaseShutdown(event.payload.token); showToast(event.payload.message, "info"); }));
   // Quit can be requested before this webview has installed its event listener.
   const pending = await invoke<{token: string; restart: boolean} | null>("pending_quit");
@@ -107,25 +110,47 @@ async function installEventListeners(): Promise<void> {
   state.terminalUnlisteners.push(await listen<TransferProgress>("transfer-progress", (event) => {
     state.transfer = event.payload;
     syncTransferToast();
+    syncDrawerProgress();
     if (event.payload.done) dismissTransferToast(event.payload.transferId);
   }));
   state.terminalUnlisteners.push(await listen<{ paths?: string[]; position?: { x: number; y: number } }>("tauri://drag-drop", (event) => {
     const paths = event.payload?.paths ?? [];
-    if (!paths.length) return;
+    root.querySelector("[data-file-drag-over]")?.removeAttribute("data-file-drag-over");
+    if (!paths.length || state.modal || state.appDialogPrompt) return;
     // The position is in physical pixels.
     const position = event.payload.position;
+    const target = position && document.elementFromPoint(position.x / window.devicePixelRatio, position.y / window.devicePixelRatio);
+    if (target?.closest(".transfer-drawer, .workspace-menu, .server-rail[data-overlay='true']")) return;
     const pane = position ? paneAt(position.x / window.devicePixelRatio, position.y / window.devicePixelRatio) : undefined;
     if (pane) { void dropOnPane(pane, paths); return; }
-    if (state.activeView !== "files") return;
+    if (state.activeView !== "files" || position && !fileDropTarget(position)) return;
     for (const path of paths) void transferUpload(path);
   }));
+  for (const name of ["tauri://drag-enter", "tauri://drag-over"]) {
+    state.terminalUnlisteners.push(await listen<{ position: { x: number; y: number } }>(name, event => {
+      const highlighted = root.querySelector("[data-file-drag-over]");
+      const target = !state.modal && !state.appDialogPrompt ? fileDropTarget(event.payload.position) : null;
+      if (highlighted !== target) highlighted?.removeAttribute("data-file-drag-over");
+      target?.setAttribute("data-file-drag-over", "");
+    }));
+  }
+  state.terminalUnlisteners.push(await listen("tauri://drag-leave", () => {
+    root.querySelector("[data-file-drag-over]")?.removeAttribute("data-file-drag-over");
+  }));
+}
+
+function fileDropTarget(position: { x: number; y: number }): Element | null {
+  return document.elementFromPoint(position.x / window.devicePixelRatio, position.y / window.devicePixelRatio)?.closest("[data-file-drop]") ?? null;
 }
 
 function openSettingsFromWindow(): void {
   if (!quickMode && !state.loading && !state.modal && !state.appDialogPrompt) void runAction("credential-settings");
 }
 
-if (!quickMode) installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError, notice: message => showToast(message, "info") });
+if (!quickMode) {
+  installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError });
+  installWorkspaceMenus(root, renderRowMenu);
+}
 installConnectionSidebar(root);
 installTabNavigation(root, "workspace", { select: selectWorkspaceTab, close: closeWorkspaceTab, rename: renameWorkspaceTab });
 installTabNavigation(root, "terminal", { select: id => { const group = state.terminalGroups.find(group => group.id === id); if (group) { state.activeTerminalTabId = group.focusedId; render(); } }, close: closeTerminalGroup, rename: renameTab });
@@ -181,6 +206,11 @@ window.addEventListener("keydown", (event) => {
   }
   if (handleModalKeydown(root, event)) return;
   const target = event.target as HTMLElement;
+  if (event.key === "Escape" && state.transferQueueOpen && !isPaletteOpen() && target.closest?.(".transfer-drawer, .workspace-transfers")) {
+    event.preventDefault();
+    closeTransferQueue();
+    return;
+  }
   if (target.closest?.(".server-list") && event.altKey && ["ArrowUp", "ArrowDown"].includes(event.key)) return;
   const inTerminal = Boolean(target.closest?.(".terminal-host"));
   const inField = !inTerminal && target.matches?.("input, textarea, select, [contenteditable]");
@@ -226,15 +256,25 @@ window.addEventListener("keydown", (event) => {
 const SESSION_SAVE_INTERVAL_MS = 30_000;
 
 async function restoreSavedSession(): Promise<boolean> {
-  const layoutId = new URLSearchParams(window.location.search).get("layout");
-  if (!layoutId && !sessionSavingEnabled()) return false;
+  const url = new URL(window.location.href);
+  const layoutId = url.searchParams.get("layout");
+  const restoreWindow = sessionSavingEnabled();
+  if (!layoutId && !restoreWindow) return false;
+  if (layoutId) {
+    // A named layout seeds a new window. Subsequent launches restore that window's own session.
+    url.searchParams.delete("layout");
+    try { window.history.replaceState(null, "", url); }
+    catch { /* An opaque webview origin can prevent replacing its current URL. */ }
+  }
   try {
+    if (restoreWindow) {
+      const saved = await invoke<string | null>("load_session");
+      if (saved) { await restoreSession(JSON.parse(saved) as SavedSession); return true; }
+    }
     if (layoutId) {
       const saved = await invoke<{layout: unknown}>("load_workspace", { id: layoutId });
       await restoreSession(saved.layout); return true;
     }
-    const saved = await invoke<string | null>("load_session");
-    if (saved) { await restoreSession(JSON.parse(saved) as SavedSession); return true; }
   } catch (error) {
     state.activeWorkspaceTabId = "local"; state.activeView = "terminal";
     state.errorMessage = `Could not restore the workspace: ${errorText(error)}`;
@@ -253,6 +293,7 @@ function startSessionSaving(): void {
     if (!await confirmTerminalClose(state.terminalTabs, "Close window", "window")) { event.preventDefault(); return; }
     if (!await flushRemoteEdits(state.terminalTabs)) { event.preventDefault(); return; }
     cancelCurrentOperation();
+    cancelCurrentTransfer();
     try {
       await saveSession();
       await Promise.all(state.terminalTabs.filter(tab => tab.sessionId).map(tab => invoke("close_terminal", { sessionId: tab.sessionId }).catch(() => undefined)));
@@ -279,7 +320,10 @@ async function bootstrap(): Promise<void> {
     await Promise.all(["400", "700"].map((weight) => document.fonts.load(`${weight} 16px "JetBrains Mono"`))).catch(() => undefined);
     const restored = !quickMode && await restoreSavedSession();
     if (restored) render(); else await selectLocalWorkspace();
-    if (!quickMode) startSessionSaving();
+    if (!quickMode) {
+      startSessionSaving();
+      void refreshTransferQueue().catch(error => showToast(errorText(error), "info"));
+    }
     bootstrapSucceeded = true;
   } catch (error) {
     state.loading = false; state.errorMessage = errorText(error); render();

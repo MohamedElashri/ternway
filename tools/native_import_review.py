@@ -11,6 +11,13 @@ def run(h):
     original_folders = set(original.get('connectionFolders', []))
     rect = h['request']('GET', f"/session/{h['session']}/window/rect")
     original_theme = h['read']("return document.querySelector('#app').dataset.theme;")
+    original_variant = h['read']("return document.querySelector('#app').dataset.colorTheme;")
+    theme_config = h['config'] / 'config'
+    original_config = theme_config.read_text()
+    def apply_theme(variant):
+        without_theme = [line for line in original_config.splitlines() if line.partition('=')[0].strip() != 'app-theme']
+        theme_config.write_text('\n'.join(without_theme) + f'\napp-theme = {variant}\n')
+
 
     def write_config(copied=False, changed=False, removed=False):
         text = '' if removed else 'Host ci-import-shell\n  HostName first.example.invalid\n  User qa\n'
@@ -48,6 +55,7 @@ def run(h):
     write_config()
     try:
         h['request']('POST', f"/session/{h['session']}/window/rect", {'width': 1200, 'height': 780})
+        h['click']('[aria-label="Connection library actions"]')
         h['click']('[data-action="import-ssh-config"]')
         assert h['read']("return !document.querySelector('[data-import-source]').hidden && document.querySelector('[data-import-review]').hidden;")
         h['screenshot']('ssh-import-choose-file.png')
@@ -65,10 +73,10 @@ def run(h):
         h['click']('[data-action="clear-import-hosts"]')
         h['type_into']('[data-field="import-search"]', '')
         fit_and_capture('ssh-import-review-desktop.png')
-        h['execute']("document.querySelector('[data-action=theme]').click();return true;")
+        apply_theme("ternway-light" if original_theme == "dark" else "ternway-dark")
         h['wait'](lambda: h['read']("return document.querySelector('#app').dataset.theme!==arguments[0];", original_theme), 'alternate import theme')
         fit_and_capture('ssh-import-review-alternate-theme.png')
-        h['execute']("document.querySelector('[data-action=theme]').click();return true;")
+        apply_theme(original_variant)
         h['wait'](lambda: h['read']("return document.querySelector('#app').dataset.theme===arguments[0];", original_theme), 'restore import theme')
         h['request']('POST', f"/session/{h['session']}/window/rect", {'width': 640, 'height': 480})
         fit_and_capture('ssh-import-review-narrow.png')
@@ -117,6 +125,7 @@ def run(h):
         h['invoke']('save_server', draft=personal)
         h['click']('[data-action="close-modal"]')
         write_config(copied=True, changed=True)
+        h['click']('[aria-label="Connection library actions"]')
         h['click']('[data-action="import-ssh-config"]')
         h['type_into']('[data-form="ssh-import"] [name="path"]', str(source))
         h['click']('[data-action="load-ssh-config"]')
@@ -138,8 +147,9 @@ def run(h):
         h['click']('[data-action="close-modal"]')
         h['check']('source-first import supports whole/selected hosts, defaults to the permanent folder, refreshes copied/linked imports without duplicates, preserves personal metadata and keeps removed aliases')
     finally:
+        theme_config.write_text(original_config)
         if h['read']("return document.querySelector('#app').dataset.theme!==arguments[0];", original_theme):
-            h['execute']("document.querySelector('[data-action=theme]').click();return true;")
+            apply_theme(original_variant)
         for server in h['invoke']('get_state')['servers']:
             if server['id'] not in original_ids:
                 h['invoke']('delete_server', serverId=server['id'])

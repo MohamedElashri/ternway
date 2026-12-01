@@ -6,7 +6,8 @@ import { isSettingsPage, settingsPageForKey } from "./settings-pages";
 
 import { setColorTheme, toggleColorTheme } from "./appearance";
 import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLibraryBackup, retryEditRecovery } from "./library-tools";
-import { openTransferQueue, refreshTransferQueue, transferAction, runQueue } from "./transfer-queue";
+import { closeTransferQueue, openTransferQueue, pauseTransfer, refreshTransferQueue, transferAction, runQueue, toggleTransferHistory } from "./transfer-queue";
+import { togglePalette } from "./palette";
 import { showToast } from "./toasts";
 import { clearClipboardHistory } from "./terminal";
 import { composingText } from "./keybindings";
@@ -22,18 +23,19 @@ import { invoke } from "@tauri-apps/api/core";
 import { addAuthorizedKey, closeModal, copyText, deleteSavedCommand, deleteTunnel, forwardPort, removeAuthorizedKey, runComposeAction, runFirewallAction, runQuickAction, runSavedCommand, saveCommandForm, saveTunnelForm, submitComposeScaleForm, submitFirewallForm, toggleTunnel } from "./actions/admin";
 import { createDocker, createDockerResource, dockerAction, ensureDockerContainersForLogs, loadDockerLogs, openDockerTerminal, openInspect, openServiceDetails, pullDockerImage, runProcessAction, runServiceAction } from "./actions/containers";
 import { loadLogFileChoices, loadLogViewer, logViewerForScope, setLogFollowing, stopLogViewer, updateLogTargetLabel, updateLogViewerDom } from "./actions/logs";
-import { cancelTransfer, changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
+import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
 import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServer, deleteGroup, deleteServer, disconnectActiveServer, duplicateServer, openPackageDetails, resetCredentialsForm, resetUserPasswordForm, runCronAction, runPackageAction, runUserAction, saveCronForm, saveServerForm, saveWorkspaceTabRenameForm, submitMasterPasswordForm } from "./actions/servers";
 import { formatBytes } from "./format";
-import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm } from "./modals";
-import { groupKey, render, renderConnectionSidebar } from "./render";
+import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
+import { groupKey, render, renderConnectionSidebar, renderSettingsDialog } from "./render";
 import { closeCustomSelects, syncCustomSelect } from "./select-controls";
 import { cancelCurrentOperation, finishHostKeyPrompt, finishSshPasswordPrompt, setError } from "./session";
 import { activeCapabilities, activeTerminalTabByWorkspace, appWindow, createLogViewer, DEFAULT_INTERFACE_SCALE, root, state } from "./state";
-import { clearActiveTerminal, closeTerminalGroup, focusPane, openNewTerminal, reconnectTerminal, toggleDockPosition, toggleTerminalDock } from "./terminal";
+import { clearActiveTerminal, closeTerminalGroup, focusPane, openNewTerminal, reconnectTerminal, runTerminalAction, toggleDockPosition, toggleTerminalDock } from "./terminal";
 import { dismissToast, setInterfaceScale, stepInterfaceScale } from "./toasts";
 import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, LogSource, LogTarget, LogViewerState, View } from "./types";
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
+import { filterFileRows } from "./views/system";
 import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, loadActiveView, loadAdministrationTab, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
@@ -143,7 +145,7 @@ export async function handleClick(event: MouseEvent): Promise<void> {
     return;
   }
   if (target.dataset.view) {
-    await setView(target.dataset.view as View);
+    if (target.dataset.view !== state.activeView) await setView(target.dataset.view as View);
     return;
   }
   if (target.dataset.serverId) {
@@ -391,14 +393,18 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "settings-page": {
       const page = target.dataset.settingsPage;
       if (!isSettingsPage(page)) break;
-      state.settingsPage = page; render();
-      root.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)?.focus({ preventScroll: true });
+      state.settingsPage = page;
+      renderSettingsDialog();
       if (page === "about") {
-        try { await loadAboutMetadata(); if (state.modal === "security" && state.settingsPage === page) { render(); root.querySelector<HTMLButtonElement>(`[data-settings-page="${page}"]`)?.focus({ preventScroll: true }); } } catch (error) { setError(error); }
+        try { await loadAboutMetadata(); if (state.modal === "security" && state.settingsPage === page) renderSettingsDialog(); } catch (error) { setError(error); }
       }
       break;
     }
     case "library-tools": await openLibraryTools(); break;
+    case "command-search": togglePalette(); break;
+    case "toggle-transfer-queue": if (state.transferQueueOpen) closeTransferQueue(); else await openTransferQueue(); break;
+    case "close-transfer-queue": closeTransferQueue(); break;
+    case "transfer-queue-history": toggleTransferHistory(); break;
     case "transfer-queue": await openTransferQueue(); break;
     case "run-transfer-queue": void runQueue(); break;
     case "refresh-transfer-queue": await refreshTransferQueue(); break;
@@ -411,7 +417,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
       clearClipboardHistory();
       for (const viewer of [state.logsViewer, state.containerLogViewer]) { if (viewer) { await stopLogViewer(viewer, "stopped"); viewer.text = ""; } }
       render(); showToast("Clipboard and log history cleared.", "info"); break;
-    case "credential-settings": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "security"; render(); break;
+    case "credential-settings": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "security"; renderSettingsDialog(); break;
     case "change-master-password": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "change-password"; render(); break;
     case "reset-credentials": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "reset-credentials"; render(); break;
     case "connect": await setView("dashboard"); break;
@@ -428,7 +434,16 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "trust-host-key": finishHostKeyPrompt(true); break;
     case "close-editor": closeModal(); break;
     case "cancel-operation": cancelCurrentOperation(); break;
-    case "cancel-transfer": cancelTransfer(); break;
+    case "cancel-transfer": {
+      const id = target.dataset.transferId ?? state.transfer?.transferId;
+      if (id) await pauseTransfer(id);
+      break;
+    }
+    case "find-terminal": runTerminalAction("start_search"); break;
+    case "split-terminal-right": runTerminalAction("new_split:right"); break;
+    case "split-terminal-down": runTerminalAction("new_split:down"); break;
+    case "close-terminal-pane": runTerminalAction("close_surface"); break;
+    case "copy-terminal-output": runTerminalAction("copy_last_output"); break;
     case "disconnect": await disconnectActiveServer(); break;
     case "use-system-ssh-agent":
     case "find-onepassword-agent":
@@ -513,7 +528,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "add-authorized-key": await addAuthorizedKey(); break;
     case "new-command": state.editingCommand = null; state.modal = "command"; render(); break;
     case "new-tunnel": state.editingTunnel = null; state.modal = "tunnel"; render(); break;
-    case "show-help": await message("The Local tab is a shell on this machine. Add a server with a password or private key to open SSH terminals next to it and manage the server from the sidebar: overview, files over SFTP, services, containers, logs, and network sockets. Nothing is installed on your servers.", { title: "How Ternway works" }); break;
+    case "show-help": await message("The Local tab is a shell on this machine. Open a saved host from Connections for an SSH shell. Files, Overview, Logs and Tools are in the host’s workspace.", { title: "How Ternway works" }); break;
   }
 }
 
@@ -534,9 +549,8 @@ export function handleInput(event: Event): void {
     root.querySelectorAll<HTMLElement>("[data-service-row]").forEach((row) => { row.hidden = !row.dataset.serviceRow!.toLowerCase().includes(query); });
   } else if (input.dataset.field === "file-search") {
     state.remoteFileSearch = input.value;
-    render();
-    const next = root.querySelector<HTMLInputElement>('[data-field="file-search"]');
-    next?.focus(); next?.setSelectionRange(state.remoteFileSearch.length, state.remoteFileSearch.length);
+    const panel = input.closest(".file-table-panel");
+    if (panel) filterFileRows(panel, input.value);
   } else if (input.dataset.field === "editor-content") {
     state.editorContent = input.value;
     state.editorDirty = true;
@@ -576,41 +590,12 @@ export function handleChange(event: Event): void {
     sshImport.change(input.closest<HTMLFormElement>("form")!, input);
     return;
   }
-  if (input.dataset.field === "ssh-config") {
-    const entry = state.snapshot.sshConfigEntries.find((item) => item.alias === input.value);
+  if (input.name === "authMethod" || input.name === "passwordProvider") {
     const form = input.closest<HTMLFormElement>('form[data-form="server"]');
-    if (entry && form && !entry.issues?.length && !entry.service) {
-      const set = (name: string, value: string) => { const field = form.elements.namedItem(name) as HTMLInputElement | null; if (field) field.value = value; };
-      set("host", entry.host || entry.alias);
-      set("username", entry.username ?? "");
-      set("port", String(entry.port ?? 22));
-      if (entry.port && entry.port !== 22) {
-        const port = form.elements.namedItem("port") as HTMLInputElement | null;
-        const section = port?.closest<HTMLDetailsElement>("details");
-        if (section) section.open = true;
-      }
-      if (entry.authMethod === "password") {
-        const radio = form.querySelector<HTMLInputElement>('input[name="authMethod"][value="password"]');
-        if (radio) { radio.checked = true; renderAuthFieldsForForm(form); }
-      } else if (entry.keyPath) {
-        const radio = form.querySelector<HTMLInputElement>('input[name="authMethod"][value="privateKey"]');
-        if (radio) { radio.checked = true; renderAuthFieldsForForm(form); }
-        const keySelect = form.elements.namedItem("keyPath") as HTMLSelectElement | null;
-        const customKey = form.elements.namedItem("customKeyPath") as HTMLInputElement | null;
-        if (keySelect && state.snapshot.sshKeys.some((key) => key.path === entry.keyPath)) {
-          keySelect.value = entry.keyPath;
-          if (customKey) customKey.value = "";
-          const picker = keySelect.closest<HTMLElement>(".custom-select");
-          if (picker) syncCustomSelect(picker);
-        }
-        else if (customKey) customKey.value = entry.keyPath;
-      }
+    if (form) {
+      if (input.name === "authMethod") renderAuthFieldsForForm(form);
+      else syncPasswordSource(form);
     }
-    return;
-  }
-  if (input.name === "authMethod") {
-    const form = input.closest<HTMLFormElement>("form");
-    if (form) renderAuthFieldsForForm(form);
     return;
   }
   if (input.dataset.field === "show-hidden") { state.showHidden = (input as HTMLInputElement).checked; state.remoteFiles = []; state.filesHaveMore = false; void loadActiveView(true); }
