@@ -4,7 +4,7 @@ import { revealConnectionFolder, remapCollapsedFolders } from "./connection-grou
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
 
-import { setColorTheme, toggleColorTheme } from "./appearance";
+import { setColorTheme, setInterfaceFont, toggleColorTheme } from "./appearance";
 import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLibraryBackup, retryEditRecovery } from "./library-tools";
 import { closeTransferQueue, openTransferQueue, pauseTransfer, refreshTransferQueue, transferAction, runQueue, toggleTransferHistory } from "./transfer-queue";
 import { togglePalette } from "./palette";
@@ -575,6 +575,10 @@ export function handleInput(event: Event): void {
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
   if (updateConfigField(input)) return;
+  if (input.dataset.field === "interface-font") {
+    void setInterfaceFont(input.value).catch(error => showToast(`Could not save the interface font: ${errorText(error)}`, "info"));
+    return;
+  }
   if (input.dataset.field === "config-profile") { void selectConfigProfile(input.value); return; }
   if (input.dataset.field === "cron-preset") {
     const schedule = input.closest<HTMLFormElement>("form")?.elements.namedItem("schedule") as HTMLInputElement | null;

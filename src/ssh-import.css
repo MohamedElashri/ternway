@@ -18,7 +18,7 @@
 .import-file-bar > div:first-child { flex: 1; }
 .import-file-bar > div:last-child { display: flex; flex-shrink: 0; gap: 6px; }
 .import-file-bar strong { display: block; margin-bottom: 5px; font-size: 12px; }
-.import-file-path { display: block; overflow: hidden; color: var(--muted); font-family: monospace; font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
+.import-file-path { display: block; overflow: hidden; color: var(--muted); font-family: var(--font-ui); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 .import-intent { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--canvas); }
 .import-intent button { flex: 1; min-width: max-content; min-height: 36px; padding: 7px 12px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
 .import-intent button[aria-pressed="true"] { background: var(--paper); border-color: var(--line); color: var(--ink); font-weight: 600; box-shadow: 0 2px 4px var(--shadow-color); }

@@ -304,6 +304,9 @@ Appearance, Terminal, Connections, Security, Updates and About pages.
 Choose a page in the navigation; only that page is shown. Arrow keys, Home and End also switch
 pages when the navigation has focus. The page scrolls independently while navigation and Done stay visible.
 
+Use **Settings → Appearance → Interface font** to change text throughout the app. **System default**
+follows your desktop's UI font. Configure shell text separately under **Settings → Terminal → Text**.
+
 Choose a workspace color preset in Settings → Appearance. GitHub Dark and GitHub Light are the
 defaults; dimmed, high-contrast, colorblind and Dracula presets are also included. Previews apply
 live to the workspace and fallback terminal palette. The light/dark shortcut remembers your last

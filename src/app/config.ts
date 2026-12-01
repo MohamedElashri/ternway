@@ -1,4 +1,5 @@
 import { themePreset, DEFAULT_THEME_ID, findTheme } from "./theme-presets.ts";
+import { DEFAULT_INTERFACE_FONT, findInterfaceFont, type InterfaceFont } from "./interface-font.ts";
 // Interprets Ghostty-format config entries (read and include-resolved by src-tauri/src/config.rs).
 // Later entries win, like Ghostty. Keys ternway does not implement are reported, not errors.
 
@@ -18,6 +19,7 @@ export interface ColorConfig {
 
 export interface TerminalConfig {
   appTheme: string | null;
+  interfaceFont: InterfaceFont;
   interfaceScale: number | null;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
@@ -98,6 +100,7 @@ export const CONNECTION_SIDEBAR_WIDTH = { min: 160, max: 600, default: 238 } as 
 
 export const DEFAULT_CONFIG: TerminalConfig = {
   appTheme: null,
+  interfaceFont: DEFAULT_INTERFACE_FONT,
   interfaceScale: null,
   sidebarWidth: CONNECTION_SIDEBAR_WIDTH.default,
   sidebarCollapsed: false,
@@ -214,6 +217,11 @@ export function parseConfig(entries: ConfigEntry[]): ParsedConfig {
       case "app-theme":
         if (!value || findTheme(value)) config.appTheme = value || null; else invalid();
         break;
+      case "interface-font": {
+        const font = findInterfaceFont(value || DEFAULT_INTERFACE_FONT);
+        if (font) config.interfaceFont = font.id; else invalid();
+        break;
+      }
       case "interface-scale":
         if (!value) config.interfaceScale = null;
         else if ([0.8, 1, 1.2, 1.4, 1.6, 1.8, 2].includes(Number(value))) config.interfaceScale = Number(value);

@@ -2,6 +2,30 @@ import { findTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset, TH
 import { state, root } from "./state";
 import { render } from "./render";
 import { loadTerminalConfig, persistWorkspaceSetting } from "./terminal-config";
+import { applyInterfaceFont, currentInterfaceFont, DEFAULT_INTERFACE_FONT, findInterfaceFont, type InterfaceFont } from "./interface-font";
+
+let interfaceFontChangeVersion = 0;
+let pendingInterfaceFontWrites = 0;
+let committedInterfaceFont: InterfaceFont = DEFAULT_INTERFACE_FONT;
+
+export async function setInterfaceFont(id: string): Promise<void> {
+  const next = findInterfaceFont(id);
+  const previous = currentInterfaceFont(document);
+  if (!next || next.id === previous) return;
+  const version = ++interfaceFontChangeVersion;
+  if (!pendingInterfaceFontWrites) committedInterfaceFont = previous;
+  applyInterfaceFont(document, next.id);
+  pendingInterfaceFontWrites++;
+  try {
+    await persistWorkspaceSetting("interface-font", next.id);
+    committedInterfaceFont = next.id;
+  } catch (error) {
+    if (version === interfaceFontChangeVersion) applyInterfaceFont(document, committedInterfaceFont);
+    throw error;
+  } finally {
+    pendingInterfaceFontWrites--;
+  }
+}
 
 let themeChangeVersion = 0;
 let pendingThemeWrites = 0;

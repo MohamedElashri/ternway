@@ -14,6 +14,7 @@ import { enhanceSelects } from "./select-controls";
 import { renderUpdateSection } from "./updater";
 import { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS, platform, root, state } from "./state";
 import { focusModal } from "./modal-state";
+import { currentInterfaceFont, INTERFACE_FONTS } from "./interface-font";
 
 export function renderAppDialog(): string {
   const prompt = state.appDialogPrompt;
@@ -326,9 +327,15 @@ export function renderSecurityModal(): string {
   const status = !configured ? "Not set up" : state.credentialStatus.unlocked ? "Unlocked for this session" : "Locked";
   const scalePercent = Math.round(state.interfaceScale * 100);
   const scaleIndex = INTERFACE_SCALE_LEVELS.indexOf(state.interfaceScale as typeof INTERFACE_SCALE_LEVELS[number]);
+  const interfaceFont = currentInterfaceFont(document);
   const pages: SettingsPageContent = {
     appearance: () => `<section class="settings-group" id="settings-appearance" tabindex="-1" aria-labelledby="settings-appearance-title">
           <h3 id="settings-appearance-title">Appearance</h3>
+          <div class="settings-row"><div class="settings-row-copy"><h4>Interface font</h4></div>
+            <div class="interface-font-control"><select data-field="interface-font" aria-label="Interface font">
+              ${INTERFACE_FONTS.map(font => `<option value="${font.id}"${font.id === interfaceFont ? " selected" : ""}>${font.label}</option>`).join("")}
+            </select></div>
+          </div>
           ${renderThemePicker(state.themeId)}
           <div class="settings-row"><div class="settings-row-copy"><h4>Interface scale</h4><p>Resize the interface. Use ${platform === "macos" ? "Command" : "Ctrl"} +/− or 0 outside the terminal.</p></div>
             <div class="interface-scale-control" role="group" aria-label="Interface scale">

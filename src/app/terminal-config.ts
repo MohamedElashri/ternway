@@ -1,4 +1,5 @@
 import { configureSidebarLayout } from "./sidebar-layout";
+import { applyInterfaceFont } from "./interface-font";
 import { applyThemeTokens, namedTheme, themePreset, rememberTheme, type ThemePreset } from "./theme-presets";
 import { invoke } from "@tauri-apps/api/core";
 import { errorText } from "./command-client";
@@ -108,6 +109,7 @@ async function readTerminalConfig(announce = false): Promise<void> {
   }
   if (version !== configLoadVersion) return;
   const { config, ignored, errors } = parseConfig(loaded.entries);
+  applyInterfaceFont(document, config.interfaceFont);
   if (config.appTheme) {
     const selected = themePreset(config.appTheme);
     state.themeId = selected.id;

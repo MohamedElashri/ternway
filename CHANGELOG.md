@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1 - 2026-12-01
+
+- Restore terminal output when switching back to an idle tab.
+- Use the system font by default and choose the app font in Settings → Appearance.
+
 ## 0.6.0 - 2026-12-01
 
 - Open SSH connections in Terminal, with clearer workspace tabs and direct access to Files, Overview, Logs, and Tools.

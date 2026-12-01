@@ -6,6 +6,7 @@ import ts from "typescript";
 import { JSDOM } from "jsdom";
 import * as themes from "../src/app/theme-presets.ts";
 import * as config from "../src/app/config.ts";
+import * as fonts from "../src/app/interface-font.ts";
 
 function deferred() {
   let resolve!: () => void, reject!: (error: Error) => void;
@@ -22,26 +23,30 @@ function fixture() {
   const state = { themeId: 'github-dark-dimmed', darkMode: true, interfaceScale: 1,
     terminalConfig: { config: structuredClone(config.DEFAULT_CONFIG), profiles: new Map(), errors: [] } };
   const root = dom.window.document.querySelector<HTMLElement>('main')!;
-  const writes: { value: string; finish: ReturnType<typeof deferred> }[] = [];
+  const writes: { key: string; value: string; finish: ReturnType<typeof deferred> }[] = [];
   const reads: string[] = [], renders: string[] = [];
   let savedTheme = state.themeId;
-  const invoke = async (command: string, args?: { updates: { values: string[] }[] }) => {
+  let savedFont = "system";
+  const invoke = async (command: string, args?: { updates: { key: string; values: string[] }[] }) => {
     if (command === 'load_config') {
       reads.push(savedTheme);
       return { path: 'fixture', revision: String(writes.length), includes: [], errors: [], profiles: [],
-        entries: [{ file: 'fixture', line: 1, key: 'app-theme', value: savedTheme }] };
+        entries: [{ file: 'fixture', line: 1, key: 'app-theme', value: savedTheme }, { file: 'fixture', line: 2, key: 'interface-font', value: savedFont }] };
     }
     if (command === 'save_config_settings') {
-      const write = { value: args!.updates[0].values[0], finish: deferred() };
+      const { key, values } = args!.updates[0];
+      const write = { key, value: values[0], finish: deferred() };
       writes.push(write);
       await write.finish.promise;
-      savedTheme = write.value;
+      if (key === 'app-theme') savedTheme = write.value;
+      else if (key === 'interface-font') savedFont = write.value;
+      else throw Error(`Unexpected config key: ${key}`);
       return;
     }
     throw Error(`Unexpected IPC: ${command}`);
   };
   const dependencies: Record<string, unknown> = {
-    './theme-presets': themes, './config': config, '@tauri-apps/api/core': { invoke },
+    './theme-presets': themes, './config': config, './interface-font': fonts, '@tauri-apps/api/core': { invoke },
     './state': { state, root, platform: 'linux', quickMode: true },
     './render': { render: () => { renders.push(state.themeId); root.dataset.colorTheme = state.themeId; } },
     './command-client': { errorText: String },
@@ -63,7 +68,7 @@ function fixture() {
   const terminal = load('terminal-config');
   dependencies['./terminal-config'] = terminal;
   const appearance = load('appearance');
-  return { dom, state, root, writes, reads, renders, storage, terminal, appearance, savedTheme: () => savedTheme };
+  return { dom, state, root, writes, reads, renders, storage, terminal, appearance, savedTheme: () => savedTheme, savedFont: () => savedFont };
 }
 
 test('two immediate theme toggles return to the original variant while their writes remain pending', async () => {
@@ -125,5 +130,28 @@ test('a superseded failed write cannot roll back a newer optimistic theme', asyn
     await Promise.all([rejection, latest]);
     assert.equal(f.savedTheme(), 'dracula');
     assert.equal(f.state.themeId, 'dracula');
+  } finally { f.dom.window.close(); }
+});
+
+test('a failed interface font change restores the latest saved choice without changing terminal fonts', async () => {
+  const f = fixture();
+  const document = f.dom.window.document;
+  try {
+    const first = f.appearance.setInterfaceFont('georgia');
+    const failed = f.appearance.setInterfaceFont('arial');
+    const rejection = assert.rejects(failed, /disk unavailable/);
+    assert.equal(fonts.currentInterfaceFont(document), 'arial');
+    await tick();
+    assert.equal(f.writes.length, 1);
+    const watcher = f.terminal.loadTerminalConfig();
+    f.writes[0].finish.resolve();
+    await tick();
+    assert.equal(fonts.currentInterfaceFont(document), 'arial');
+    f.writes[1].finish.reject(Error('disk unavailable'));
+    await Promise.all([first, rejection, watcher]);
+    assert.equal(f.savedFont(), 'georgia');
+    assert.equal(fonts.currentInterfaceFont(document), 'georgia');
+    assert.match(document.documentElement.style.getPropertyValue('--interface-font'), /^Georgia/);
+    assert.deepEqual(f.state.terminalConfig.config.fontFamily, []);
   } finally { f.dom.window.close(); }
 });

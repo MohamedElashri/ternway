@@ -59,11 +59,13 @@ test("GUI edits reject invalid values and newline injection before writing", () 
 });
 
 test("workspace preferences and repeated resets use the same config parser", () => {
-  const parsed = parseConfig(entries([{ key: "app-theme", values: ["github-light"] }, { key: "interface-scale", values: ["1.4"] }]));
+  const parsed = parseConfig(entries([{ key: "app-theme", values: ["github-light"] }, { key: "interface-font", values: ["arial"] }, { key: "interface-scale", values: ["1.4"] }]));
   assert.equal(parsed.config.appTheme, "github-light");
+  assert.equal(parsed.config.interfaceFont, "arial");
   assert.equal(parsed.config.interfaceScale, 1.4);
   assert.deepEqual(parsed.errors, []);
-  assert.equal(parseConfig(entries([{ key: "app-theme", values: ["unknown"] }, { key: "interface-scale", values: ["0"] }])).errors.length, 2);
+  assert.equal(parseConfig(entries([{ key: "app-theme", values: ["unknown"] }, { key: "interface-font", values: ["unknown"] }, { key: "interface-scale", values: ["0"] }])).errors.length, 3);
+  assert.equal(parseConfig(entries([{ key: "interface-font", values: ["arial", ""] }])).config.interfaceFont, "system");
 });
 
 test("profile controls disable global preferences and preserve custom config values", () => {
@@ -73,6 +75,7 @@ test("profile controls disable global preferences and preserve custom config val
   const document = dom.window.document;
   assert.equal(document.querySelector<HTMLSelectElement>('[name="config:shell-integration"]')?.value, "custom-shell");
   assert.equal(document.querySelector<HTMLSelectElement>('[name="config:app-theme"]')?.disabled, true);
+  assert.equal(document.querySelector<HTMLSelectElement>('[name="config:interface-font"]')?.disabled, true);
   assert.equal(document.querySelector<HTMLInputElement>('[name="config:font-size"]')?.disabled, false);
   dom.window.close();
 });

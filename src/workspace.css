@@ -183,7 +183,7 @@
 .app-shell .server-avatar .icon, .app-shell .server-item-copy strong .icon { width: 16px; height: 16px; }
 .app-shell .server-item-copy { gap: 3px; }
 .app-shell .server-item-copy strong { font-weight: 600; font-size: 13px; }
-.app-shell .server-item-copy small { font: 10.5px/1.4 var(--mono); }
+.app-shell .server-item-copy small { font: 10.5px/1.4 var(--font-ui); }
 .app-shell .server-item-actions { opacity: 0; }
 .app-shell .server-item:hover .server-item-actions, .app-shell .server-item:focus-within .server-item-actions { opacity: 1; }
 .app-shell .server-rail .connection-dot {
@@ -248,7 +248,7 @@
   margin: 5px 0 0;
   overflow: hidden;
   color: var(--muted);
-  font: 12px/1.4 var(--mono);
+  font: 12px/1.4 var(--font-ui);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -379,7 +379,7 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
   border-bottom: 1px solid var(--term-line);
   background: var(--term-chrome);
   color: var(--term-muted);
-  font: 11px/1.4 var(--mono);
+  font: 11px/1.4 var(--font-ui);
   cursor: pointer;
 }
 .terminal-pane-heading .icon { width: 13px; height: 13px; }
@@ -409,7 +409,7 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
 
 .app-shell .files-toolbar { flex-direction: row; flex-wrap: wrap; gap: 9px; align-items: center; }
 .app-shell .files-toolbar-actions { margin-left: auto; align-self: auto; }
-.app-shell .breadcrumbs { min-width: 0; max-width: 100%; overflow: auto hidden; scrollbar-width: thin; flex-wrap: nowrap; font: 12px/1.45 var(--mono); }
+.app-shell .breadcrumbs { min-width: 0; max-width: 100%; overflow: auto hidden; scrollbar-width: thin; flex-wrap: nowrap; font: 12px/1.45 var(--font-ui); }
 .app-shell .breadcrumbs .icon { width: 12px; height: 12px; color: var(--muted); }
 .app-shell .breadcrumbs > * { flex: none; }
 .app-shell .breadcrumbs > span[aria-current] { color: var(--ink); padding: 0 4px; }
@@ -421,7 +421,7 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
 .file-table-panel td:last-child { width: 44px; text-align: right; }
 .file-table-panel table { min-width: 520px; }
 .file-table-panel td { height: 45px; }
-.file-table-panel .file-name-button { font: 12px var(--mono); }
+.file-table-panel .file-name-button { font: 12px var(--font-ui); }
 .file-table-panel .file-name-button.directory .icon { color: var(--accent-strong); }
 .file-table-panel .file-name-button strong { font-weight: 500; }
 .file-table-panel .collection-footer { justify-content: space-between; min-height: 38px; font-size: 12px; }
@@ -477,7 +477,7 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
   color: var(--accent-strong);
 }
 .transfer-job-info { display: grid; gap: 4px; overflow-wrap: anywhere; }
-.transfer-job-info strong { font: 600 12px/1.4 var(--mono); }
+.transfer-job-info strong { font: 600 12px/1.4 var(--font-ui); }
 .transfer-job-path, .transfer-job-status { color: var(--muted); font-size: 12px; }
 .transfer-job-error { color: var(--red); font-size: 12px; }
 .transfer-job progress { width: 100%; height: 6px; margin: 4px 0; accent-color: var(--accent); }

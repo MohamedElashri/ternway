@@ -2,6 +2,28 @@
 def run(h):
     # Called while Settings is open. Every page must fit narrow and desktop layouts,
     # remain reachable by keyboard, and keep its footer available at a larger UI scale.
+    h['click']('[data-settings-page="appearance"]')
+    terminal_font = h['read']("return getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).fontFamily;")
+    assert h['read']("return getComputedStyle(document.documentElement).fontFamily.includes('system-ui');")
+    h['click']('.interface-font-control .custom-select-trigger')
+    h['click']('.interface-font-control [data-value="georgia"]')
+    assert h['read']("""
+        const font = getComputedStyle(document.documentElement).fontFamily;
+        const interfaceElements = ['.workspace-tab-copy', '.term-tab-title', '.sidebar-search input',
+            '.theme-card-preview', '.settings-nav-item', '.interface-font-control .custom-select-trigger'];
+        return font.includes('Georgia') && interfaceElements.every(selector => getComputedStyle(document.querySelector(selector)).fontFamily === font)
+            && getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).fontFamily === arguments[0];
+    """, terminal_font), 'font choice should update the app immediately and preserve shell typography'
+    config_file = h['config'] / 'config'
+    h['wait'](lambda: 'interface-font = georgia' in config_file.read_text(), 'interface font saved in the main config')
+    h['click']('[data-settings-page="terminal"]')
+    assert h['read']("return getComputedStyle(document.querySelector('.config-key')).fontFamily.includes('Georgia');")
+    h['click']('[data-settings-page="appearance"]')
+    assert h['read']("return document.querySelector('[data-field=interface-font]').value==='georgia';")
+    h['click']('.interface-font-control .custom-select-trigger')
+    h['click']('.interface-font-control [data-value="system"]')
+    h['wait'](lambda: 'interface-font = system' in config_file.read_text(), 'system UI font restored in the main config')
+    h['check']('Appearance updates and saves the app-wide font while the terminal keeps its own font')
     for width,height in [(640,480),(1200,780)]:
         h['request']('POST',f"/session/{h['session']}/window/rect",{'width':width,'height':height})
         for page in ['appearance','terminal','connections','security','updates','about']:
