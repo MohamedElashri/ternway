@@ -73,7 +73,8 @@ finally:termios.tcsetattr(0,termios.TCSANOW,old)
         h['check']('coalesced OSC52 write then query preserves order and returns UTF8 clipboard data to the real PTY')
 
         settings('copy-on-select = clipboard\nclick-repeat-interval = 500\n')
-        program("import os;os.write(1,b'\\x1b[2J\\x1b[HWORD_SETTINGS\\r\\nCI_SELECTION_READY\\r\\n')", 'CI_SELECTION_READY')
+        # Clear wrapped history from the preceding flood so the first word is a new logical line.
+        program("import os;os.write(1,b'\\x1b[3J\\x1b[2J\\x1b[HWORD_SETTINGS\\r\\nCI_SELECTION_READY\\r\\n')", 'CI_SELECTION_READY')
         point = h['read']("const c=document.querySelector('.terminal-host:not([hidden]) canvas'),r=c.getBoundingClientRect();return {x:Math.round(r.left+20),y:Math.round(r.top+5)};")
         def double_click():
             h['request']('POST', f"/session/{h['session']}/actions", {'actions': [{'type': 'pointer', 'id': 'settings-selection', 'parameters': {'pointerType': 'mouse'}, 'actions': [

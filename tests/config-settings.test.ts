@@ -22,7 +22,7 @@ test("settings render accessible labeled controls and escape command/environment
   config.env = [["KEY", "<tag>&\"value"]];
   const dom = new JSDOM(`<form>${renderConfigFields(config)}</form>`);
   const document = dom.window.document;
-  assert.equal(document.querySelectorAll("[data-config-key]").length, CONFIG_SETTINGS.length);
+  assert.equal(document.querySelectorAll("[data-config-key]").length, CONFIG_SETTINGS.filter(field => !field.key.startsWith("tools-sidebar-")).length);
   assert.equal(document.querySelector("script"), null);
   assert.equal(document.querySelector<HTMLInputElement>('[name="config:command"]')?.value, config.command);
   assert.equal(document.querySelector<HTMLTextAreaElement>('[name="config:env"]')?.value, 'KEY=<tag>&"value');

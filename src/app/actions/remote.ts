@@ -291,11 +291,6 @@ export async function downloadRemote(path: string): Promise<void> {
   catch (error) { setError(error); }
 }
 
-export function cancelTransfer(): void {
-  if (!state.transfer || state.transfer.done) return;
-  cancelCurrentOperation();
-}
-
 /** Opens a remote file in the local editor; saves are uploaded (src-tauri/src/remote_edit.rs). */
 export async function editInLocalEditor(path: string): Promise<void> {
   if (!state.activeServerId) return;

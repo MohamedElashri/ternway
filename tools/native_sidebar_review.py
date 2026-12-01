@@ -23,7 +23,7 @@ def prepare_restart(g):
     g['sidebar_restart_server_id'] = g['invoke']('get_state')['servers'][0]['id']
     keys = {'sidebar-width', 'sidebar-collapsed', 'tools-sidebar-width', 'tools-sidebar-collapsed'}
     base = '\n'.join(line for line in original.splitlines() if line.partition('=')[0].strip() not in keys) + '\n'
-    path.write_text(base + 'sidebar-width = 310\nsidebar-collapsed = true\ntools-sidebar-width = 205\ntools-sidebar-collapsed = true\n')
+    path.write_text(base + 'sidebar-width = 310\nsidebar-collapsed = true\n')
     try:
         g['wait'](lambda: g['read']("return document.querySelector('[data-sidebar=connections]')?.dataset.compact==='true';"), 'compact connection preference applies before restart')
     except Exception:
@@ -61,17 +61,15 @@ def verify_restart(g):
             desktop()
             if g['shown']('.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]'):
                 g['click']('.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]')
-                painted_layout(g, lambda: g['shown']('[data-sidebar="tools"]'), 'dormant remote workspace tool rail reaches the native display')
-                assert g['read']("return document.querySelector('[data-sidebar=tools]').dataset.compact==='true';"), 'tool collapse preference lost on restart'
-                g['click']('[data-sidebar-toggle="tools"]')
-                painted_layout(g, lambda: g['read']("return document.querySelector('[data-sidebar=tools]').dataset.compact==='false' && Math.round(document.querySelector('[data-sidebar=tools]').getBoundingClientRect().width)===205;"), 'preferred tool width survives restart')
+                painted_layout(g, lambda: g['shown']('.workspace-nav'), 'restored remote workspace has host navigation')
+                assert not g['shown']('[data-sidebar="tools"]')
                 ids = g['read']("return [...document.querySelectorAll('.term-tab')].map(el=>el.dataset.terminalTab);")
                 assert all(value == 'closed' for value in g['invoke']('terminal_activities', sessionIds=ids).values()), 'sidebar persistence check started a dormant process'
                 found = True
                 break
-        assert found, 'restored SSH workspace required to verify tool rail persistence'
+        assert found, 'restored SSH workspace required for the dormant session check'
         g['screenshot']('sidebar-preferences-restored.png')
-        g['check']('independent sidebar widths and compact preferences survive coordinated quit and restart')
+        g['check']('connection width and collapse preference survive coordinated quit and restart')
     except Exception:
         try:
             g['screenshot']('sidebar-restart-failure.png')
@@ -118,12 +116,12 @@ def run(g):
     try:
         if g['shown']('.modal'):
             g['click']('[data-action="close-modal"]')
-        assert g['shown']('[data-sidebar="tools"]'), 'run sidebar review on an active remote workspace'
+        assert g['shown']('.workspace-nav'), 'run sidebar review on an active remote workspace'
         g['click']('[data-view="terminal"]')
         g['wait'](lambda: g['shown']('.terminal-host'), 'remote terminal ready for sidebar layout review')
         g['request']('POST', f"/session/{g['session']}/window/rect", {'width': 1200, 'height': 780})
-        layout('sidebar-width = 260\nsidebar-collapsed = false\ntools-sidebar-width = 190\ntools-sidebar-collapsed = false\n')
-        g['wait'](lambda: width('connections') == 260 and width('tools') == 190, 'external sidebar config applies live')
+        layout('sidebar-width = 260\nsidebar-collapsed = false\n')
+        g['wait'](lambda: width('connections') == 260, 'external sidebar config applies live')
         g['execute']("window.__sidebarReviewMain=document.querySelector('.content-area');window.__sidebarReviewTerminal=document.querySelector('.terminal-host:not([hidden])');return true;")
         before = path.read_text()
         pointer('connections', 70, release=False)
@@ -133,15 +131,6 @@ def run(g):
         g['wait'](lambda: 'sidebar-width = 330' in path.read_text(), 'pointer width committed to main config')
         assert retained(), 'pointer resizing replaced content or terminal DOM'
 
-        before = path.read_text()
-        pointer('tools', 10, release=False)
-        assert width('tools') == 200 and path.read_text() == before, 'tool separator wrote config before pointer release'
-        g['request']('POST', f"/session/{g['session']}/actions", {'actions': [{'type': 'pointer', 'id': 'sidebar-pointer', 'parameters': {'pointerType': 'mouse'}, 'actions': [{'type': 'pointerUp', 'button': 0}]}]})
-        g['wait'](lambda: 'tools-sidebar-width = 200' in path.read_text(), 'tool pointer width committed to main config')
-
-        focus_handle('tools')
-        key('\ue014')  # ArrowRight
-        g['wait'](lambda: width('tools') == 210 and 'tools-sidebar-width = 210' in path.read_text(), 'keyboard separator width persists')
         focus_handle('connections')
         key('\ue014', up=False)
         assert width('connections') == 340
@@ -152,45 +141,42 @@ def run(g):
         key('\ue014')
         g['wait'](lambda: width('connections') == 340 and 'sidebar-width = 340' in path.read_text(), 'connection keyboard separator width persists')
         assert retained(), 'keyboard resizing replaced terminal DOM'
-        g['check']('both native separators resize with pointer and keyboard, commit only on release, and Escape rolls back')
+        g['check']('the native sidebar separator resizes with pointer and keyboard, commit only on release, and Escape rolls back')
 
-        observations = []
-        for side in ['connections', 'tools']:
-            g['click'](f'[data-sidebar-toggle="{side}"]')
-            painted_layout(g, lambda: compact(side) and width(side) == 48, f'{side} compact geometry reaches the native display')
-            observations.append({'side': side, 'dom': g['read']("return [...document.querySelectorAll('[data-sidebar]')].map(el=>({side:el.dataset.sidebar,compact:el.dataset.compact,width:el.getBoundingClientRect().width}));"), 'config': path.read_text()})
-        (g['artifacts'] / 'sidebar-toggle-observations.json').write_text(json.dumps(observations, indent=2))
-        g['wait'](lambda: compact('connections') and compact('tools') and 'sidebar-collapsed = true' in path.read_text() and 'tools-sidebar-collapsed = true' in path.read_text(), 'independent compact choices persist')
-        assert width('connections') == 48 and width('tools') == 48
+        g['click']('[data-sidebar-toggle="connections"]')
+        painted_layout(g, lambda: compact('connections') and width('connections') == 48, 'compact connection rail')
+        g['wait'](lambda: 'sidebar-collapsed = true' in path.read_text(), 'desktop collapse is persisted')
         assert g['shown']('[data-sidebar-compact] [data-action="add-server"]')
         assert g['shown']('[data-sidebar-compact] [data-action="credential-settings"]')
-        assert g['shown']('[data-sidebar="tools"] [data-view="terminal"]')
+        assert g['shown']('.workspace-nav [data-view="terminal"]')
         assert not g['shown']('[data-sidebar-expanded] input')
-        assert g['read']("return document.querySelector('[data-sidebar-resize=connections]').tabIndex===-1 && document.querySelector('[data-sidebar-toggle=connections]').getAttribute('aria-expanded')==='false';")
+        assert g['read']("return document.querySelector('[data-sidebar-resize]').tabIndex===-1 && document.querySelector('[data-sidebar-compact] [data-sidebar-toggle]').getAttribute('aria-expanded')==='false';")
         g['screenshot']('sidebar-desktop-compact.png')
         g['click']('[data-sidebar-search]')
         painted_layout(g, lambda: not compact('connections') and g['read']("return document.activeElement?.dataset.field==='server-search';"), 'compact search expands and focuses the connection search')
-        assert compact('tools') and retained()
-        g['click']('[data-sidebar-toggle="tools"]')
-        painted_layout(g, lambda: not compact('tools'), 'tools rail expands before resetting widths')
-        g['click']('[data-sidebar-reset="connections"]')
-        painted_layout(g, lambda: width('connections') == 260, 'connection width resets before moving to the tool reset control')
-        g['click']('[data-sidebar-reset="tools"]')
-        g['wait'](lambda: width('connections') == 260 and width('tools') == 190 and 'sidebar-width = 260' in path.read_text() and 'tools-sidebar-width = 190' in path.read_text(), 'GUI width reset persists defaults')
         assert retained()
-        g['check']('compact rails retain expand, search, new connection, Settings and tool navigation without replacing workspace DOM')
+        g['click']('[data-sidebar-reset="connections"]')
+        g['wait'](lambda: width('connections') == 238 and 'sidebar-width = 238' in path.read_text(), 'width reset persists the default')
+        assert retained()
+        g['check']('compact rail keeps library actions and primary host navigation accessible without replacing workspace DOM')
 
         g['request']('POST', f"/session/{g['session']}/window/rect", {'width': 640, 'height': 480})
         geometry = g['read']("const main=document.querySelector('.main-area').getBoundingClientRect(), app=document.querySelector('.app-shell');return {main:main.width,right:main.right,viewport:innerWidth,overflow:app.scrollWidth-app.clientWidth};")
         assert geometry['main'] >= 319 and geometry['right'] <= geometry['viewport'] + 1, geometry
         assert geometry['overflow'] <= 1, geometry
-        assert width('connections') >= 160 and width('tools') >= 140
+        painted_layout(g, lambda: compact('connections') and width('connections') == 48, 'narrow window uses the compact rail')
+        before = path.read_text()
+        g['click']('[data-sidebar-search]')
+        painted_layout(g, lambda: g['read']("return document.querySelector('.server-rail').dataset.overlay==='true' && document.activeElement?.dataset.field==='server-search';"), 'narrow search opens the library over the workspace')
+        assert path.read_text() == before
         g['screenshot']('sidebar-narrow-expanded.png')
+        key('\ue00c')
+        g['wait'](lambda: compact('connections'), 'Escape dismisses the narrow overlay')
         g['request']('POST', f"/session/{g['session']}/window/rect", {'width': 1200, 'height': 780})
-        g['wait'](lambda: width('connections') == 260 and width('tools') == 190, 'preferred widths recover on desktop')
+        g['wait'](lambda: width('connections') == 238, 'preferred width recovers on desktop')
         assert retained()
         g['screenshot']('sidebar-desktop-expanded.png')
-        g['check']('640px native window retains a 320px workspace and restores preferred sidebar widths when enlarged')
+        g['check']('640px native window temporarily collapses the library and restores its desktop width when enlarged')
 
         # Settings navigation renders the application shell. The connection list
         # and its rows should remain mounted when their model has not changed.

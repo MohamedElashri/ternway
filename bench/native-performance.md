@@ -62,3 +62,31 @@ timings measure synchronous handler/layout work, not the complete visible paint.
 PTY completion includes process launch, IPC, rendering, WebDriver and bounded
 polling overhead. Debug builds and software rendering are diagnostic conditions;
 these numbers are not release throughput or network/SSH performance claims.
+
+## Workspace redesign profiling
+
+Matched Linux X11 runs used native debug builds, a 1,200 × 755 webview, and
+software rendering. Both runs loaded 1,000 saved connections across 20 folders.
+Separate live probes sent 40 title and directory reports through a local PTY
+and filtered 600 files across six pages from the loopback SFTP fixture.
+
+| Workload | Original redesign | After fixes |
+| --- | ---: | ---: |
+| Open Settings | 688 ms | 386 ms |
+| Switch Settings page | 686 ms | 364 ms |
+| Close Settings | 334 ms | 25 ms |
+| Slowest connection search | 313 ms | 195 ms |
+| Serialized connection library markup | 3.42M characters | 1.51M characters |
+| Longest animation frame interval during shell reports | 325 ms | 17 ms |
+| File filter, median of eight input events plus layout | 677.5 ms | 66.5 ms |
+| File filter, slowest input event plus layout | 775 ms | 230 ms |
+
+The original shell report run replaced the workspace four times and dismissed
+the open terminal menu. The updated run kept the menu and its keyboard focus
+through the last report. Filtering kept the same input, caret position, and host
+navigation. The file filter handler took 1–5 ms after the change, with WebKit
+layout accounting for most of the work when hundreds of results returned.
+
+A follow-up timed five 5,000-line PTY bursts from the native Enter event to the
+completion marker in WebKit's accessibility text. The median was 234 ms before
+and 226 ms after, with overlapping sample ranges.

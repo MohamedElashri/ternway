@@ -1,8 +1,9 @@
 # Built-in color themes
 
-GitHub Dark and GitHub Light are Ternway's default dark/light palettes. Settings → Appearance
-also offers GitHub Dark Dimmed, Dark/Light High Contrast, Dark/Light Colorblind, and the previous
-Dracula palette. A theme changes both the workspace chrome and the fallback terminal colors.
+Ternway Dark and Ternway Light are the default workspace themes. They use the original GitHub
+Dark and Light terminal palettes with Ternway's sea-blue workspace colors. Settings → Appearance
+also offers the original GitHub palettes, Dimmed, High Contrast, Colorblind and Dracula. Saved
+theme selections are preserved. Terminal config and profile colors still take priority.
 
 The light/dark shortcut remembers the last selected preset in each mode. Preferences survive
 restarts and update other open windows. Existing light/dark preferences migrate automatically.

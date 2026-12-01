@@ -64,7 +64,7 @@ export class AppState {
   activeWorkspaceTabId: string | null = null;
   openServerTabs: WorkspaceTab[] = [];
   sidebarCopyPlacement: { sourceId: string; copyId: string } | null = null;
-  activeView: View = "dashboard";
+  activeView: View = "terminal";
   serverQuery = "";
   folderMenuPath: string | null = null;
   themeId = storedAppearance.id;
@@ -72,6 +72,7 @@ export class AppState {
   loading = true;
   errorMessage = "";
   modal: ModalKind = null;
+  transferQueueOpen = false;
   editingServer: ServerProfile | null = null;
   renamingWorkspaceTabId: string | null = null;
   credentialStatus: CredentialStatus = { configured: false, unlocked: false };
@@ -92,6 +93,7 @@ export class AppState {
   settingsPage: SettingsPage = "appearance";
   credentialSettingsError = "";
   credentialSettingsNotice = "";
+  detectedCapabilities: ServerCapabilities | null = null;
   connection: ServerConnection | null = null;
   dashboard: DashboardState | null = null;
   processes: ProcessInfo[] = [];
@@ -170,7 +172,7 @@ export const activeTerminalTabByWorkspace = new Map<string, string>();
 export const terminalSurfaces = new Map<string, TerminalSurface>();
 export const terminalInputChains = new Map<string, Promise<void>>();
 export const viewScrollPositions = new Map<string, number>();
-export const sidebarScrollPositions = { servers: 0, navigation: 0 };
+export const sidebarScrollPositions = { servers: 0 };
 
 export const PROCESS_PAGE_SIZE = 100;
 export const SERVICE_PAGE_SIZE = 100;
@@ -182,7 +184,7 @@ export const LOG_LINE_OPTIONS = [100, 250, 300, 500, 1000] as const;
 
 export const activeServer = (): ServerProfile | undefined => state.snapshot.servers.find((server) => server.id === state.activeServerId);
 export const activeWorkspaceTab = (): WorkspaceTab | undefined => state.openServerTabs.find((tab) => tab.id === state.activeWorkspaceTabId);
-export const activeCapabilities = (): ServerCapabilities | null => state.dashboard?.profile?.capabilities ?? null;
+export const activeCapabilities = (): ServerCapabilities | null => state.dashboard?.profile?.capabilities ?? state.detectedCapabilities;
 export const hasInteractiveSession = (serverId = state.activeServerId): boolean => Boolean(serverId) && state.terminalTabs.some((tab) => tab.serverId === serverId && Boolean(tab.sessionId) && !tab.closed && !tab.connecting && (state.snapshot.servers.find(server => server.id === serverId)?.authMethod !== "openSsh" || tab.phase === "ready"));
 export const activeTerminalTabs = (): TerminalTab[] => state.terminalTabs.filter((tab) => tab.workspaceTabId === state.activeWorkspaceTabId);
 export const activeTerminalGroups = (): TerminalGroup[] => state.terminalGroups.filter((group) => group.workspaceTabId === state.activeWorkspaceTabId);

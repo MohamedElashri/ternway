@@ -33,9 +33,30 @@ export function renderLogViewer(viewer: LogViewerState, scope: "workspace" | "co
   const lineCount = countLogLines(viewer.text);
   const statusLabel = viewer.status === "live" ? "Live" : viewer.status === "polling" ? "Live · polling" : viewer.status === "paused" ? "Paused" : viewer.status === "loading" ? "Catching up" : viewer.status === "stopped" ? "Stopped" : "Ready";
   const followLabel = viewer.following ? "Pause" : viewer.status === "paused" ? "Resume" : "Follow";
-  const controls = `<div class="logs-controls panel">${sourceControl}${sourceFields}<label class="field compact-field"><span>Since</span><select data-field="log-since" data-log-scope="${scope}" ${sinceDisabled ? "disabled" : ""}>${renderLogSinceOptions(viewer.since)}</select></label><label class="field compact-field log-lines-field"><span>Lines</span><select data-field="log-lines" data-log-scope="${scope}">${renderLogLineOptions(viewer.lines)}</select></label><button class="button button-primary logs-run" data-action="load-log-viewer" data-log-scope="${scope}" ${state.activeOperation ? "disabled" : ""}>${icon("refresh")} Load logs</button><label class="follow-toggle" title="${followLabel} live output"><input type="checkbox" data-field="log-follow" data-log-scope="${scope}" ${viewer.following ? "checked" : ""}/><span></span>${followLabel}</label><span class="log-live-state ${viewer.status}"><i></i>${statusLabel}</span></div>`;
-  const panel = `<div class="panel log-panel ${embedded ? "container-log-panel" : ""}"><div class="log-head"><div><div class="panel-kicker">${escapeHtml(logKicker(viewer.target))}</div><h2>${escapeHtml(viewer.target.label)}</h2><small class="log-line-count" data-log-count="${scope}">${lineCount} ${lineCount === 1 ? "line" : "lines"}</small></div><div class="log-actions"><label class="log-search"><span>${icon("search")}</span><input data-field="log-query" data-log-scope="${scope}" value="${escapeHtml(viewer.query)}" placeholder="Search output…"/><select data-field="log-severity" data-log-scope="${scope}"><option value="all" ${viewer.severity === "all" ? "selected" : ""}>All levels</option><option value="error" ${viewer.severity === "error" ? "selected" : ""}>Errors</option><option value="warn" ${viewer.severity === "warn" ? "selected" : ""}>Warnings</option></select></label><button class="icon-button" data-action="copy-log-viewer" data-log-scope="${scope}" title="Copy logs">${icon("copy")}</button><button class="icon-button" data-action="clear-log-viewer" data-log-scope="${scope}" title="Clear logs">${icon("trash")}</button></div></div><pre class="log-output" data-log-output="${scope}">${escapeHtml(filteredLogs(viewer))}</pre></div>`;
-  return `<section class="logs-workspace ${embedded ? "embedded-log-workspace" : ""}">${controls}${panel}</section>`;
+  const actions = `<div class="log-session-actions">
+    <span class="log-live-state ${viewer.status}"><i></i>${statusLabel}</span>
+    <button class="button button-quiet logs-run" data-action="load-log-viewer" data-log-scope="${scope}" ${state.activeOperation ? "disabled" : ""}>${icon("refresh")} Load logs</button>
+    <label class="follow-toggle" title="${followLabel} live output"><input type="checkbox" data-field="log-follow" data-log-scope="${scope}" ${viewer.following ? "checked" : ""}/><span></span>${followLabel}</label>
+  </div>`;
+  const controls = `<div class="logs-controls panel">${sourceControl}${sourceFields}
+    <label class="field compact-field"><span>Since</span><select data-field="log-since" data-log-scope="${scope}" ${sinceDisabled ? "disabled" : ""}>${renderLogSinceOptions(viewer.since)}</select></label>
+    <label class="field compact-field log-lines-field"><span>Lines</span><select data-field="log-lines" data-log-scope="${scope}">${renderLogLineOptions(viewer.lines)}</select></label>
+    ${embedded ? actions : ""}
+  </div>`;
+  const panel = `<div class="panel log-panel ${embedded ? "container-log-panel" : ""}">
+    <div class="log-head"><div>${embedded ? `<div class="panel-kicker">${escapeHtml(logKicker(viewer.target))}</div>` : ""}
+      <h3>${escapeHtml(viewer.target.label)}</h3><small class="log-line-count" data-log-count="${scope}">${lineCount} ${lineCount === 1 ? "line" : "lines"}</small></div>
+      <div class="log-actions">
+        <label class="log-search"><span>${icon("search")}</span><input data-field="log-query" data-log-scope="${scope}" value="${escapeHtml(viewer.query)}" aria-label="Filter log output" placeholder="Filter output…"/>
+          <select data-field="log-severity" data-log-scope="${scope}" aria-label="Log level"><option value="all" ${viewer.severity === "all" ? "selected" : ""}>All levels</option><option value="error" ${viewer.severity === "error" ? "selected" : ""}>Errors</option><option value="warn" ${viewer.severity === "warn" ? "selected" : ""}>Warnings</option></select>
+        </label>
+        <button class="icon-button" data-action="copy-log-viewer" data-log-scope="${scope}" aria-label="Copy logs" title="Copy logs">${icon("copy")}</button>
+        <button class="icon-button" data-action="clear-log-viewer" data-log-scope="${scope}" aria-label="Clear logs" title="Clear logs">${icon("trash")}</button>
+      </div>
+    </div>
+    <pre class="log-output" tabindex="0" data-log-output="${scope}">${escapeHtml(filteredLogs(viewer))}</pre>
+  </div>`;
+  return `<section class="logs-workspace ${embedded ? "embedded-log-workspace" : ""}">${embedded ? "" : `<div class="page-head"><h2>Logs</h2>${actions}</div>`}${controls}${panel}</section>`;
 }
 
 export function logKicker(target: LogTarget): string {

@@ -7,7 +7,7 @@ import { errorText } from "../command-client";
 import { confirm, profileRouteContains, requestTextInput } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, errorKind, finishMasterPasswordPrompt, invokeCommand, setError } from "../session";
-import { activeServer, connectedServerIds, createLogViewer, dashboardSnapshots, state } from "../state";
+import { activeServer, activeTerminalTabs, connectedServerIds, createLogViewer, dashboardSnapshots, serverTabViews, state } from "../state";
 import { clearContainerLogs, clearRefreshTimer, closeInteractiveSessions, loadActiveView, refreshSnapshot, resetPaginationState, selectServer, setView } from "../workspace";
 
 export function saveWorkspaceTabRenameForm(form: HTMLFormElement): void {
@@ -54,6 +54,7 @@ export async function changeMasterPasswordForm(form: HTMLFormElement): Promise<v
     state.credentialStatus = await invoke<CredentialStatus>("change_master_password", { currentPassword, newPassword });
     connectedServerIds.clear();
     state.connection = null;
+    state.detectedCapabilities = null;
     state.dashboard = null;
     dashboardSnapshots.clear();
     state.processes = [];
@@ -92,6 +93,7 @@ export async function resetCredentialsForm(form: HTMLFormElement): Promise<void>
     connectedServerIds.clear();
     state.credentialStatus = { configured: false, unlocked: false };
     state.connection = null;
+    state.detectedCapabilities = null;
     state.dashboard = null;
     dashboardSnapshots.clear();
     state.processes = [];
@@ -118,11 +120,19 @@ export async function resetCredentialsForm(form: HTMLFormElement): Promise<void>
 export async function saveServerForm(form: HTMLFormElement, testAfter: boolean): Promise<void> {
   if (form.dataset.saving === "true") return;
   // Reveal invalid controls before native validation tries to focus them.
-  for (const field of form.querySelectorAll<HTMLInputElement>("input:invalid")) {
+  for (const field of form.querySelectorAll<HTMLInputElement>("input:invalid, select:invalid")) {
     const section = field.closest<HTMLDetailsElement>("details");
     if (section) section.open = true;
   }
-  if (!form.reportValidity()) return;
+  if (!form.reportValidity()) {
+    const picker = form.querySelector<HTMLSelectElement>("select:invalid");
+    if (picker) {
+      picker.closest(".custom-select")?.querySelector<HTMLButtonElement>(".custom-select-trigger")?.focus();
+      const notice = form.querySelector<HTMLElement>("[data-connection-error]");
+      if (notice) { notice.hidden = false; notice.textContent = picker.validationMessage; }
+    }
+    return;
+  }
   let payload: Record<string, unknown>;
   try { payload = connectionDraft(new FormData(form), state.editingServer?.id); }
   catch (error) {
@@ -144,6 +154,7 @@ export async function saveServerForm(form: HTMLFormElement, testAfter: boolean):
         for (const tab of state.openServerTabs.filter(item => item.serverId === serverId)) dashboardSnapshots.delete(tab.id);
         if (state.activeServerId === serverId) {
           state.connection = null;
+          state.detectedCapabilities = null;
           state.dashboard = null;
           state.processes = [];
           state.services = [];
@@ -156,7 +167,11 @@ export async function saveServerForm(form: HTMLFormElement, testAfter: boolean):
       },
       refresh: () => refreshSnapshot(false),
       finish: () => { state.editingServer = null; state.modal = null; render(); },
-      connect: serverId => selectServer(serverId),
+      connect: async serverId => {
+        const alreadySelected = state.activeServerId === serverId;
+        await selectServer(serverId);
+        if (state.activeServerId === serverId && (state.activeView !== "terminal" || alreadySelected && !activeTerminalTabs().length)) await setView("terminal");
+      },
     });
   } catch (error) { setError(error); }
   finally {
@@ -276,6 +291,7 @@ export async function deleteServer(serverId: string): Promise<void> {
     await refreshSnapshot(false);
     if (affectedActiveRoute) {
       state.connection = null;
+      state.detectedCapabilities = null;
       state.dashboard = null;
       state.processes = [];
       state.services = [];
@@ -310,6 +326,7 @@ export async function disconnectActiveServer(): Promise<void> {
   connectedServerIds.delete(serverId);
   state.navigationVersion += 1;
   state.connection = null;
+  state.detectedCapabilities = null;
   state.dashboard = null;
   for (const tab of state.openServerTabs.filter((item) => item.serverId === serverId)) dashboardSnapshots.delete(tab.id);
   state.processes = [];
@@ -322,5 +339,9 @@ export async function disconnectActiveServer(): Promise<void> {
   state.logsViewer = createLogViewer({ source: "system", label: "System logs" }, 100);
   clearContainerLogs();
   resetPaginationState();
+  if (state.activeServerId === serverId) {
+    state.activeView = "terminal";
+    if (state.activeWorkspaceTabId) serverTabViews.set(state.activeWorkspaceTabId, "terminal");
+  }
   render();
 }

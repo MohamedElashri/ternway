@@ -12,8 +12,8 @@ export interface ThemePreset {
   terminal: TerminalTheme;
 }
 export const THEME_PRESETS = data as ThemePreset[];
-export const DEFAULT_THEME_ID = "github-dark";
-export const LIGHT_THEME_ID = "github-light";
+export const DEFAULT_THEME_ID = "ternway-dark";
+export const LIGHT_THEME_ID = "ternway-light";
 export const THEME_STORAGE_KEY = "ternway-color-theme";
 export function findTheme(id: unknown): ThemePreset | undefined { return THEME_PRESETS.find(theme => theme.id === id); }
 export function themePreset(id: unknown): ThemePreset { return findTheme(id) ?? THEME_PRESETS[0]; }
@@ -31,6 +31,8 @@ export function oppositeTheme(current: ThemePreset, remembered?: string | null):
   if (previous && previous.mode !== current.mode) return previous;
   const pair = current.id.includes("high-contrast") ? `github-${current.mode === "dark" ? "light" : "dark"}-high-contrast`
     : current.id.includes("colorblind") ? `github-${current.mode === "dark" ? "light" : "dark"}-colorblind`
+    : current.id === "github-dark" ? "github-light"
+    : current.id === "github-light" ? "github-dark"
     : current.mode === "dark" ? LIGHT_THEME_ID : DEFAULT_THEME_ID;
   return themePreset(pair);
 }
@@ -42,6 +44,9 @@ export function rememberTheme(storage: Pick<Storage, "setItem">, preset: ThemePr
   } catch { /* An unavailable preference store must not block a live preview. */ }
 }
 export function applyThemeTokens(root: HTMLElement, preset: ThemePreset): void {
-  for (const [name, value] of Object.entries(preset.chrome)) root.style.setProperty(`--${name}`, value);
-  root.style.colorScheme = preset.mode;
+  for (const [name, value] of Object.entries(preset.chrome)) {
+    const property = `--${name}`;
+    if (root.style.getPropertyValue(property) !== value) root.style.setProperty(property, value);
+  }
+  if (root.style.colorScheme !== preset.mode) root.style.colorScheme = preset.mode;
 }
