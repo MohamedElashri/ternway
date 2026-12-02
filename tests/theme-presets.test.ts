@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { DEFAULT_THEME, terminalTheme } from "../src/app/config.ts";
 import { THEME_PRESETS, THEME_STORAGE_KEY, applyThemeTokens, findTheme, namedTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset } from "../src/app/theme-presets.ts";
-import { renderThemePicker } from "../src/app/theme-picker.ts";
+import { installThemePreview, renderThemePicker, showThemePickerMode } from "../src/app/theme-picker.ts";
 
 function contrast(a: string, b: string): number {
   const lum = (hex: string) => [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)/255).map(v => v <= .04045 ? v/12.92 : ((v+.055)/1.055)**2.4).reduce((sum,v,i) => sum+v*[.2126,.7152,.0722][i],0);
@@ -74,17 +74,26 @@ test("terminal config and profile colors keep priority over the selected workspa
   assert.equal(base.background,"#ffffff");
 });
 
-test("picker identifies the selected preset and applies all interface tokens", () => {
-  const dom = new JSDOM(`<main>${renderThemePicker(["github-light"], false)}</main>`);
+test("picker previews presets from one mode at a time without changing the applied theme", () => {
+  const dom = new JSDOM(`<main>${renderThemePicker(["github-light"], false, "light")}</main>`);
   const root=dom.window.document.querySelector("main")!;
+  const picker = root.querySelector<HTMLElement>(".theme-picker")!;
+  const preview = picker.querySelector<HTMLElement>("[data-theme-preview]")!;
   assert.equal(root.querySelectorAll('.theme-card').length,10);
   assert.equal(root.querySelectorAll('[aria-pressed="true"]').length,1);
   assert.equal((root.querySelector('[aria-pressed="true"]') as HTMLElement).dataset.themeId,"github-light");
   applyThemeTokens(root,themePreset("github-light"));
   assert.equal(root.style.getPropertyValue("--paper"),"#ffffff");
   assert.equal(root.style.colorScheme,"light");
-  applyThemeTokens(root,themePreset("github-dark"));
-  assert.equal(root.style.getPropertyValue("--paper"),"#0d1117");
-  assert.equal(root.style.colorScheme,"dark");
+  installThemePreview(root);
+  showThemePickerMode(picker, "dark");
+  assert.equal(picker.querySelector('[role="tabpanel"]:not([hidden])')?.id, "theme-options-dark");
+  assert.equal(picker.querySelector('[role="tab"][tabindex="0"]')?.id, "theme-tab-dark");
+  picker.querySelector<HTMLButtonElement>('[data-theme-id="github-dark"]')!.focus();
+  assert.equal(preview.dataset.themePreview, "github-dark");
+  assert.equal(preview.style.getPropertyValue("--paper"), "#0d1117");
+  assert.equal(preview.style.colorScheme, "dark");
+  assert.equal(root.style.colorScheme, "light");
+  assert.equal(picker.querySelector('[aria-pressed="true"]')?.getAttribute("data-theme-id"), "github-light");
   dom.window.close();
 });

@@ -65,6 +65,7 @@ export class AppState {
   folderMenuPath: string | null = null;
   themeId = storedAppearance.id;
   pendingThemeMode?: ThemeMode;
+  themePickerMode?: "light" | "dark";
   darkMode = storedAppearance.mode === "dark";
   loading = true;
   errorMessage = "";
@@ -168,7 +169,7 @@ export const dashboardSnapshots = new Map<string, DashboardState>();
 export const activeTerminalTabByWorkspace = new Map<string, string>();
 export const terminalSurfaces = new Map<string, TerminalSurface>();
 export const terminalInputChains = new Map<string, Promise<void>>();
-export const viewScrollPositions = new Map<string, number>();
+export const viewScrollPositions = new Map<string, { top: number; table?: { top: number; left: number; path?: string } }>();
 export const sidebarScrollPositions = { servers: 0 };
 
 export const PROCESS_PAGE_SIZE = 100;

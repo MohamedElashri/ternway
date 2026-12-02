@@ -4,6 +4,13 @@ def select_preference(h, field, value):
     h['click'](f'{row} .custom-select-trigger')
     h['click'](f'{row} [data-value="{value}"]')
 
+def select_theme(h, theme_id):
+    card = f'[data-theme-id="{theme_id}"]'
+    if not h['shown'](card):
+        mode = h['read']("return document.querySelector(arguments[0]).closest('[data-theme-options]').dataset.themeOptions;", card)
+        h['click'](f'[data-theme-picker-mode="{mode}"]')
+    h['click'](card)
+
 
 def run(h):
     # Called while Settings is open. Every page must fit narrow and desktop layouts,
@@ -16,7 +23,7 @@ def run(h):
     assert h['read']("""
         const font = getComputedStyle(document.documentElement).fontFamily;
         const interfaceElements = ['.workspace-tab-copy', '.term-tab-title', '.sidebar-search input',
-            '.theme-card-preview', '.settings-nav-item', '.interface-font-control .custom-select-trigger'];
+            '.theme-card', '.theme-preview figcaption', '.settings-nav-item', '.interface-font-control .custom-select-trigger'];
         return font.includes('Georgia') && interfaceElements.every(selector => getComputedStyle(document.querySelector(selector)).fontFamily === font)
             && getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).fontFamily === arguments[0];
     """, terminal_font), 'font choice should update the app immediately and preserve shell typography'
@@ -72,9 +79,29 @@ def run(h):
     h['check']('text size, density and motion update independently of terminal font size and webview zoom')
 
     select_preference(h, 'theme-mode', 'system')
-    h['wait'](lambda: h['read']("return document.querySelectorAll('.theme-card[aria-pressed=true]').length===2;"), 'system mode selects separate theme presets')
-    h['click']('[data-theme-id="github-light-high-contrast"]')
-    h['click']('[data-theme-id="dracula"]')
+    h['wait'](lambda: 'app-theme = system' in config_file.read_text() and h['read']("""
+        const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+        return document.querySelectorAll('.theme-card[aria-pressed=true]').length===2
+          && document.querySelector('#app').dataset.colorTheme===(dark ? 'ternway-dark' : 'ternway-light');
+    """), 'system mode selects separate theme presets and applies the current mode')
+    h['click']('[data-theme-picker-mode="dark"]')
+    original_theme = h['read']("return document.querySelector('#app').dataset.colorTheme;")
+    h['request']('POST', f"/session/{h['session']}/actions", {'actions': [{'type': 'key', 'id': 'theme-tabs', 'actions': [
+        {'type': 'keyDown', 'value': '\ue014'}, {'type': 'keyUp', 'value': '\ue014'},
+    ]}]})
+    assert h['read']("""
+      return document.activeElement.dataset.themePickerMode==='light'
+        && !!document.querySelector('[data-theme-options="dark"][hidden]')
+        && document.querySelector('#app').dataset.colorTheme===arguments[0];
+    """, original_theme), 'keyboard switches the visible theme group without applying a preset'
+    h['execute']("document.querySelector('[data-theme-id=github-light-high-contrast]').focus();")
+    assert h['read']("""
+      return document.querySelector('[data-theme-preview]').dataset.themePreview==='github-light-high-contrast'
+        && document.querySelector('#app').dataset.colorTheme===arguments[0];
+    """, original_theme), 'preset focus updates only the workspace preview'
+    h['check']('theme groups support keyboard navigation and preview a preset before applying it')
+    select_theme(h, 'github-light-high-contrast')
+    select_theme(h, 'dracula')
     h['wait'](lambda: all(line in config_file.read_text() for line in ('app-theme = system', 'app-theme-light = github-light-high-contrast', 'app-theme-dark = dracula')), 'both preferred presets saved')
     h['wait'](lambda: h['read']("""
         const selected = [...document.querySelectorAll('.theme-card[aria-pressed=true]')].map(card => card.dataset.themeId);
@@ -83,7 +110,7 @@ def run(h):
     """), 'active workspace matches current system side')
     select_preference(h, 'theme-mode', 'manual')
     h['wait'](lambda: h['read']("return document.querySelectorAll('.theme-card[aria-pressed=true]').length===1;"), 'manual theme restored')
-    h['click']('[data-theme-id="ternway-dark"]')
+    select_theme(h, 'ternway-dark')
     h['wait'](lambda: 'app-theme = ternway-dark' in config_file.read_text(), 'default manual palette restored')
     h['check']('system theme keeps separate light and dark presets and selects the current system palette')
     h['screenshot']('settings-appearance-preferences.png')

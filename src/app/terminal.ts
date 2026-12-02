@@ -627,7 +627,9 @@ export function positionTerminalLayer(): void {
 /** Padding around the panes and the Local tab take the visible tab's terminal background. */
 function updateSurroundings(): void {
   const focused = state.terminalTabs.find((tab) => tab.id === activeTerminalGroup()?.focusedId);
-  document.documentElement.style.setProperty("--terminal-background", terminalAppearance(focused?.profile).theme.background ?? "");
+  const { theme } = terminalAppearance(focused?.profile);
+  document.documentElement.style.setProperty("--terminal-background", theme.background ?? "");
+  document.documentElement.style.setProperty("--terminal-foreground", theme.foreground ?? "");
 }
 
 /** Positions the active tab's panes and dividers inside the layer. */
@@ -668,6 +670,7 @@ function layoutPanesInLayer(): Map<string, Rect> {
     surface.show(layerInner, { ...rect, y: rect.y + titleHeight, height: rect.height - titleHeight });
     surface.setDimmed(ids.length > 1 && !group?.zoomed && id !== group?.focusedId);
     surface.host.classList.toggle("broadcasting", Boolean(group?.broadcast));
+    surface.host.classList.toggle("focused-split", split && id === group?.focusedId);
     shownSurfaces.add(surface);
   }
   while (dividerElements.length > layout.dividers.length) dividerElements.pop()!.remove();

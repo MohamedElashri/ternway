@@ -305,6 +305,28 @@ try:
     wait(idle_tab_painted, 'returning to the idle tab restores the canvas before any input', timeout=5)
     check('switching back to an idle terminal repaints its output without keyboard input')
 
+    click('[data-action="split-terminal-right"]')
+    wait(lambda: read("""
+        const panes = [...document.querySelectorAll('.terminal-host:not([hidden])')];
+        return panes.length === 2 && panes[1].classList.contains('focused-split')
+            && getComputedStyle(panes[1]).outlineWidth === '1px';
+    """), 'new split has the focus border')
+    click('.terminal-pane-heading:not(.active)')
+    assert read("""
+        const panes = [...document.querySelectorAll('.terminal-host:not([hidden])')];
+        return panes[0].classList.contains('focused-split') && panes[0].contains(document.activeElement)
+            && !panes[1].classList.contains('focused-split');
+    """), 'the focus border follows keyboard input'
+    click('.terminal-pane-heading:not(.active)')
+    click('[aria-label="Terminal actions"]')
+    click('[data-action="close-terminal-pane"]')
+    wait(lambda: shown('[data-app-dialog]') or read("return document.querySelectorAll('.terminal-host:not([hidden])').length === 1;"),
+         'close request either completes or asks about the split')
+    if shown('[data-app-dialog]'):
+        click('[data-action="accept-app-dialog"]')
+    wait(lambda: read("return document.querySelectorAll('.terminal-host:not([hidden])').length === 1 && !document.querySelector('.terminal-host:not([hidden]).focused-split');"), 'closing the split restores the original pane')
+    check('the split focus border follows the active input pane')
+
     execute("""const input=document.querySelector('.terminal-host:not([hidden]) .ghostty-input');
       input.focus();const data=new DataTransfer();data.setData('text/plain',arguments[0]);
       input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));""",
@@ -388,7 +410,7 @@ try:
     def hover_point(x,y):
         request('POST', f'/session/{session}/actions', {'actions':[{'type':'pointer','id':'button-hover','parameters':{'pointerType':'mouse'},'actions':[{'type':'pointerMove','duration':0,'origin':'viewport','x':int(x),'y':int(y)}]}]})
     for theme_id, background in theme_backgrounds:
-        click(f'[data-theme-id="{theme_id}"]')
+        native_ui_review.select_theme(globals(), theme_id)
         wait(lambda: read("return document.querySelector('#app').dataset.colorTheme===arguments[0] && getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()===arguments[1];", theme_id, background), f'live {theme_id} workspace and terminal palette')
         assert read("return document.querySelector('.terminal-layer').textContent.includes(arguments[0]);", terminal_theme_marker), 'Theme changes preserve terminal output'
         hover_point(5,5)
@@ -405,7 +427,7 @@ try:
     original_config = (config / 'config').read_text()
     (config / 'config').write_text(original_config + 'background = #123456\n')
     wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#123456';"), 'explicit terminal color applied')
-    click('[data-theme-id="github-light"]')
+    native_ui_review.select_theme(globals(), 'github-light')
     wait(lambda: read("return document.querySelector('#app').dataset.colorTheme==='github-light' && getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#123456';"), 'terminal config color survives workspace theme change')
     wait_saved_theme('github-light')
     # Appearance choices now persist to this file. Remove only the terminal
@@ -413,7 +435,7 @@ try:
     current_config = (config / 'config').read_text()
     (config / 'config').write_text('\n'.join(line for line in current_config.splitlines() if line.partition('=')[0].strip() != 'background') + '\n')
     wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#ffffff';"), 'terminal returns to preset after removing color override')
-    click('[data-theme-id="github-dark-dimmed"]')
+    native_ui_review.select_theme(globals(), 'github-dark-dimmed')
     wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#22272e';"), 'dimmed palette restored')
     wait_saved_theme('github-dark-dimmed')
     check('all built-in themes apply live; primary buttons retain text contrast and stable hover geometry in every theme')
@@ -583,6 +605,13 @@ try:
                 && !!getComputedStyle(element).getPropertyValue('--connection-marker');
         });
     """), 'saved label and accent appear in both the library and workspace tab'
+    assert read("""
+        const row = document.querySelector('.server-item[data-connection-accent]');
+        const label = row.querySelector('.connection-label');
+        const status = row.querySelector('.connection-dot');
+        return getComputedStyle(row, '::before').width === '2px' && getComputedStyle(label).borderLeftWidth === '0px'
+          && status.nextElementSibling.classList.contains('server-item-actions') && getComputedStyle(status).position === 'static';
+    """), 'the connection row separates its environment marker and status'
     if not shown('[data-field="server-search"]'):
         click('[data-sidebar-search]')
     type_into('[data-field="server-search"]', 'staging')
@@ -643,6 +672,23 @@ try:
         wait(lambda: read('return Math.abs(window.innerWidth-arguments[0])<=16;', width), 'resized remote terminal viewport')
         check_tab_alignment()
         compact_terminal_geometry()
+        assert read("""
+            const workspace = document.querySelector('.workspace-tab.active');
+            const session = document.querySelector('.term-tab.active');
+            return getComputedStyle(workspace, '::after').height === '2px'
+                && getComputedStyle(session).backgroundColor === getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).backgroundColor
+                && Math.abs(session.getBoundingClientRect().bottom - session.closest('.terminal-session-bar').getBoundingClientRect().bottom) < 1;
+        """), 'workspace underline and session surface distinguish the two tab bars'
+    assert read("""
+        const header = document.querySelector('.workspace-host');
+        return header.getBoundingClientRect().height <= 46
+            && !header.querySelector('p').getClientRects().length
+            && !!header.querySelector('.workspace-connection-status').getClientRects().length;
+    """), 'compact server header fits on one line'
+    click('[aria-label="Connection actions"]')
+    assert read("return document.querySelector('.workspace-menu-address')?.textContent === arguments[0];", f'qa@127.0.0.1:{fixture_port}')
+    execute("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));")
+    check('compact server header saves space and keeps the complete address in its menu')
     screenshot('remote-terminal-compact.png')
     click('[aria-label="Terminal actions"]')
     click('[data-action="clear-terminal"]')
@@ -670,6 +716,7 @@ try:
     wait(lambda: read("return !!document.querySelector('.workspace-nav [aria-current=page][data-view=dashboard]') && !!document.querySelector('.page-head');"), 'overview restored before remote-tool navigation')
     screenshot('workspace-terminal-tabs.png')
     check('remote SSH terminal uses one compact control row and fills desktop/narrow windows, with working input, Clear and reconnect')
+    tool_row_heights = []
     for view, expected_text in [
         ('processes', '/usr/bin/fixture --label two words'),
         ('services', 'failed.service'),
@@ -684,6 +731,13 @@ try:
         select_server_view(view)
         wait(lambda: read("return document.querySelector('.content-area')?.textContent.includes(arguments[0]);", expected_text), f'{view} renders authenticated fixture data')
         assert not read("return !!document.querySelector('.error-panel');"), f'{view} showed an error'
+        if view in ('processes', 'network'):
+            tool_row_heights.append(read("""
+                const table = document.querySelector('.tool-table-scroll');
+                if (!table || getComputedStyle(table.querySelector('th')).position !== 'sticky' ||
+                    getComputedStyle(table.querySelector('td.table-number')).textAlign !== 'right') return 0;
+                return table.querySelector('tbody tr').getBoundingClientRect().height;
+            """))
     select_server_view('dashboard')
     check('native remote-tool views render processes, failed services, disks, containers, logs, sockets, cron, packages and accounts')
     server = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
@@ -699,6 +753,32 @@ try:
     listing = invoke('list_remote_files', serverId=server_id, request={'path':'/qa-files','showHidden':False,'offset':0,'limit':100})
     assert any(row['name']=='renamed.txt' for row in listing['items'])
     select_server_view('files')
+    scroll_folder = fixture_root / 'files' / 'qa-scroll'
+    scroll_folder.mkdir()
+    for index in range(24):
+        (scroll_folder / f'entry-{index:02}.txt').write_text('scroll fixture\n')
+    click('.file-table-search [data-action="refresh"]')
+    click('.file-name-button[data-file-path="/qa-scroll"]')
+    wait(lambda: read("return document.querySelectorAll('[data-file-row]').length === 24;"), 'files fixture is long enough to scroll')
+    assert execute("""
+        const region = document.querySelector('.tool-table-scroll');
+        region.focus();
+        region.scrollTop = 200;
+        const top = region.querySelector('th').getBoundingClientRect().top - region.getBoundingClientRect().top;
+        const row = region.querySelector('tbody tr').getBoundingClientRect().height;
+        const aligned = region.scrollTop === 200 && Math.abs(top) <= 1 &&
+            arguments[0].every(height => height > 0 && Math.abs(height - row) <= 1) &&
+            getComputedStyle(region.querySelector('td.table-number')).textAlign === 'right';
+        window.tableBeforeRefresh = region;
+        region.closest('[data-file-drop]').querySelector('[data-action=refresh]').click();
+        return aligned;
+    """, tool_row_heights), 'Files, Processes, and Ports use sticky headers, aligned numbers, and the same row height'
+    wait(lambda: read("""
+        const region = document.querySelector('.tool-table-scroll');
+        return region && region !== window.tableBeforeRefresh && document.activeElement === region && region.scrollTop === 200;
+    """), 'refresh preserves table scroll and keyboard focus')
+    click('.breadcrumbs [data-file-path="/"]')
+    check('tool tables share row metrics and keep sticky headers, scroll position, and keyboard focus')
     click('.file-name-button[data-file-path="/qa-files"]')
     wait(lambda: shown('.file-name-button[data-file-edit="/qa-files/renamed.txt"]'), 'fixture file in browser')
     density_metrics = """

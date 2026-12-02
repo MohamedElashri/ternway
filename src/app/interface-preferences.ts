@@ -1,5 +1,6 @@
 import type { TerminalConfig } from "./config.ts";
-import { DEFAULT_THEME_ID, LIGHT_THEME_ID, themePreset } from "./theme-presets.ts";
+import { DEFAULT_THEME_ID, LIGHT_THEME_ID } from "./theme-presets.ts";
+import { syncThemePicker } from "./theme-picker.ts";
 import { syncCustomSelect } from "./select-controls.ts";
 
 export const INTERFACE_DENSITIES = ["compact", "default", "comfortable"] as const;
@@ -64,11 +65,6 @@ export function syncAppearanceControls(root: HTMLElement, config: TerminalConfig
     if (picker) syncCustomSelect(picker);
   }
   const followsSystem = selection["theme-mode"] === "system";
-  const selected = selectedAppearanceThemes(config, activeTheme, followsSystem);
-  for (const card of root.querySelectorAll<HTMLButtonElement>(".theme-card[data-theme-id]")) {
-    const theme = themePreset(card.dataset.themeId);
-    card.setAttribute("aria-pressed", String(selected.includes(theme.id)));
-    if (followsSystem) card.setAttribute("aria-label", `Use ${theme.name} for ${theme.mode} mode`);
-    else card.removeAttribute("aria-label");
-  }
+  const picker = root.querySelector<HTMLElement>(".theme-picker");
+  if (picker) syncThemePicker(picker, selectedAppearanceThemes(config, activeTheme, followsSystem), followsSystem);
 }
