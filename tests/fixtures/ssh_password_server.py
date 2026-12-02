@@ -198,6 +198,13 @@ class Files(paramiko.SFTPServerInterface):
 class Server(paramiko.ServerInterface):
     def __init__(self):
         self.forwards = {}
+        self.stall_keepalives = False
+
+    def check_global_request(self, kind, message):
+        if self.stall_keepalives and kind == "keepalive@libssh2.org":
+            # Hold the server's transport thread while its TCP socket stays open.
+            time.sleep(65)
+        return False
 
     def check_auth_publickey(self, username, key):
         accepted = MODE == "publickey" and username == "qa" and STATE is not None and key.get_base64() == (STATE / "client.pub").read_text().split()[1]
@@ -255,6 +262,10 @@ class Server(paramiko.ServerInterface):
                     while b'\r' in pending or b'\n' in pending:
                         end = min(index for index, byte in enumerate(pending) if byte in (10, 13))
                         line, pending = pending[:end], pending[end + 1:].lstrip(b'\r\n')
+                        if line == b'fixture-stall-keepalives' and os.environ.get('TERNWAY_GUI_SSH_STRESS'):
+                            self.stall_keepalives = True
+                            channel.sendall(b'fixture-stalled\r\n')
+                            continue
                         if line == b'exit':
                             channel.send_exit_status(0)
                             channel.shutdown_write()

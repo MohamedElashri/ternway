@@ -7,19 +7,37 @@ pub(crate) struct InitialGeometry {
     pub minimum: PhysicalSize<u32>,
 }
 
-/// Ordinary, undecorated windows start at 1200×780 logical pixels. Some Linux
-/// compositors report an empty work area before mapping the first window.
-pub(crate) fn initial_geometry(
+/// Some Linux compositors report an empty work area.
+pub(crate) fn effective_work_area(
     work_area: PhysicalRect<i32, u32>,
     monitor: PhysicalRect<i32, u32>,
-    scale: f64,
-) -> Option<InitialGeometry> {
+) -> Option<PhysicalRect<i32, u32>> {
     let area = if work_area.size.width > 0 && work_area.size.height > 0 {
         work_area
     } else {
         monitor
     };
-    if area.size.width == 0 || area.size.height == 0 || !scale.is_finite() || scale <= 0.0 {
+    (area.size.width > 0 && area.size.height > 0).then_some(area)
+}
+
+pub(crate) fn monitor_work_area(monitor: &tauri::Monitor) -> Option<PhysicalRect<i32, u32>> {
+    effective_work_area(
+        *monitor.work_area(),
+        PhysicalRect {
+            position: *monitor.position(),
+            size: *monitor.size(),
+        },
+    )
+}
+
+/// Ordinary windows start at up to 1200×780 logical pixels.
+pub(crate) fn initial_geometry(
+    work_area: PhysicalRect<i32, u32>,
+    monitor: PhysicalRect<i32, u32>,
+    scale: f64,
+) -> Option<InitialGeometry> {
+    let area = effective_work_area(work_area, monitor)?;
+    if !scale.is_finite() || scale <= 0.0 {
         return None;
     }
     let pixels = |logical: f64| (logical * scale).round().clamp(1.0, f64::from(u32::MAX)) as u32;
@@ -84,6 +102,9 @@ mod tests {
         let geometry = initial_geometry(area(0, 0, 0, 0), area(0, 0, 1440, 900), 1.0).unwrap();
         assert_eq!(geometry.size, PhysicalSize::new(1200, 780));
         assert_eq!(geometry.position, PhysicalPosition::new(120, 60));
+        let fallback = effective_work_area(area(0, 30, 1440, 0), area(0, 0, 1440, 900)).unwrap();
+        assert_eq!(fallback.size, PhysicalSize::new(1440, 900));
+        assert_eq!(fallback.position, PhysicalPosition::new(0, 0));
     }
 
     #[test]

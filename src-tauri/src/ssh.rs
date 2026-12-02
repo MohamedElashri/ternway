@@ -9,7 +9,7 @@ use ssh2::{
 use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -408,6 +408,12 @@ impl SshClient {
             .ok_or_else(|| "This operation requires a managed SSH session".into())
     }
 
+    pub(crate) fn receive_sequence(&self) -> u32 {
+        let session = self.session.as_ref().expect("managed SSH terminal");
+        // The raw guard holds the session lock for the duration of the read.
+        unsafe { libssh2_sys::libssh2_session_receive_sequence(&mut *session.raw()) }
+    }
+
     pub fn set_nonblocking(&mut self) -> Result<(), String> {
         // Keep the TCP stream itself blocking. Toggling a cloned stream can
         // leave libssh2's transport nonblocking after a command completes,
@@ -487,15 +493,50 @@ fn direct_stream(
     profile: &ServerProfile,
     cancellation: Option<&Arc<AtomicBool>>,
 ) -> Result<TcpStream, String> {
-    let address = format!("{}:{}", profile.host, profile.port);
-    let address = address
+    let addresses: Vec<_> = (transport_host(&profile.host), profile.port)
         .to_socket_addrs()
         .map_err(|error| format!("Could not resolve {}: {error}", profile.host))?
-        .next()
-        .ok_or_else(|| format!("Could not resolve {}", profile.host))?;
+        .collect();
+    if addresses.is_empty() {
+        return Err(format!("Could not resolve {}", profile.host));
+    }
+    connect_addresses(&addresses, cancellation).map_err(|error| {
+        if error == OPERATION_CANCELLED {
+            error
+        } else {
+            format!("Could not reach {}: {error}", profile.host)
+        }
+    })
+}
+
+fn transport_host(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .filter(|host| host.contains(':'))
+        .unwrap_or(host)
+}
+
+fn connect_addresses(
+    addresses: &[SocketAddr],
+    cancellation: Option<&Arc<AtomicBool>>,
+) -> Result<TcpStream, String> {
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    let mut last_error = "Connection timed out".to_string();
+    for (index, address) in addresses.iter().enumerate() {
+        ensure_not_cancelled(cancellation)?;
+        // Reserve time for the remaining addresses if this route stalls.
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let timeout = remaining / (addresses.len() - index) as u32;
+        if timeout.is_zero() {
+            break;
+        }
+        match TcpStream::connect_timeout(address, timeout) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = error.to_string(),
+        }
+    }
     ensure_not_cancelled(cancellation)?;
-    TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)
-        .map_err(|error| format!("Could not reach {}: {error}", profile.host))
+    Err(last_error)
 }
 
 fn jump_stream(
@@ -504,7 +545,7 @@ fn jump_stream(
     cancellation: Option<Arc<AtomicBool>>,
 ) -> Result<TcpStream, String> {
     ensure_not_cancelled(cancellation.as_ref())?;
-    let channel = jump_client.direct_tcpip(&target.host, target.port)?;
+    let channel = jump_client.direct_tcpip(transport_host(&target.host), target.port)?;
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .map_err(|error| format!("Could not prepare the bastion relay: {error}"))?;
     let relay_address = listener
@@ -537,8 +578,6 @@ fn relay_jump(
     let mut channel_buffer = [0u8; 32 * 1024];
     let mut to_channel = Vec::new();
     let mut to_socket = Vec::new();
-    let mut socket_eof = false;
-    let mut sent_eof = false;
     let mut next_keepalive =
         Instant::now() + Duration::from_secs(KEEPALIVE_INTERVAL_SECONDS.into());
     loop {
@@ -551,9 +590,12 @@ fn relay_jump(
             next_keepalive =
                 Instant::now() + Duration::from_secs(KEEPALIVE_INTERVAL_SECONDS.into());
         }
-        if !socket_eof && to_channel.len() < 256 * 1024 {
+        // libssh2 must retry blocked writes with the same address and length.
+        if to_channel.is_empty() {
             match socket.read(&mut socket_buffer) {
-                Ok(0) => socket_eof = true,
+                // This private stream belongs to the target SSH session. Once it
+                // closes, no caller can receive more traffic from the bastion.
+                Ok(0) => return Ok(()),
                 Ok(size) => {
                     to_channel.extend_from_slice(&socket_buffer[..size]);
                     progressed = true;
@@ -564,16 +606,14 @@ fn relay_jump(
         }
         if !to_channel.is_empty() {
             match channel.write(&to_channel) {
-                Ok(size) => {
+                Ok(size) if size > 0 => {
                     to_channel.drain(..size);
                     progressed = true;
                 }
+                Ok(_) => {}
                 Err(error) if error.kind() == ErrorKind::WouldBlock => {}
                 Err(error) => return Err(format!("Bastion channel write failed: {error}")),
             }
-        } else if socket_eof && !sent_eof {
-            let _ = channel.send_eof();
-            sent_eof = true;
         }
         if to_socket.len() < 256 * 1024 {
             match channel.read(&mut channel_buffer) {
@@ -855,7 +895,7 @@ fn verify_host_key(session: &Session, profile: &ServerProfile) -> Result<(), Str
             .read_file(&known_hosts_path, KnownHostFileKind::OpenSSH)
             .map_err(|error| format!("Could not read ~/.ssh/known_hosts: {error}"))?;
     }
-    match known_hosts.check_port(&profile.host, profile.port, key) {
+    match known_hosts.check_port(transport_host(&profile.host), profile.port, key) {
         CheckResult::Match => Ok(()),
         CheckResult::Mismatch => {
             let old_fingerprints = mismatched_fingerprints(session, &known_hosts, profile, key);
@@ -903,11 +943,7 @@ fn append_known_host_line(profile: &ServerProfile, key: &[u8]) -> Result<(), Str
         .ok_or_else(|| "Could not determine the SSH host key algorithm".to_string())?;
     use base64::Engine as _;
     let encoded = base64::engine::general_purpose::STANDARD.encode(key);
-    let host = if profile.port == 22 {
-        profile.host.clone()
-    } else {
-        format!("[{}]:{}", profile.host, profile.port)
-    };
+    let host = known_host_name(profile);
     let line = format!("{host} {algorithm} {encoded} added by ternway\n");
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -1001,7 +1037,7 @@ fn host_entry_matches(
         .read_str(&line, KnownHostFileKind::OpenSSH)
         .map_err(|error| format!("Could not inspect the saved SSH host key: {error}"))?;
     Ok(matches!(
-        single.check_port(&profile.host, profile.port, presented_key),
+        single.check_port(transport_host(&profile.host), profile.port, presented_key),
         CheckResult::Match | CheckResult::Mismatch
     ))
 }
@@ -1086,7 +1122,7 @@ pub fn replace_host_key(
             .map_err(|error| format!("Could not read ~/.ssh/known_hosts: {error}"))?;
     }
     if !matches!(
-        known_hosts.check_port(&profile.host, profile.port, key),
+        known_hosts.check_port(transport_host(&profile.host), profile.port, key),
         CheckResult::Mismatch | CheckResult::Match
     ) {
         return Err(format!(
@@ -1108,17 +1144,22 @@ pub fn replace_host_key(
             .map_err(|error| format!("Could not remove the old SSH host key: {error}"))?;
     }
     fs::create_dir_all(ssh_dir).map_err(|error| format!("Could not create ~/.ssh: {error}"))?;
-    let host = if profile.port == 22 {
-        profile.host.clone()
-    } else {
-        format!("[{}]:{}", profile.host, profile.port)
-    };
+    let host = known_host_name(&profile);
     known_hosts
         .add(&host, key, "replaced by ternway", key_type.into())
         .map_err(|error| format!("Could not record the new SSH host key: {error}"))?;
     known_hosts
         .write_file(&known_hosts_path, KnownHostFileKind::OpenSSH)
         .map_err(|error| format!("Could not save ~/.ssh/known_hosts: {error}"))
+}
+
+fn known_host_name(profile: &ServerProfile) -> String {
+    let host = transport_host(&profile.host);
+    if profile.port == 22 {
+        host.to_string()
+    } else {
+        format!("[{host}]:{}", profile.port)
+    }
 }
 
 pub fn with_client<T, F>(
@@ -1944,6 +1985,28 @@ pub fn execute_privileged_with_input(
         Ok(output.stdout)
     } else {
         Err(command_error(&output))
+    }
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::*;
+
+    #[test]
+    fn connects_to_the_next_resolved_address_after_a_refusal() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let reachable = listener.local_addr().unwrap();
+        let unavailable: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        let stream = connect_addresses(&[unavailable, reachable], None).unwrap();
+        assert_eq!(stream.peer_addr().unwrap(), reachable);
+    }
+
+    #[test]
+    fn strips_ipv6_brackets_without_changing_other_hostnames() {
+        for input in ["::1", "[::1]"] {
+            assert_eq!(transport_host(input), "::1");
+        }
+        assert_eq!(transport_host("example.test"), "example.test");
     }
 }
 

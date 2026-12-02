@@ -1948,6 +1948,10 @@ pub fn run() {
                 }
             }
             if quick_only {
+                match config::load(app.handle(), &app.state::<config::ConfigWatcher>()) {
+                    Ok(config) => quick::configure(quick::QuickConfig::from_entries(&config.entries)),
+                    Err(error) => eprintln!("Could not load quick terminal settings: {error}"),
+                }
                 quick::toggle(app.handle());
             }
             Ok(())

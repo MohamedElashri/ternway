@@ -149,18 +149,28 @@ fn apply_window(
             .inner_size()
             .map_err(|e| e.to_string())?
             .to_logical::<f64>(window.scale_factor().map_err(|e| e.to_string())?);
-        let mut size = LogicalSize::new(
-            settings.width.unwrap_or(current.width),
-            settings.height.unwrap_or(current.height),
+        let available = crate::monitor_for_window(&window).and_then(|monitor| {
+            let scale = monitor.scale_factor();
+            let area = crate::window_geometry::monitor_work_area(&monitor)?;
+            (scale.is_finite() && scale > 0.0).then(|| area.size.to_logical::<f64>(scale))
+        });
+        let fit = |requested: Option<f64>, current: f64, limit: Option<f64>| {
+            requested.map_or(current, |value| {
+                limit.map_or(value, |limit| value.min(limit))
+            })
+        };
+        let size = LogicalSize::new(
+            fit(
+                settings.width,
+                current.width,
+                available.map(|size| size.width),
+            ),
+            fit(
+                settings.height,
+                current.height,
+                available.map(|size| size.height),
+            ),
         );
-        if let Some(monitor) = window.current_monitor().map_err(|e| e.to_string())? {
-            let available = monitor
-                .work_area()
-                .size
-                .to_logical::<f64>(monitor.scale_factor());
-            size.width = size.width.min(available.width);
-            size.height = size.height.min(available.height);
-        }
         window.set_size(size).map_err(|e| e.to_string())?;
     }
     if let Some(fullscreen) = settings.fullscreen {

@@ -1,20 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { TerminalConfig } from "./config";
 
-export interface WindowMetrics { cellWidth: number; cellHeight: number; chromeWidth: number; chromeHeight: number; dark: boolean; defaultDecorations?: boolean }
+export interface WindowMetrics { cellWidth: number; cellHeight: number; chromeWidth: number; chromeHeight: number; dark: boolean; defaultDecorations?: boolean; interfaceScale?: number }
 export interface WindowConfigState {
   title: string | null; fullscreen: boolean | null; windowDecoration: boolean | null;
   windowTheme: TerminalConfig["windowTheme"]; windowWidth: number | null; windowHeight: number | null;
 }
 /** Only changed geometry is reapplied: saving an unrelated preference must not resize a window. */
 export function windowSettings(config: TerminalConfig, previous: WindowConfigState | undefined, metrics: WindowMetrics) {
+  const scale = metrics.interfaceScale ?? 1;
   return {
     title: config.title ?? "Ternway",
     fullscreen: previous?.fullscreen === config.fullscreen ? null : config.fullscreen ?? (previous?.fullscreen !== undefined && previous.fullscreen !== null ? false : null),
     decorations: previous?.windowDecoration === config.windowDecoration ? null : config.windowDecoration ?? (previous?.windowDecoration !== undefined && previous.windowDecoration !== null ? metrics.defaultDecorations ?? true : null),
     theme: config.windowTheme === "auto" ? (config.appTheme === "system" ? "system" : metrics.dark ? "dark" : "light") : config.windowTheme,
-    width: config.windowWidth !== null && previous?.windowWidth !== config.windowWidth ? Math.max(640, config.windowWidth * metrics.cellWidth + metrics.chromeWidth) : config.windowWidth === null && previous?.windowWidth != null ? 1200 : null,
-    height: config.windowHeight !== null && previous?.windowHeight !== config.windowHeight ? Math.max(480, config.windowHeight * metrics.cellHeight + metrics.chromeHeight) : config.windowHeight === null && previous?.windowHeight != null ? 780 : null,
+    width: config.windowWidth !== null && previous?.windowWidth !== config.windowWidth ? Math.max(640, Math.ceil((config.windowWidth * metrics.cellWidth + metrics.chromeWidth) * scale)) : config.windowWidth === null && previous?.windowWidth != null ? 1200 : null,
+    height: config.windowHeight !== null && previous?.windowHeight !== config.windowHeight ? Math.max(480, Math.ceil((config.windowHeight * metrics.cellHeight + metrics.chromeHeight) * scale)) : config.windowHeight === null && previous?.windowHeight != null ? 780 : null,
   };
 }
 /** Compute deltas after the previous IPC finishes, so a late old response cannot reset them. */
@@ -38,7 +39,7 @@ export class WindowConfigQueue {
   }
 }
 const windowConfigs = new WindowConfigQueue(settings => invoke("configure_terminal_window", { settings }));
-export async function applyWindowConfig(config: TerminalConfig, fontSize: number, fontFamily: string, dark: boolean, defaultDecorations: boolean): Promise<void> {
+export async function applyWindowConfig(config: TerminalConfig, fontSize: number, fontFamily: string, dark: boolean, defaultDecorations: boolean, interfaceScale: number): Promise<void> {
   const context = document.createElement("canvas").getContext("2d");
   if (context) context.font = `${fontSize}px ${fontFamily}`;
   const sidebar = document.querySelector<HTMLElement>(".sidebar");
@@ -49,5 +50,6 @@ export async function applyWindowConfig(config: TerminalConfig, fontSize: number
     chromeHeight: 100,
     dark,
     defaultDecorations,
+    interfaceScale,
   });
 }
