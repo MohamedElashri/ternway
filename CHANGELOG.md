@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.3 - 2026-12-02
+
+- Give terminals more room with a compact server header, clearer tabs and split focus, and simpler connection rows.
+- Add sticky headers to Files, Processes, and Ports. Preview light and dark themes before applying them.
+- Fix Linux window and Quick Terminal sizing. Detect silent SSH outages and improve IPv6 and bastion reliability.
+
 ## 0.6.2 - 2026-12-02
 
 - Choose installed interface fonts, text size, density, and motion in Appearance.
