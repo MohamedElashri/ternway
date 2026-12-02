@@ -14,7 +14,9 @@ import { enhanceSelects } from "./select-controls";
 import { renderUpdateSection } from "./updater";
 import { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS, platform, root, state } from "./state";
 import { focusModal } from "./modal-state";
-import { currentInterfaceFont, INTERFACE_FONTS } from "./interface-font";
+import { currentInterfaceFont, renderInterfaceFontSelect } from "./interface-font";
+import { appearanceSelection, INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_TEXT_SIZES, selectedAppearanceThemes, type AppearanceField } from "./interface-preferences";
+import { CONNECTION_ACCENTS } from "./connection-appearance";
 
 export function renderAppDialog(): string {
   const prompt = state.appDialogPrompt;
@@ -210,6 +212,13 @@ export function renderServerModal(): string {
           <div class="form-stack"><label class="field"><span>Jump host</span><select name="jumpHostId"><option value="">Direct connection</option>${bastions.map(candidate => `<option value="${escapeHtml(candidate.id)}" ${server?.jumpHostId === candidate.id ? "selected" : ""}>${escapeHtml(profileRouteLabel(candidate))}</option>`).join("")}</select></label>
           <label class="field"><span>Sudo password <small>Optional</small></span><input name="sudoPassword" type="password" autocomplete="new-password" placeholder="For protected server actions"/></label></div>
         </details>
+        <details class="connection-options" data-connection-appearance ${server?.appearance ? "open" : ""}><summary>${icon("chevron")} Connection appearance</summary>
+          <div class="form-grid">
+            <label class="field"><span>Connection label</span><input name="appearanceLabel" maxlength="24" value="${escapeHtml(server?.appearance?.label ?? "")}" placeholder="Production"/></label>
+            <label class="field"><span>Accent color</span><select name="appearanceAccent">${CONNECTION_ACCENTS.map(([value, name]) => `<option value="${value}" ${(server?.appearance?.accent ?? "") === value ? "selected" : ""}>${name}</option>`).join("")}</select></label>
+          </div>
+          <p class="field-hint">Shown in the connection library and on workspace tabs.</p>
+        </details>
         <details class="connection-options"><summary>${icon("chevron")} Folder, tags and notes</summary><div class="form-stack">
           <label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(server?.groupName ?? "")}" placeholder="${escapeHtml(state.snapshot.defaultConnectionFolder ?? "Default")}"/><datalist id="connection-groups">${folders.map(folder => `<option value="${escapeHtml(folder)}"></option>`).join("")}</datalist></label>
           <label class="field"><span>Tags <small>Comma separated</small></span><input name="tags" value="${escapeHtml(server?.tags.join(", ") ?? "")}" placeholder="production, api"/></label>
@@ -328,15 +337,29 @@ export function renderSecurityModal(): string {
   const scalePercent = Math.round(state.interfaceScale * 100);
   const scaleIndex = INTERFACE_SCALE_LEVELS.indexOf(state.interfaceScale as typeof INTERFACE_SCALE_LEVELS[number]);
   const interfaceFont = currentInterfaceFont(document);
+  const appearance = state.terminalConfig.config;
+  const appearanceValues = appearanceSelection(appearance, state.pendingThemeMode);
+  const followsSystem = appearanceValues["theme-mode"] === "system";
+  const appearanceRow = (field: AppearanceField, label: string, help: string, values: readonly string[], labels: readonly string[]) =>
+    `<div class="settings-row"><div class="settings-row-copy"><h4>${label}</h4><p>${help}</p></div>
+      <div class="appearance-control"><select aria-label="${label}" data-appearance-field="${field}">${values.map((value, i) => `<option value="${value}" ${value === appearanceValues[field] ? "selected" : ""}>${labels[i]}</option>`).join("")}</select></div>
+    </div>`;
   const pages: SettingsPageContent = {
     appearance: () => `<section class="settings-group" id="settings-appearance" tabindex="-1" aria-labelledby="settings-appearance-title">
           <h3 id="settings-appearance-title">Appearance</h3>
           <div class="settings-row"><div class="settings-row-copy"><h4>Interface font</h4></div>
-            <div class="interface-font-control"><select data-field="interface-font" aria-label="Interface font">
-              ${INTERFACE_FONTS.map(font => `<option value="${font.id}"${font.id === interfaceFont ? " selected" : ""}>${font.label}</option>`).join("")}
-            </select></div>
+            <div class="interface-font-actions">
+              <div class="interface-font-control">${renderInterfaceFontSelect(interfaceFont)}</div>
+              <button type="button" class="button button-quiet" data-action="browse-interface-fonts" aria-controls="installed-interface-fonts" aria-expanded="false">Browse installed fonts</button>
+            </div>
+            <div id="installed-interface-fonts" class="installed-font-picker" data-installed-fonts hidden>
+              <input type="search" data-field="installed-font-search" data-installed-font-search placeholder="Search installed fonts…" aria-label="Search installed fonts" />
+              <p data-installed-font-status role="status"></p>
+              <div class="installed-font-list" data-installed-font-list role="group" aria-label="Installed font families"></div>
+            </div>
           </div>
-          ${renderThemePicker(state.themeId)}
+          ${appearanceRow("interface-text-size", "Interface text size", "Resize text in menus, panels and settings.", INTERFACE_TEXT_SIZES, INTERFACE_TEXT_SIZES.map(size => `${size}%`))}
+          ${appearanceRow("interface-density", "Interface density", "Adjust spacing in lists, toolbars and settings.", INTERFACE_DENSITIES, ["Compact", "Default", "Comfortable"])}
           <div class="settings-row"><div class="settings-row-copy"><h4>Interface scale</h4><p>Resize the interface. Use ${platform === "macos" ? "Command" : "Ctrl"} +/− or 0 outside the terminal.</p></div>
             <div class="interface-scale-control" role="group" aria-label="Interface scale">
               <button class="icon-button" type="button" data-action="interface-scale-decrease" aria-label="Decrease interface scale" ${scaleIndex <= 0 ? "disabled" : ""}>${icon("minus")}</button>
@@ -345,6 +368,9 @@ export function renderSecurityModal(): string {
               <button class="button button-quiet scale-reset" type="button" data-action="interface-scale-reset" ${state.interfaceScale === DEFAULT_INTERFACE_SCALE ? "disabled" : ""}>Reset</button>
             </div>
           </div>
+          ${appearanceRow("interface-motion", "Interface motion", "Control animations and transitions.", INTERFACE_MOTION, ["Follow system", "Reduce motion", "Full motion"])}
+          ${appearanceRow("theme-mode", "Theme mode", "Follow your system and choose a theme for each mode, or choose one theme to keep.", ["manual", "system"], ["Choose a theme", "Follow system"])}
+          ${renderThemePicker(selectedAppearanceThemes(appearance, state.themeId, followsSystem), followsSystem)}
         </section>`,
     terminal: () => `<section class="settings-group" id="settings-terminal" tabindex="-1" aria-labelledby="settings-terminal-title">
           <h3 id="settings-terminal-title">Terminal</h3>

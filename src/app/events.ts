@@ -4,7 +4,9 @@ import { revealConnectionFolder, remapCollapsedFolders } from "./connection-grou
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
 
-import { setColorTheme, setInterfaceFont, toggleColorTheme } from "./appearance";
+import { selectAppearanceTheme, setAppearancePreference, setInterfaceFont, toggleColorTheme } from "./appearance";
+import type { AppearanceField } from "./interface-preferences";
+import { moveInstalledFontFocus, toggleInstalledFonts, updateInstalledFontList } from "./installed-font-picker";
 import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLibraryBackup, retryEditRecovery } from "./library-tools";
 import { closeTransferQueue, openTransferQueue, pauseTransfer, refreshTransferQueue, transferAction, runQueue, toggleTransferHistory } from "./transfer-queue";
 import { togglePalette } from "./palette";
@@ -481,8 +483,18 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "load-more": await loadMoreActiveView(); break;
     case "retry": state.errorMessage = ""; await loadActiveView(false, true); break;
     case "dismiss-error": state.errorMessage = ""; render(); break;
-    case "select-color-theme": if (target.dataset.themeId) await setColorTheme(target.dataset.themeId, true, true); break;
+    case "select-color-theme": {
+      if (target.dataset.themeId) await selectAppearanceTheme(target.dataset.themeId).catch(error => showToast(`Could not save the color theme: ${errorText(error)}`, "info"));
+      break;
+    }
     case "theme": await toggleColorTheme(); break;
+    case "browse-interface-fonts": await toggleInstalledFonts(target); break;
+    case "choose-interface-font": {
+      const browse = target.closest(".settings-row")?.querySelector<HTMLElement>('[data-action="browse-interface-fonts"]');
+      if (browse) void toggleInstalledFonts(browse);
+      if (target.dataset.interfaceFont) await saveInterfaceFont(target.dataset.interfaceFont);
+      break;
+    }
     case "interface-scale-decrease": await stepInterfaceScale(-1); break;
     case "interface-scale-increase": await stepInterfaceScale(1); break;
     case "interface-scale-reset": await setInterfaceScale(DEFAULT_INTERFACE_SCALE); break;
@@ -536,6 +548,10 @@ export function handleInput(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
+  if (input.dataset.field === "installed-font-search") {
+    updateInstalledFontList(input as HTMLInputElement);
+    return;
+  }
   if (input.dataset.field === "import-search" || input.dataset.field === "import-path") {
     sshImport.change(input.closest<HTMLFormElement>("form")!, input as HTMLInputElement);
     return;
@@ -572,11 +588,20 @@ export function handleInput(event: Event): void {
   }
 }
 
+async function saveInterfaceFont(id: string): Promise<void> {
+  try { await setInterfaceFont(id); }
+  catch (error) { showToast(`Could not save the interface font: ${errorText(error)}`, "info"); }
+}
+
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
-    void setInterfaceFont(input.value).catch(error => showToast(`Could not save the interface font: ${errorText(error)}`, "info"));
+    void saveInterfaceFont(input.value);
+    return;
+  }
+  if (input.dataset.appearanceField) {
+    void setAppearancePreference(input.dataset.appearanceField as AppearanceField, input.value).catch(error => showToast(`Could not save the appearance setting: ${errorText(error)}`, "info"));
     return;
   }
   if (input.dataset.field === "config-profile") { void selectConfigProfile(input.value); return; }
@@ -672,6 +697,7 @@ export function handleKeydown(event: KeyboardEvent): void {
   }
 
   if (composingText(event)) return;
+  if (moveInstalledFontFocus(event)) return;
   if (event.key === "Escape" && state.folderMenuPath !== null && !state.modal) {
     const path = state.folderMenuPath; state.folderMenuPath = null;
     event.preventDefault(); renderConnectionSidebar();

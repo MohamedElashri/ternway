@@ -7,6 +7,7 @@ import { JSDOM } from "jsdom";
 import * as themes from "../src/app/theme-presets.ts";
 import * as config from "../src/app/config.ts";
 import * as fonts from "../src/app/interface-font.ts";
+import * as preferences from "../src/app/interface-preferences.ts";
 
 function deferred() {
   let resolve!: () => void, reject!: (error: Error) => void;
@@ -23,36 +24,47 @@ function fixture() {
   const state = { themeId: 'github-dark-dimmed', darkMode: true, interfaceScale: 1,
     terminalConfig: { config: structuredClone(config.DEFAULT_CONFIG), profiles: new Map(), errors: [] } };
   const root = dom.window.document.querySelector<HTMLElement>('main')!;
+  const mediaQuery = () => Object.assign(new dom.window.EventTarget(), { matches: false });
+  const colorScheme = mediaQuery(), motion = mediaQuery();
+  dom.window.matchMedia = (query: string) => query === preferences.REDUCED_MOTION_QUERY ? motion : colorScheme;
+  const setSystemDark = (value: boolean) => {
+    colorScheme.matches = value;
+    colorScheme.dispatchEvent(new dom.window.Event('change'));
+  };
+  const setSystemReducedMotion = (value: boolean) => {
+    motion.matches = value;
+    motion.dispatchEvent(Object.assign(new dom.window.Event('change'), { matches: value }));
+  };
   const writes: { key: string; value: string; finish: ReturnType<typeof deferred> }[] = [];
   const reads: string[] = [], renders: string[] = [];
-  let savedTheme = state.themeId;
-  let savedFont = "system";
-  const invoke = async (command: string, args?: { updates: { key: string; values: string[] }[] }) => {
+  const settings = new Map([['app-theme', state.themeId], ['interface-font', 'system']]);
+  let desktopDark: boolean | null = null;
+  const invoke = async (command: string, args?: { key: string; value: string }) => {
     if (command === 'load_config') {
-      reads.push(savedTheme);
+      reads.push(settings.get('app-theme')!);
       return { path: 'fixture', revision: String(writes.length), includes: [], errors: [], profiles: [],
-        entries: [{ file: 'fixture', line: 1, key: 'app-theme', value: savedTheme }, { file: 'fixture', line: 2, key: 'interface-font', value: savedFont }] };
+        entries: [...settings].map(([key, value], i) => ({ file: 'fixture', line: i + 1, key, value })) };
     }
-    if (command === 'save_config_settings') {
-      const { key, values } = args!.updates[0];
-      const write = { key, value: values[0], finish: deferred() };
+    if (command === 'save_workspace_preference') {
+      const { key, value } = args!;
+      const write = { key, value, finish: deferred() };
       writes.push(write);
       await write.finish.promise;
-      if (key === 'app-theme') savedTheme = write.value;
-      else if (key === 'interface-font') savedFont = write.value;
-      else throw Error(`Unexpected config key: ${key}`);
+      settings.set(key, write.value);
       return;
     }
+    if (command === 'system_prefers_dark') return desktopDark;
     throw Error(`Unexpected IPC: ${command}`);
   };
   const dependencies: Record<string, unknown> = {
     './theme-presets': themes, './config': config, './interface-font': fonts, '@tauri-apps/api/core': { invoke },
+    './interface-preferences': preferences,
     './state': { state, root, platform: 'linux', quickMode: true },
     './render': { render: () => { renders.push(state.themeId); root.dataset.colorTheme = state.themeId; } },
     './command-client': { errorText: String },
     './keybindings': { LINUX_DEFAULTS: [], MACOS_DEFAULTS: [], parseKeybindings: () => [], quickTerminalShortcut: () => '' },
     './terminal': { applyTerminalAppearance: () => {} },
-    './toasts': { setInterfaceScale: async () => {}, waitForInterfaceScaleChanges: async () => {}, showToast: () => {} },
+    './toasts': { setInterfaceScale: async (scale: number) => { state.interfaceScale = scale; }, waitForInterfaceScaleChanges: async () => {}, showToast: () => {} },
     './sidebar-layout': { configureSidebarLayout: () => {} },
     './window-config': { applyWindowConfig: async () => {} }, './updater': { configureAutomaticUpdates: () => {} },
   };
@@ -68,8 +80,137 @@ function fixture() {
   const terminal = load('terminal-config');
   dependencies['./terminal-config'] = terminal;
   const appearance = load('appearance');
-  return { dom, state, root, writes, reads, renders, storage, terminal, appearance, savedTheme: () => savedTheme, savedFont: () => savedFont };
+  return { dom, state, root, writes, reads, renders, storage, terminal, appearance, settings, setSystemDark, setSystemReducedMotion,
+    setDesktopDark: (value: boolean) => { desktopDark = value; void appearance.refreshSystemTheme(); },
+    savedTheme: () => settings.get('app-theme'), savedFont: () => settings.get('interface-font') };
 }
+
+test('system theme switches live between preferred palettes and keeps the manual choice in storage', async () => {
+  const f = fixture();
+  try {
+    f.settings.set('app-theme', 'system');
+    f.settings.set('app-theme-light', 'github-light-high-contrast');
+    f.settings.set('app-theme-dark', 'dracula');
+    f.appearance.watchAppearance();
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.themeId, 'github-light-high-contrast');
+    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('github-light-high-contrast').terminal.background);
+    f.setSystemDark(true);
+    await tick();
+    assert.equal(f.root.dataset.colorTheme, 'dracula');
+    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('dracula').terminal.background);
+    assert.equal(f.storage.getItem(themes.THEME_STORAGE_KEY), 'github-dark-dimmed');
+    const manual = f.appearance.setAppearancePreference('theme-mode', 'manual');
+    await tick();
+    f.writes[0].finish.resolve();
+    await manual;
+    f.setSystemDark(false);
+    await tick();
+    assert.equal(f.root.dataset.colorTheme, 'dracula');
+    assert.equal(f.savedTheme(), 'dracula');
+  } finally { f.dom.window.close(); }
+});
+
+test('system motion changes update the interface immediately and respect explicit overrides', async () => {
+  const f = fixture();
+  try {
+    const root = f.dom.window.document.documentElement;
+    const reduced = () => root.hasAttribute('data-reduce-motion');
+    f.appearance.watchAppearance();
+    assert.equal(reduced(), false);
+    f.setSystemReducedMotion(true);
+    assert.equal(reduced(), true);
+    f.settings.set('interface-motion', 'full');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(reduced(), false);
+    f.setSystemReducedMotion(false);
+    f.setSystemReducedMotion(true);
+    assert.equal(reduced(), false);
+    f.settings.set('interface-motion', 'reduce');
+    await f.terminal.loadTerminalConfig();
+    f.setSystemReducedMotion(false);
+    assert.equal(reduced(), true);
+    f.settings.set('interface-motion', 'system');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(reduced(), false);
+  } finally { f.dom.window.close(); }
+});
+
+test('zoom uses legacy storage until the config takes over, then clearing the setting restores 100%', async () => {
+  const f = fixture();
+  try {
+    f.storage.setItem('ternway-interface-scale', '1.2');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.interfaceScale, 1.2);
+    f.settings.set('interface-scale', '1.4');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.interfaceScale, 1.4);
+    assert.equal(f.storage.getItem('ternway-interface-scale'), null);
+    f.settings.delete('interface-scale');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.interfaceScale, 1);
+    assert.equal(preferences.legacyInterfaceScale(f.storage), 1);
+
+    f.storage.setItem('ternway-interface-scale', '1.6');
+    f.settings.set('interface-scale', '');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.interfaceScale, 1);
+    assert.equal(f.storage.getItem('ternway-interface-scale'), null);
+  } finally { f.dom.window.close(); }
+});
+
+test('a forced native window theme does not override the system color scheme', async () => {
+  const f = fixture();
+  try {
+    f.settings.set('app-theme', 'system');
+    f.settings.set('window-theme', 'dark');
+    f.setSystemDark(true);
+    f.setDesktopDark(false);
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.themeId, 'ternway-light');
+    f.setDesktopDark(true);
+    await tick();
+    assert.equal(f.state.themeId, 'ternway-dark');
+    f.setDesktopDark(false);
+    await tick();
+    assert.equal(f.state.themeId, 'ternway-light');
+  } finally { f.dom.window.close(); }
+});
+
+test('fast palette picks after switching to manual mode stay manual through redraws', async () => {
+  const f = fixture();
+  try {
+    f.settings.set('app-theme', 'system');
+    f.settings.set('app-theme-light', 'github-light-high-contrast');
+    await f.terminal.loadTerminalConfig();
+    const mode = f.appearance.setAppearancePreference('theme-mode', 'manual');
+    const first = f.appearance.selectAppearanceTheme('github-light');
+    const second = f.appearance.selectAppearanceTheme('github-light-colorblind');
+    for (const value of ['github-light-high-contrast', 'github-light', 'github-light-colorblind']) {
+      await tick();
+      const last = f.writes.at(-1)!;
+      assert.equal(last.key, 'app-theme');
+      assert.equal(last.value, value);
+      last.finish.resolve();
+    }
+    await Promise.all([mode, first, second]);
+    assert.equal(f.savedTheme(), 'github-light-colorblind');
+    assert.equal(f.settings.get('app-theme-light'), 'github-light-high-contrast');
+    assert.equal(f.state.themeId, 'github-light-colorblind');
+  } finally { f.dom.window.close(); }
+});
+
+test('removing the system theme config restores the last manual palette immediately', async () => {
+  const f = fixture();
+  try {
+    f.settings.set('app-theme', 'system');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.themeId, 'ternway-light');
+    f.settings.delete('app-theme');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.root.dataset.colorTheme, 'github-dark-dimmed');
+  } finally { f.dom.window.close(); }
+});
 
 test('two immediate theme toggles return to the original variant while their writes remain pending', async () => {
   const f = fixture();
@@ -83,7 +224,7 @@ test('two immediate theme toggles return to the original variant while their wri
     assert.equal(f.writes.length, 1);
     const watcher = f.terminal.loadTerminalConfig();
     await tick();
-    assert.equal(f.reads.length, 1, 'watcher must not read the intermediate saved preference');
+    assert.equal(f.reads.length, 0, 'watcher must not read the intermediate saved preference');
     f.writes[0].finish.resolve();
     await tick();
     assert.equal(f.writes.length, 2);

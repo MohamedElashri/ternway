@@ -1,6 +1,7 @@
 import { configureSidebarLayout } from "./sidebar-layout";
 import { applyInterfaceFont } from "./interface-font";
-import { applyThemeTokens, namedTheme, themePreset, rememberTheme, type ThemePreset } from "./theme-presets";
+import { applyInterfacePreferences, clearLegacyInterfaceScale, legacyInterfaceScale, preferredSystemTheme, syncAppearanceControls } from "./interface-preferences";
+import { applyThemeTokens, namedTheme, themePreset, rememberTheme, restoredTheme, type ThemePreset } from "./theme-presets";
 import { invoke } from "@tauri-apps/api/core";
 import { errorText } from "./command-client";
 import { fontSizePx, hostMatches, keybindLines, parseColors, parseConfig, themeName, terminalTheme, type ColorConfig, type ConfigEntry, type TerminalConfig } from "./config";
@@ -109,22 +110,33 @@ async function readTerminalConfig(announce = false): Promise<void> {
   }
   if (version !== configLoadVersion) return;
   const { config, ignored, errors } = parseConfig(loaded.entries);
+  const followsSystem = config.appTheme === "system";
+  const desktopDark = followsSystem && platform === "linux"
+    ? await invoke<boolean | null>("system_prefers_dark").catch(() => null)
+    : null;
+  if (version !== configLoadVersion) return;
   applyInterfaceFont(document, config.interfaceFont);
-  if (config.appTheme) {
-    const selected = themePreset(config.appTheme);
+  applyInterfacePreferences(document.documentElement, config);
+  if (config.appTheme || state.terminalConfig.config.appTheme === "system") {
+    const selected = followsSystem
+      ? themePreset(preferredSystemTheme(config, desktopDark ?? window.matchMedia("(prefers-color-scheme: dark)").matches))
+      : config.appTheme ? themePreset(config.appTheme) : restoredTheme(localStorage);
     state.themeId = selected.id;
     state.darkMode = selected.mode === "dark";
-    rememberTheme(localStorage, selected);
+    if (!followsSystem) rememberTheme(localStorage, selected);
     applyThemeTokens(document.documentElement, selected);
     root.dataset.theme = selected.mode;
     root.dataset.colorTheme = selected.id;
   }
   const preset = themePreset(state.themeId);
-  if (config.interfaceScale !== null) {
-    await waitForInterfaceScaleChanges();
-    if (version !== configLoadVersion) return;
-    if (config.interfaceScale !== state.interfaceScale) await setInterfaceScale(config.interfaceScale, false, false);
+  await waitForInterfaceScaleChanges();
+  if (version !== configLoadVersion) return;
+  // Once the file controls zoom, deleting its setting must return to the default.
+  if (config.interfaceScale !== null || loaded.entries.some(entry => entry.key === "interface-scale" && entry.value === "")) {
+    clearLegacyInterfaceScale(localStorage);
   }
+  const scale = config.interfaceScale ?? legacyInterfaceScale(localStorage);
+  if (scale !== state.interfaceScale) await setInterfaceScale(scale, false, false);
   if (version !== configLoadVersion) return;
   const base = await resolveTheme(config, errors, preset);
   const profiles = new Map<string, ResolvedProfile>();
@@ -137,6 +149,7 @@ async function readTerminalConfig(announce = false): Promise<void> {
   }
   if (version !== configLoadVersion) return;
   state.terminalConfig = { path: loaded.path, revision: loaded.revision, includes: loaded.includes, sources: new Map(loaded.profiles.map(profile => [profile.name, { revision: profile.revision, includes: profile.includes }])), ...base, profiles, ignored, errors: [...loaded.errors, ...errors] };
+  syncAppearanceControls(root, config, state.themeId, state.pendingThemeMode);
   if (!quickMode) configureSidebarLayout(root, config);
   state.keybindings = parseKeybindings(keybindLines(platform === "macos" ? MACOS_DEFAULTS : LINUX_DEFAULTS, config.keybinds));
   if (!quickMode) {
@@ -162,14 +175,11 @@ async function readTerminalConfig(announce = false): Promise<void> {
   }
 }
 
-// Serialize small GUI preference writes across theme/scale controls and windows.
+// Preserve input order in this window. The backend merges each key into the current file.
 let preferenceWrites: Promise<void> = Promise.resolve();
 export async function persistWorkspaceSetting(key: string, value: string): Promise<void> {
   configLoadVersion++;
-  const write = preferenceWrites.then(async () => {
-    const loaded = await invoke<LoadedConfig>("load_config");
-    await invoke("save_config_settings", { profile: null, expectedRevision: loaded.revision, updates: [{ key, values: [value] }] });
-  });
+  const write = preferenceWrites.then(() => invoke<void>("save_workspace_preference", { key, value }));
   preferenceWrites = write.catch(() => undefined);
   await write;
 }

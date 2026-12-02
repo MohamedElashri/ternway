@@ -2,7 +2,7 @@ import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
 import { installTabNavigation } from "./app/tab-view";
-import { watchColorTheme } from "./app/appearance";
+import { refreshSystemTheme, watchAppearance } from "./app/appearance";
 import { freezeShutdown, releaseShutdown, shutdownFrozen } from "./app/shutdown-freeze";
 import { closeTransferQueue, refreshTransferQueue, syncDrawerProgress } from "./app/transfer-queue";
 import { flushRemoteEdits } from "./app/terminal";
@@ -70,7 +70,8 @@ async function prepareQuit(token: string, restart = false): Promise<void> {
 }
 
 async function installEventListeners(): Promise<void> {
-  watchColorTheme();
+  watchAppearance();
+  if (platform === "linux") state.terminalUnlisteners.push(await listen("desktop-theme-changed", refreshSystemTheme));
   await installCredentialPrivacy();
   state.terminalUnlisteners.push(...await installWindowEvents(appWindow.label, {
     quit: (token, restart) => { void prepareQuit(token, restart); },

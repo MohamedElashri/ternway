@@ -1,9 +1,12 @@
 import { icon } from "../icons.ts";
 import { escapeHtml } from "./format.ts";
+import { connectionAccent, connectionAccentValue, renderConnectionLabel } from "./connection-appearance.ts";
+import type { ConnectionAppearance } from "../types.ts";
 
 interface TabView {
   id: string;
   label: string;
+  appearance?: ConnectionAppearance | null;
   active: boolean;
   status?: "online" | "closed" | "saved";
   local?: boolean;
@@ -11,23 +14,46 @@ interface TabView {
   details?: string;
 }
 
-export function renderWorkspaceTab(tab: TabView): string {
-  const label = escapeHtml(tab.label), id = escapeHtml(tab.id);
-  return `<div class="workspace-tab ${tab.local ? "workspace-tab-local" : ""} ${tab.active ? "active" : ""}" data-workspace-tab="${id}" ${tab.local ? 'data-workspace-fixed data-action="open-local"' : ""} role="tab" tabindex="${tab.active ? 0 : -1}" aria-selected="${tab.active}" title="${label}${tab.local ? "" : " · Double-click or F2 to rename"}"><span class="tab-symbol ${tab.status ?? ""}" aria-hidden="true">${icon(tab.local ? "terminal" : "server")}</span><span class="workspace-tab-copy">${label}</span><button type="button" class="workspace-tab-action workspace-tab-close" data-workspace-tab-action data-workspace-close="${id}" tabindex="-1" aria-label="Close ${tab.local ? "local workspace" : `${label} workspace`}" title="Close workspace">${icon("close")}</button></div>`;
+const renameHint = " · Double-click or F2 to rename";
+
+function workspaceTabName(label: string, appearance?: ConnectionAppearance | null): string {
+  return appearance?.label ? `${label} · ${appearance.label}` : label;
 }
 
-const terminalTitleHint = " · Double-click or F2 to rename";
+export function renderWorkspaceTab(tab: TabView): string {
+  const label = escapeHtml(tab.label), id = escapeHtml(tab.id);
+  const name = escapeHtml(workspaceTabName(tab.label, tab.appearance));
+  return `<div class="workspace-tab ${tab.local ? "workspace-tab-local" : ""} ${tab.active ? "active" : ""}" data-workspace-tab="${id}"${connectionAccent(tab.appearance)} ${tab.local ? 'data-workspace-fixed data-action="open-local"' : ""} role="tab" tabindex="${tab.active ? 0 : -1}" aria-selected="${tab.active}" aria-label="${name}" title="${name}${tab.local ? "" : renameHint}"><span class="tab-symbol ${tab.status ?? ""}" aria-hidden="true">${icon(tab.local ? "terminal" : "server")}</span><span class="workspace-tab-copy">${label}</span>${renderConnectionLabel(tab.appearance)}<button type="button" class="workspace-tab-action workspace-tab-close" data-workspace-tab-action data-workspace-close="${id}" tabindex="-1" aria-label="Close ${tab.local ? "local workspace" : `${name} workspace`}" title="Close workspace">${icon("close")}</button></div>`;
+}
+
+export function updateWorkspaceTabAppearance(tab: HTMLElement, appearance?: ConnectionAppearance | null): boolean {
+  const accent = connectionAccentValue(appearance);
+  if ((tab.dataset.connectionAccent ?? "") !== accent) {
+    if (accent) tab.dataset.connectionAccent = accent;
+    else delete tab.dataset.connectionAccent;
+  }
+  const badge = tab.querySelector(".connection-label");
+  if ((badge?.textContent ?? "") === (appearance?.label ?? "")) return false;
+  const label = tab.querySelector(".workspace-tab-copy")!;
+  badge?.remove();
+  if (appearance?.label) label.insertAdjacentHTML("afterend", renderConnectionLabel(appearance));
+  const name = workspaceTabName(label.textContent ?? "", appearance);
+  tab.title = name + renameHint;
+  tab.setAttribute("aria-label", name);
+  tab.querySelector(".workspace-tab-close")!.setAttribute("aria-label", `Close ${name} workspace`);
+  return true;
+}
 
 export function renderTerminalTab(tab: TabView): string {
   const label = escapeHtml(tab.label);
-  return `<div class="term-tab ${tab.active ? "active" : ""}" role="tab" tabindex="${tab.active ? 0 : -1}" aria-selected="${tab.active}" data-terminal-tab="${escapeHtml(tab.paneId)}" data-tab-group="${escapeHtml(tab.id)}" title="${label}${terminalTitleHint}"><span class="tab-symbol ${tab.status ?? "online"}" aria-hidden="true">${icon("terminal")}</span><span class="term-tab-title">${label}</span>${tab.details ?? ""}<button type="button" class="term-tab-close" data-terminal-close="${escapeHtml(tab.id)}" tabindex="-1" aria-label="Close ${label}" title="Close terminal tab">${icon("close")}</button></div>`;
+  return `<div class="term-tab ${tab.active ? "active" : ""}" role="tab" tabindex="${tab.active ? 0 : -1}" aria-selected="${tab.active}" data-terminal-tab="${escapeHtml(tab.paneId)}" data-tab-group="${escapeHtml(tab.id)}" title="${label}${renameHint}"><span class="tab-symbol ${tab.status ?? "online"}" aria-hidden="true">${icon("terminal")}</span><span class="term-tab-title">${label}</span>${tab.details ?? ""}<button type="button" class="term-tab-close" data-terminal-close="${escapeHtml(tab.id)}" tabindex="-1" aria-label="Close ${label}" title="Close terminal tab">${icon("close")}</button></div>`;
 }
 
 export function updateTerminalTabTitle(tab: HTMLElement, label: string): void {
   const text = tab.querySelector(".term-tab-title")!;
   if (text.textContent === label) return;
   text.textContent = label;
-  tab.title = label + terminalTitleHint;
+  tab.title = label + renameHint;
   tab.querySelector(".term-tab-close")!.setAttribute("aria-label", `Close ${label}`);
 }
 

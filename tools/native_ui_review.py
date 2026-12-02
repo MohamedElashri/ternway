@@ -1,4 +1,10 @@
 """Navigation, focus and geometry checks on the actual native settings window."""
+def select_preference(h, field, value):
+    row = f'.appearance-control:has([data-appearance-field="{field}"])'
+    h['click'](f'{row} .custom-select-trigger')
+    h['click'](f'{row} [data-value="{value}"]')
+
+
 def run(h):
     # Called while Settings is open. Every page must fit narrow and desktop layouts,
     # remain reachable by keyboard, and keep its footer available at a larger UI scale.
@@ -20,10 +26,67 @@ def run(h):
     assert h['read']("return getComputedStyle(document.querySelector('.config-key')).fontFamily.includes('Georgia');")
     h['click']('[data-settings-page="appearance"]')
     assert h['read']("return document.querySelector('[data-field=interface-font]').value==='georgia';")
+    h['click']('[data-action="browse-interface-fonts"]')
+    search = '[data-installed-font-search]'
+    h['wait'](lambda: h['shown']('.installed-font-option'), 'installed fonts load from the native catalog')
+    h['type_into'](search, 'missing-font-for-ci-4821')
+    assert h['read']("return document.querySelector('[data-installed-font-status]').textContent==='No matching fonts.';")
+    h['type_into'](search, 'dejavu sans')
+    h['wait'](lambda: h['shown']('.installed-font-option[data-interface-font="installed:DejaVu Sans"]'), 'installed family matches case-insensitive search')
+    h['request']('POST', f"/session/{h['session']}/actions", {'actions': [{'type': 'key', 'id': 'installed-font', 'actions': [
+        {'type': 'keyDown', 'value': '\ue015'}, {'type': 'keyUp', 'value': '\ue015'},
+        {'type': 'keyDown', 'value': '\ue007'}, {'type': 'keyUp', 'value': '\ue007'},
+    ]}]})
+    h['wait'](lambda: 'interface-font = installed:DejaVu Sans' in config_file.read_text(), 'installed font saved by keyboard selection')
+    assert h['read']("return document.querySelector('[data-field=interface-font]').value==='installed:DejaVu Sans' && getComputedStyle(document.documentElement).fontFamily.includes('DejaVu Sans') && getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).fontFamily===arguments[0];", terminal_font)
+    h['check']('installed interface fonts are searchable and selectable by keyboard, with the selected family persisted')
     h['click']('.interface-font-control .custom-select-trigger')
     h['click']('.interface-font-control [data-value="system"]')
     h['wait'](lambda: 'interface-font = system' in config_file.read_text(), 'system UI font restored in the main config')
     h['check']('Appearance updates and saves the app-wide font while the terminal keeps its own font')
+    size_metrics = """const size = selector => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize);
+        return {chrome:size('.settings-nav-item'), terminal:size('.terminal-host:not([hidden])'), width:innerWidth};"""
+    before = h['read'](size_metrics)
+    select_preference(h, 'interface-text-size', '130')
+    h['wait'](lambda: 'interface-text-size = 130' in config_file.read_text()
+              and h['read'](size_metrics)['chrome'] > before['chrome'], 'interface text size saved and applied')
+    after = h['read'](size_metrics)
+    assert abs(after['chrome'] / before['chrome'] - 1.3) < 0.01 and after['terminal'] == before['terminal'] and after['width'] == before['width'], (before, after)
+    select_preference(h, 'interface-text-size', '100')
+    h['wait'](lambda: h['read'](size_metrics) == before, 'default text size restored')
+    padding = "return parseFloat(getComputedStyle(document.querySelector('.settings-row')).paddingTop);"
+    standard = h['read'](padding)
+    select_preference(h, 'interface-density', 'compact')
+    h['wait'](lambda: h['read'](padding) < standard, 'Compact density reduces settings spacing')
+    select_preference(h, 'interface-density', 'comfortable')
+    h['wait'](lambda: h['read'](padding) > standard, 'Comfortable density increases settings spacing')
+    select_preference(h, 'interface-density', 'default')
+    h['wait'](lambda: h['read'](padding) == standard, 'default density restored')
+    motion = "return getComputedStyle(document.querySelector('.appearance-control .custom-select-trigger')).transitionDuration;"
+    select_preference(h, 'interface-motion', 'reduce')
+    h['wait'](lambda: h['read'](motion) == '0s', 'reduced motion disables transitions')
+    select_preference(h, 'interface-motion', 'full')
+    h['wait'](lambda: h['read'](motion) != '0s', 'full motion enables transitions')
+    select_preference(h, 'interface-motion', 'system')
+    h['wait'](lambda: h['read']("return document.documentElement.dataset.interfaceMotion==='system';"), 'system motion restored')
+    h['check']('text size, density and motion update independently of terminal font size and webview zoom')
+
+    select_preference(h, 'theme-mode', 'system')
+    h['wait'](lambda: h['read']("return document.querySelectorAll('.theme-card[aria-pressed=true]').length===2;"), 'system mode selects separate theme presets')
+    h['click']('[data-theme-id="github-light-high-contrast"]')
+    h['click']('[data-theme-id="dracula"]')
+    h['wait'](lambda: all(line in config_file.read_text() for line in ('app-theme = system', 'app-theme-light = github-light-high-contrast', 'app-theme-dark = dracula')), 'both preferred presets saved')
+    h['wait'](lambda: h['read']("""
+        const selected = [...document.querySelectorAll('.theme-card[aria-pressed=true]')].map(card => card.dataset.themeId);
+        return selected.includes('github-light-high-contrast') && selected.includes('dracula') &&
+          document.querySelector('#app').dataset.colorTheme === (matchMedia('(prefers-color-scheme: dark)').matches ? 'dracula' : 'github-light-high-contrast');
+    """), 'active workspace matches current system side')
+    select_preference(h, 'theme-mode', 'manual')
+    h['wait'](lambda: h['read']("return document.querySelectorAll('.theme-card[aria-pressed=true]').length===1;"), 'manual theme restored')
+    h['click']('[data-theme-id="ternway-dark"]')
+    h['wait'](lambda: 'app-theme = ternway-dark' in config_file.read_text(), 'default manual palette restored')
+    h['check']('system theme keeps separate light and dark presets and selects the current system palette')
+    h['screenshot']('settings-appearance-preferences.png')
     for width,height in [(640,480),(1200,780)]:
         h['request']('POST',f"/session/{h['session']}/window/rect",{'width':width,'height':height})
         for page in ['appearance','terminal','connections','security','updates','about']:
@@ -58,3 +121,11 @@ return {sections:document.querySelectorAll('.settings-group').length,overflow:mo
     h['wait'](lambda:h['read']("return Math.abs(innerWidth-1200)<2 && document.querySelector('[data-interface-scale-value]')?.textContent==='100%';"),'native webview resets to 100% zoom')
     if h['shown']('[data-action="dismiss-toast"]'):h['click']('[data-action="dismiss-toast"]')
     h['check']('all six Settings pages retain keyboard focus and visible navigation/footer at narrow, desktop and enlarged interface sizes')
+    h['click']('[data-action="interface-scale-increase"]')
+    h['wait'](lambda: 'interface-scale = 1.2' in config_file.read_text() and h['read']("return Math.abs(innerWidth-1000)<2;"), 'zoom applied and persisted')
+    revision = h['invoke']('load_config')['revision']
+    h['invoke']('save_config_settings', profile=None, expectedRevision=revision, updates=[{'key':'interface-scale','values':[]}])
+    h['wait'](lambda: h['read']("return Math.abs(innerWidth-1200)<2 && document.querySelector('[data-interface-scale-value]')?.textContent==='100%';"), 'removing the config override restores native zoom')
+    assert 'interface-scale' not in config_file.read_text()
+    if h['shown']('[data-action="dismiss-toast"]'):h['click']('[data-action="dismiss-toast"]')
+    h['check']('clearing a persisted zoom restores the actual webview and Settings to 100%')

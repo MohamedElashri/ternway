@@ -13,7 +13,7 @@ pub(crate) struct WindowSettings {
     height: Option<f64>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub(crate) fn configure_terminal_window(
     window: WebviewWindow,
     settings: WindowSettings,
@@ -24,11 +24,102 @@ pub(crate) fn configure_terminal_window(
     let theme = match settings.theme.as_deref() {
         Some("dark") => Some(Theme::Dark),
         Some("light") => Some(Theme::Light),
-        Some("system") => None,
+        Some("system") => desktop_theme(),
         None => return apply_window(window, settings, None, false),
         _ => return Err("Invalid window theme".into()),
     };
     apply_window(window, settings, theme, true)
+}
+
+#[cfg(target_os = "linux")]
+mod desktop {
+    use super::Theme;
+    use gtk::gio::{self, Cancellable, DBusCallFlags};
+    use gtk::glib::variant::ToVariant;
+    use tauri::{AppHandle, Emitter, Manager};
+
+    const SERVICE: &str = "org.freedesktop.portal.Desktop";
+    const PATH: &str = "/org/freedesktop/portal/desktop";
+    const SETTINGS: &str = "org.freedesktop.portal.Settings";
+    const APPEARANCE: &str = "org.freedesktop.appearance";
+    const COLOR_SCHEME: &str = "color-scheme";
+
+    pub(super) fn current() -> Option<Theme> {
+        let bus = gio::bus_get_sync(gio::BusType::Session, Cancellable::NONE).ok()?;
+        let reply = bus
+            .call_sync(
+                Some(SERVICE),
+                PATH,
+                SETTINGS,
+                "Read",
+                Some(&(APPEARANCE, COLOR_SCHEME).to_variant()),
+                None,
+                DBusCallFlags::NONE,
+                350,
+                Cancellable::NONE,
+            )
+            .ok()?;
+        let value = reply
+            .try_child_value(0)?
+            .as_variant()?
+            .as_variant()?
+            .get::<u32>()?;
+        Some(if value == 1 {
+            Theme::Dark
+        } else {
+            Theme::Light
+        })
+    }
+
+    pub(super) fn watch(app: AppHandle) {
+        gtk::glib::MainContext::default().spawn_local(async move {
+            let Ok(bus) = gio::bus_get_future(gio::BusType::Session).await else {
+                return;
+            };
+            let events = app.clone();
+            bus.signal_subscribe(
+                Some(SERVICE),
+                Some(SETTINGS),
+                Some("SettingChanged"),
+                Some(PATH),
+                Some(APPEARANCE),
+                gio::DBusSignalFlags::NONE,
+                move |_, _, _, _, _, parameters| {
+                    if parameters
+                        .try_child_value(1)
+                        .as_ref()
+                        .and_then(|key| key.str())
+                        == Some(COLOR_SCHEME)
+                    {
+                        let _ = events.emit("desktop-theme-changed", ());
+                    }
+                },
+            );
+            // Signal dispatch requires the bus connection to stay alive for the app's lifetime.
+            app.manage(bus);
+        });
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_desktop_theme(app: tauri::AppHandle) {
+    desktop::watch(app);
+}
+
+#[cfg(target_os = "linux")]
+fn desktop_theme() -> Option<Theme> {
+    // Tao treats an unset GTK theme as light. Seed it from the portal.
+    desktop::current()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn desktop_theme() -> Option<Theme> {
+    None
+}
+
+#[tauri::command(async)]
+pub(crate) fn system_prefers_dark() -> Option<bool> {
+    desktop_theme().map(|theme| theme == Theme::Dark)
 }
 
 fn apply_window(

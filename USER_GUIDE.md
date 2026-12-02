@@ -305,12 +305,22 @@ Choose a page in the navigation; only that page is shown. Arrow keys, Home and E
 pages when the navigation has focus. The page scrolls independently while navigation and Done stay visible.
 
 Use **Settings → Appearance → Interface font** to change text throughout the app. **System default**
-follows your desktop's UI font. Configure shell text separately under **Settings → Terminal → Text**.
+follows your desktop's UI font. Use **Browse installed fonts** to search and select a family
+installed on this device. Configure shell text separately under **Settings → Terminal → Text**.
 
-Choose a workspace color preset in Settings → Appearance. GitHub Dark and GitHub Light are the
-defaults; dimmed, high-contrast, colorblind and Dracula presets are also included. Previews apply
-live to the workspace and fallback terminal palette. The light/dark shortcut remembers your last
-choice in each mode. Explicit terminal config and profile colors keep priority. See [theme details](docs/THEMES.md).
+**Interface text size** resizes app text from 90% to 130%. **Interface scale** zooms the whole
+window. **Interface density** adjusts spacing in the connection library, Files, Settings and
+toolbars. **Interface motion** follows the system by default and offers Reduce motion and
+Full motion overrides.
+
+Set **Theme mode** to **Follow system** to choose separate light and dark presets and switch
+with your system appearance. In manual mode, choose one preset. The light/dark shortcut makes a
+manual choice and remembers your last manual theme in each mode. Explicit terminal config and
+profile colors keep priority. See [theme details](docs/THEMES.md).
+
+Use **Edit connection → Connection appearance** to add a label such as Production or an accent
+color. Both appear in the connection library and on workspace tabs. You can search the library
+by label. Duplicating a connection and exporting a library backup preserve its appearance.
 
 ## Sidebar layout
 

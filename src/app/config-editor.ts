@@ -33,10 +33,16 @@ function editor(): EditorDraft {
   return draft;
 }
 function dirty(current: EditorDraft): boolean { return current.resets.size > 0 || current.includes !== current.originalIncludes || CONFIG_SETTINGS.some(field => current.values.get(field.key) !== settingValue(field, current.baseline)); }
+function conflictNotice(current: EditorDraft): string | undefined {
+  const source = current.profile ? state.terminalConfig.sources.get(current.profile) : state.terminalConfig;
+  if (source?.revision !== current.revision) return "The file changed outside this form. Reload before saving; your edits are kept here.";
+}
 export function renderConfigEditor(): string {
   const current = editor();
   const sources = state.terminalConfig.sources;
-  return `<form data-form="config-settings" class="config-editor form-stack"><div class="config-profile-toolbar"><label class="field"><span>Configuration</span><select data-field="config-profile" ${current.saving ? "disabled" : ""}><option value="">Main configuration</option>${[...sources.keys()].map(name => `<option value="${escapeHtml(name)}" ${name === selectedProfile ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label><button type="button" class="button button-quiet" data-action="config-profile-create" ${current.saving ? "disabled" : ""}>New profile</button>${selectedProfile ? `<button type="button" class="button button-danger" data-action="config-profile-delete" ${current.saving ? "disabled" : ""}>Delete profile</button>` : ""}</div><p class="field-hint">${selectedProfile ? "This profile inherits main settings. Save a changed field to override it." : "GUI edits save to your Ternway config. Included Ghostty files stay unchanged."}</p><fieldset ${current.saving ? "disabled" : ""}>${renderConfigFields(current.baseline, current.values, Boolean(current.profile))}<details class="config-setting-group"><summary>Included config files</summary><label class="field"><span>Config files, in order</span><textarea name="config-includes" data-field="config-includes" rows="3" spellcheck="false">${escapeHtml(current.includes)}</textarea><small>One path per line. Prefix ? for an optional file; relative paths resolve from this config. Includes apply before the settings saved here.</small><small class="config-key">config-file</small></label></details></fieldset><p data-config-notice role="status" aria-live="polite">${current.error ? escapeHtml(current.error) : current.revision !== (selectedProfile ? sources.get(selectedProfile)?.revision : state.terminalConfig.revision) ? "The file changed outside this form. Reload before saving; your edits are kept here." : current.saving ? "Saving…" : dirty(current) ? "Unsaved changes" : "Changes apply when saved. Shell command, environment and starting directory changes apply to new sessions."}</p><div class="config-actions"><button class="button button-quiet" type="button" data-action="config-discard" ${current.saving ? "disabled" : ""}>Reload / discard changes</button><button class="button button-primary" type="submit" ${current.saving || !current.revision ? "disabled" : ""}>Save settings</button></div></form>`;
+  const notice = current.error || conflictNotice(current) || (current.saving ? "Saving…" : dirty(current) ? "Unsaved changes"
+    : "Changes apply when saved. Shell command, environment and starting directory changes apply to new sessions.");
+  return `<form data-form="config-settings" class="config-editor form-stack"><div class="config-profile-toolbar"><label class="field"><span>Configuration</span><select data-field="config-profile" ${current.saving ? "disabled" : ""}><option value="">Main configuration</option>${[...sources.keys()].map(name => `<option value="${escapeHtml(name)}" ${name === selectedProfile ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label><button type="button" class="button button-quiet" data-action="config-profile-create" ${current.saving ? "disabled" : ""}>New profile</button>${selectedProfile ? `<button type="button" class="button button-danger" data-action="config-profile-delete" ${current.saving ? "disabled" : ""}>Delete profile</button>` : ""}</div><p class="field-hint">${selectedProfile ? "This profile inherits main settings. Save a changed field to override it." : "GUI edits save to your Ternway config. Included Ghostty files stay unchanged."}</p><fieldset ${current.saving ? "disabled" : ""}>${renderConfigFields(current.baseline, current.values, Boolean(current.profile))}<details class="config-setting-group"><summary>Included config files</summary><label class="field"><span>Config files, in order</span><textarea name="config-includes" data-field="config-includes" rows="3" spellcheck="false">${escapeHtml(current.includes)}</textarea><small>One path per line. Prefix ? for an optional file; relative paths resolve from this config. Includes apply before the settings saved here.</small><small class="config-key">config-file</small></label></details></fieldset><p data-config-notice role="status" aria-live="polite">${escapeHtml(notice)}</p><div class="config-actions"><button class="button button-quiet" type="button" data-action="config-discard" ${current.saving ? "disabled" : ""}>Reload / discard changes</button><button class="button button-primary" type="submit" ${current.saving || !current.revision ? "disabled" : ""}>Save settings</button></div></form>`;
 }
 export function updateConfigField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): boolean {
   if (!input.dataset.configKey && input.dataset.field !== "config-includes") return false;
@@ -46,7 +52,7 @@ export function updateConfigField(input: HTMLInputElement | HTMLSelectElement | 
   else current.includes = input.value;
   current.error = "";
   const notice = root.querySelector<HTMLElement>("[data-config-notice]");
-  if (notice) notice.textContent = dirty(current) ? "Unsaved changes" : "No changes";
+  if (notice) notice.textContent = conflictNotice(current) ?? (dirty(current) ? "Unsaved changes" : "No changes");
   return true;
 }
 export async function selectConfigProfile(profile: string): Promise<void> {
@@ -114,7 +120,7 @@ export function inheritConfigField(key: string): void {
   current.resets.add(key);
   current.error = "";
   const notice = root.querySelector<HTMLElement>("[data-config-notice]");
-  if (notice) notice.textContent = `${key}: override will be removed when saved.`;
+  if (notice) notice.textContent = conflictNotice(current) ?? `${key}: override will be removed when saved.`;
 }
 
 /** Hot reload clean forms; a dirty form keeps every keystroke and reports conflicts. */
@@ -124,9 +130,9 @@ export function refreshConfigEditor(): void {
   const current = editor();
   if (current.saving) return;
   if (dirty(current)) {
-    const source = current.profile ? state.terminalConfig.sources.get(current.profile) : state.terminalConfig;
     const notice = form.querySelector<HTMLElement>("[data-config-notice]");
-    if (notice && source?.revision !== current.revision) notice.textContent = "The file changed outside this form. Reload before saving; your edits are kept here.";
+    const conflict = conflictNotice(current);
+    if (notice && conflict) notice.textContent = conflict;
     return;
   }
   const focused = form.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;

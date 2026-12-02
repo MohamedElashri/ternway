@@ -6,6 +6,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { AccountSnapshot, AppStateSnapshot, AuthorizedKey, CommandResult, ComposeProject, CredentialStatus, CronJob, DiskExplorerSnapshot, DockerSnapshot, FirewallSnapshot, LargestDirectory, PackagePage, PortInfo, ProcessInfo, RemoteFile, SavedCommand, SecuritySnapshot, ServerCapabilities, ServerConnection, ServerProfile, ServiceDetails, ServiceInfo, TerminalTab, TransferProgress, TunnelConfig, TunnelStatus } from "../types";
 import { DEFAULT_CONFIG, type TerminalConfig, type TerminalTheme } from "./config";
+import { legacyInterfaceScale, type ThemeMode } from "./interface-preferences";
 import { LINUX_DEFAULTS, MACOS_DEFAULTS, parseKeybindings, type Keybinding } from "./keybindings";
 import { TerminalSurface } from "./terminal-surface";
 import type { ActiveOperation, AdministrationTab, ContainerPlatformTab, DashboardState, DiskTab, DockerSection, HostKeyMismatch, HostKeyUnknown, LogTarget, LogViewerState, MasterPasswordPromptMode, ModalKind, TerminalGroup, View, WorkspaceTab } from "./types";
@@ -31,8 +32,7 @@ export const appWindow = getCurrentWindow();
 export const appWebview = getCurrentWebview();
 export const platform = /mac/i.test(navigator.platform || navigator.userAgent) ? "macos" : /win/i.test(navigator.platform || navigator.userAgent) ? "windows" : "linux";
 
-export const INTERFACE_SCALE_LEVELS = [0.8, 1, 1.2, 1.4, 1.6, 1.8, 2] as const;
-export const DEFAULT_INTERFACE_SCALE = 1;
+export { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS } from "./interface-preferences";
 export interface ResolvedProfile {
   config: TerminalConfig;
   theme: TerminalTheme;
@@ -51,13 +51,9 @@ export interface LoadedTerminalConfig extends ResolvedProfile {
 
 const storedAppearance = restoredTheme(localStorage);
 
-const storedInterfaceScale = Number(localStorage.getItem("ternway-interface-scale"));
-
 /** Mutable application state shared by every module. */
 export class AppState {
-  interfaceScale = INTERFACE_SCALE_LEVELS.includes(storedInterfaceScale as typeof INTERFACE_SCALE_LEVELS[number])
-    ? storedInterfaceScale
-    : DEFAULT_INTERFACE_SCALE;
+  interfaceScale = legacyInterfaceScale(localStorage);
   snapshot: AppStateSnapshot = { identities: [], version: 1, servers: [], sshKeys: [], sshConfigEntries: [] };
   localWorkspaceOpen = true;
   activeServerId: string | null = null;
@@ -68,6 +64,7 @@ export class AppState {
   serverQuery = "";
   folderMenuPath: string | null = null;
   themeId = storedAppearance.id;
+  pendingThemeMode?: ThemeMode;
   darkMode = storedAppearance.mode === "dark";
   loading = true;
   errorMessage = "";

@@ -1,7 +1,7 @@
 import { parseConfig, type ConfigEntry, type TerminalConfig } from "./config.ts";
 import { escapeHtml } from "./format.ts";
 import { THEME_PRESETS } from "./theme-presets.ts";
-import { INTERFACE_FONTS } from "./interface-font.ts";
+import { INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_TEXT_SIZES } from "./interface-preferences.ts";
 
 export interface SettingDefinition {
   key: string;
@@ -25,8 +25,13 @@ const number = (key: string, label: string, property: string, group: string, min
 
 /** Every interpreted config option has a GUI control. Structural includes are edited separately. */
 export const CONFIG_SETTINGS: readonly SettingDefinition[] = [
-  select("app-theme", "Workspace theme", "appTheme", "Workspace", ["", ...THEME_PRESETS.map(theme => theme.id)]),
-  select("interface-font", "Interface font", "interfaceFont", "Workspace", ["", ...INTERFACE_FONTS.map(font => font.id)]),
+  select("app-theme", "Workspace theme", "appTheme", "Workspace", ["", "system", ...THEME_PRESETS.map(theme => theme.id)]),
+  select("app-theme-light", "Preferred light theme", "appThemeLight", "Workspace", ["", ...THEME_PRESETS.filter(theme => theme.mode === "light").map(theme => theme.id)]),
+  select("app-theme-dark", "Preferred dark theme", "appThemeDark", "Workspace", ["", ...THEME_PRESETS.filter(theme => theme.mode === "dark").map(theme => theme.id)]),
+  select("interface-density", "Interface density", "interfaceDensity", "Workspace", INTERFACE_DENSITIES),
+  text("interface-font", "Interface font", "interfaceFont", "Workspace", "Choose a preset or browse installed families in Appearance."),
+  select("interface-text-size", "Interface text size (%)", "interfaceTextSize", "Workspace", INTERFACE_TEXT_SIZES),
+  select("interface-motion", "Interface motion", "interfaceMotion", "Workspace", INTERFACE_MOTION),
   select("interface-scale", "Interface scale", "interfaceScale", "Workspace", ["", "0.8", "1", "1.2", "1.4", "1.6", "1.8", "2"]),
   number("sidebar-width", "Connections width (pixels)", "sidebarWidth", "Workspace", 160, 600, "Drag the connection sidebar edge to resize; widths adapt to leave room for the workspace."),
   bool("sidebar-collapsed", "Collapse connections", "sidebarCollapsed", "Workspace"),
@@ -110,7 +115,7 @@ export function updatesFromFields(fields: Iterable<[string, string]>, baseline: 
   return updates;
 }
 
-export const MAIN_ONLY_SETTINGS = new Set(["sidebar-width", "sidebar-collapsed", "tools-sidebar-width", "tools-sidebar-collapsed", "app-theme", "interface-font", "interface-scale", "fullscreen", "window-width", "window-height", "window-theme", "window-decoration", "window-save-state", "clipboard-history", "save-scrollback", "quick-terminal-position", "quick-terminal-size", "quick-terminal-autohide", "auto-update", "auto-update-channel"]);
+export const MAIN_ONLY_SETTINGS = new Set(["sidebar-width", "sidebar-collapsed", "tools-sidebar-width", "tools-sidebar-collapsed", "app-theme", "app-theme-light", "app-theme-dark", "interface-density", "interface-font", "interface-scale", "interface-text-size", "interface-motion", "fullscreen", "window-width", "window-height", "window-theme", "window-decoration", "window-save-state", "clipboard-history", "save-scrollback", "quick-terminal-position", "quick-terminal-size", "quick-terminal-autohide", "auto-update", "auto-update-channel"]);
 
 export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<string, string>, profile = false): string {
   const settings = CONFIG_SETTINGS.filter(field => !field.key.startsWith("tools-sidebar-"));

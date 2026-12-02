@@ -11,6 +11,7 @@ mod vault_lock;
 mod disk;
 mod editor;
 mod identities;
+mod interface_fonts;
 mod local_pty;
 mod desktop_windows;
 mod layout_files;
@@ -348,6 +349,7 @@ fn set_ssh_password(
 
 #[tauri::command(async)]
 fn save_server(
+    app: AppHandle,
     state: State<'_, AppState>,
     draft: ServerDraft,
 ) -> Result<ServerSaveResult, AppError> {
@@ -370,6 +372,9 @@ fn save_server(
     } else {
         Vec::new()
     };
+    if draft.appearance.is_some() {
+        let _ = app.emit("library-changed", ());
+    }
     Ok(ServerSaveResult {
         server: saved,
         invalidated_server_ids,
@@ -1649,6 +1654,22 @@ fn save_config_settings(app: AppHandle, profile: Option<String>, expected_revisi
     let _ = app.emit("config-changed", ());
     Ok(())
 }
+
+#[tauri::command(async)]
+fn save_workspace_preference(
+    app: AppHandle,
+    watcher: State<'_, config::ConfigWatcher>,
+    key: String,
+    value: String,
+) -> Result<(), AppError> {
+    let path = config::config_path()?;
+    if !path.exists() {
+        config::load(&app, &watcher)?;
+    }
+    config_edit::save_preference_at(&path, key, value)?;
+    let _ = app.emit("config-changed", ());
+    Ok(())
+}
 #[tauri::command(async)]
 fn create_config_profile(app: AppHandle, name: String) -> Result<(), AppError> {
     config_edit::create_at(&config::config_path()?, &name)?;
@@ -1835,6 +1856,8 @@ pub fn run() {
         .manage(ghostty::EngineService::default())
         .manage(remote_edit::RemoteEdits::default())
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            terminal_window::watch_desktop_theme(app.handle().clone());
             let menu = tauri::menu::Menu::default(app.handle())?;
             for (index, item) in menu.items()?.into_iter().enumerate() {
                 if let tauri::menu::MenuItemKind::Submenu(submenu) = item {
@@ -1935,6 +1958,7 @@ pub fn run() {
             ghostty::ghostty_create,
             ghostty::ghostty_action,
             app_metadata,
+            interface_fonts::list_interface_fonts,
             get_credential_status,
             lock_credentials,
             credential_activity,
@@ -2042,9 +2066,11 @@ pub fn run() {
             terminal_ack,
             load_config,
             save_config_settings,
+            save_workspace_preference,
             create_config_profile,
             delete_config_profile,
             terminal_window::configure_terminal_window,
+            terminal_window::system_prefers_dark,
             save_session,
             load_session,
             list_workspaces,

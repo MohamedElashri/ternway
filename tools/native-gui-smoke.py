@@ -548,6 +548,10 @@ try:
     type_into('[data-form="server"] [name="host"]', '127.0.0.1')
     type_into('[data-form="server"] [name="username"]', 'qa')
     type_into('[data-form="server"] [name="port"]', str(fixture_port))
+    click('[data-connection-appearance] summary')
+    type_into('[name="appearanceLabel"]', 'Staging')
+    click('[data-connection-appearance] .custom-select-trigger')
+    click('[data-connection-appearance] [data-value="amber"]')
     click('[data-action="save-and-test"]')
     wait(lambda: shown('[data-action="trust-host-key"]'), 'fixture host-key review')
     import hashlib
@@ -565,6 +569,19 @@ try:
     click('[data-form="ssh-password"] button[type="submit"]')
     wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'interactive SSH terminal output')
     assert read("return document.querySelector('.workspace-nav [aria-current=page]').dataset.view==='terminal';")
+    assert read("""
+        return ['.server-item', '.workspace-tab'].every(selector => {
+            const element = document.querySelector(selector + '[data-connection-accent=amber]');
+            return element?.querySelector('.connection-label')?.textContent === 'Staging'
+                && !!getComputedStyle(element).getPropertyValue('--connection-marker');
+        });
+    """), 'saved label and accent appear in both the library and workspace tab'
+    if not shown('[data-field="server-search"]'):
+        click('[data-sidebar-search]')
+    type_into('[data-field="server-search"]', 'staging')
+    wait(lambda: read("return [...document.querySelectorAll('.server-item')].map(row => row.querySelector('.connection-label')?.textContent).join()==='Staging';"), 'connection library matches the appearance label')
+    type_into('[data-field="server-search"]', '')
+    check('saved connection labels and accents appear in the library and workspace tab, and search matches the label')
     select_server_view('logs')
     wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
     select_server_view('dashboard')
@@ -661,6 +678,21 @@ try:
     select_server_view('files')
     click('.file-name-button[data-file-path="/qa-files"]')
     wait(lambda: shown('.file-name-button[data-file-edit="/qa-files/renamed.txt"]'), 'fixture file in browser')
+    density_metrics = """
+        const height = selector => document.querySelector(selector).getBoundingClientRect().height;
+        return ['.server-item[data-connection-accent]', '.workspace-nav', '.file-table-search', 'tr[data-file-row]'].map(height);
+    """
+    standard_density = read(density_metrics)
+    click('[data-action="credential-settings"]')
+    click('[data-settings-page="appearance"]')
+    native_ui_review.select_preference(globals(), 'interface-density', 'compact')
+    wait(lambda: all(value < standard for value, standard in zip(read(density_metrics), standard_density)), 'Compact density reduces connection, toolbar and file row heights')
+    native_ui_review.select_preference(globals(), 'interface-density', 'comfortable')
+    wait(lambda: all(value > standard for value, standard in zip(read(density_metrics), standard_density)), 'Comfortable density increases connection, toolbar and file row heights')
+    native_ui_review.select_preference(globals(), 'interface-density', 'default')
+    wait(lambda: read(density_metrics) == standard_density, 'default Files and connection row spacing restored')
+    click('.modal-settings [data-action="close-modal"]')
+    check('density changes the measured connection, toolbar and file row heights')
     assert execute("""
         const filter = document.querySelector('[data-field=file-search]');
         const row = document.querySelector('tr[data-file-row]');
@@ -726,6 +758,12 @@ try:
     wait(lambda: any(row["name"] == "CI native layout" for row in invoke("list_workspaces")["entries"]), "named layout save")
     layouts = invoke("list_workspaces")["entries"]
     layout = next(row for row in layouts if row["name"] == "CI native layout")
+    saved_layout = layout["layout"]
+    # Show the same saved connection in the second window without starting SSH.
+    saved_layout["workspaces"].append(
+        {"id": "appearance-fixture", "serverId": saved_connection["id"], "label": "Appearance fixture"}
+    )
+    invoke("save_workspace", id=layout["id"], name=layout["name"], layout=saved_layout)
     click('[data-action="close-modal"]')
     new_window_label = invoke("new_workspace_window", layoutId=layout["id"])
     assert invoke('plugin:window|is_decorated', label=new_window_label)
@@ -737,6 +775,27 @@ try:
         check_startup_size()
     request('POST', f'/session/{session}/window', {'handle':original_handle})
     check("named layout opens in another native window at a usable size")
+
+    appearance_handle = next(handle for handle in request('GET', f'/session/{session}/window/handles') if handle != original_handle)
+    request('POST', f'/session/{session}/window', {'handle':appearance_handle})
+    appearance_tab = '.workspace-tab[aria-label^="Appearance fixture"]'
+    appearance_row = f'.server-item[data-server-id="{saved_connection["id"]}"]'
+    wait(lambda: shown(appearance_tab) and shown('.terminal-host'), 'second window loads the connection tab and local terminal')
+    execute("window.appearanceNodes = [document.querySelector(arguments[0]), document.querySelector('.terminal-host')];", appearance_tab)
+    for metadata in ({"label": "Production", "accent": "red"}, {"label": None, "accent": None}):
+        request('POST', f'/session/{session}/window', {'handle':original_handle})
+        draft = next(server for server in invoke("get_state")["servers"] if server["id"] == saved_connection["id"])
+        invoke("save_server", draft={**draft, "appearance": metadata})
+        request('POST', f'/session/{session}/window', {'handle':appearance_handle})
+        wait(lambda: read("""
+            const nodes = [document.querySelector(arguments[0]), document.querySelector(arguments[1])];
+            const matches = el => el && (el.getAttribute('data-connection-accent') === arguments[2])
+                && ((el.querySelector('.connection-label')?.textContent ?? null) === arguments[3]);
+            return nodes.every(matches);
+        """, appearance_tab, appearance_row, metadata["accent"], metadata["label"]), 'connection appearance update reaches both markers')
+        assert read("return window.appearanceNodes[0] === document.querySelector(arguments[0]) && window.appearanceNodes[1] === document.querySelector('.terminal-host');", appearance_tab)
+    request('POST', f'/session/{session}/window', {'handle':original_handle})
+    check('editing and clearing connection appearance updates other windows without replacing the open tab or terminal')
 
     import native_import_review
     native_import_review.run(globals())

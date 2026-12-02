@@ -31,6 +31,9 @@ export function connectionDraft(data: Pick<FormData, "get">, id?: string): Recor
     tags: [...new Set(text("tags").split(",").map(tag => tag.trim()).filter(Boolean))],
     notes: text("notes"), favorite: data.get("favorite") === "on",
   };
+  if (data.get("appearanceLabel") != null || data.get("appearanceAccent") != null) {
+    draft.appearance = { label: text("appearanceLabel").trim() || null, accent: text("appearanceAccent") || null };
+  }
   for (const key of ["password", "keyPassphrase", "sudoPassword"]) {
     if (key === "password" && draft.passwordReference) continue;
     if (linked || (authMethod === "sshAgent" && key !== "sudoPassword")) continue;

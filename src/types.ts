@@ -1,5 +1,10 @@
 export type AuthMethod = "password" | "privateKey" | "sshAgent" | "openSsh";
 
+export interface ConnectionAppearance {
+  label: string | null;
+  accent: string | null;
+}
+
 export interface ServerProfile {
   id: string;
   name: string;
@@ -14,6 +19,7 @@ export interface ServerProfile {
   jumpHostId?: string;
   groupName?: string;
   tags: string[];
+  appearance?: ConnectionAppearance | null;
   notes: string;
   favorite: boolean;
   createdAt: string;

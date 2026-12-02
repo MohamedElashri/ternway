@@ -1,5 +1,5 @@
 use crate::credentials::CredentialStore;
-use crate::models::{AuthMethod, ServerDraft, ServerProfile};
+use crate::models::{AuthMethod, ConnectionAppearance, ServerDraft, ServerProfile};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::HashMap;
@@ -143,6 +143,11 @@ impl Store {
                  CREATE TABLE IF NOT EXISTS import_origins (source_key TEXT PRIMARY KEY NOT NULL, server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, snapshot_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS restore_marker (token TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS password_references (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, reference_json TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS connection_appearance (
+                     server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                     label TEXT,
+                     accent TEXT
+                 );
                  CREATE TABLE IF NOT EXISTS openssh_connections (
             server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
             reference_json TEXT NOT NULL
@@ -310,8 +315,10 @@ impl Store {
                         COALESCE((SELECT notes FROM server_notes WHERE server_id = servers.id), ''),
                         (SELECT identity_id FROM connection_identities WHERE server_id = servers.id),
                         (SELECT reference_json FROM openssh_connections WHERE server_id = servers.id),
-                        (SELECT reference_json FROM password_references WHERE server_id = servers.id)
-                 FROM servers ORDER BY favorite DESC, name COLLATE NOCASE ASC",
+                        (SELECT reference_json FROM password_references WHERE server_id = servers.id),
+                        connection_appearance.label, connection_appearance.accent
+                 FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id = servers.id
+                 ORDER BY favorite DESC, name COLLATE NOCASE ASC",
             )
             .map_err(|error| format!("Could not read servers: {error}"))?;
         let rows = statement
@@ -334,8 +341,10 @@ impl Store {
                         COALESCE((SELECT notes FROM server_notes WHERE server_id = servers.id), ''),
                         (SELECT identity_id FROM connection_identities WHERE server_id = servers.id),
                         (SELECT reference_json FROM openssh_connections WHERE server_id = servers.id),
-                        (SELECT reference_json FROM password_references WHERE server_id = servers.id)
-                 FROM servers WHERE id = ?1",
+                        (SELECT reference_json FROM password_references WHERE server_id = servers.id),
+                        connection_appearance.label, connection_appearance.accent
+                 FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id = servers.id
+                 WHERE id = ?1",
                 [id],
                 row_to_server,
             )
@@ -347,6 +356,7 @@ impl Store {
     pub fn save_server(&self, draft: &ServerDraft) -> Result<ServerProfile, String> {
         let _mutation = self.mutation_lock.lock().map_err(|e| e.to_string())?;
         let name = required(&draft.name, "server name")?;
+        let appearance = draft.appearance.as_ref().map(ConnectionAppearance::normalized).transpose()?;
         if let Some(reference) = &draft.password_reference {
             reference.validate()?;
             if draft.auth_method != AuthMethod::Password
@@ -505,6 +515,18 @@ impl Store {
             ],
         )
         .map_err(|error| format!("Could not save server: {error}"))?;
+        if let Some(appearance) = appearance {
+            if let Some(appearance) = appearance {
+                tx.execute(
+                    "INSERT INTO connection_appearance (server_id, label, accent) VALUES (?1, ?2, ?3)
+                     ON CONFLICT(server_id) DO UPDATE SET label=excluded.label, accent=excluded.accent",
+                    params![id, appearance.label, appearance.accent],
+                ).map_err(|error| format!("Could not save connection appearance: {error}"))?;
+            } else {
+                tx.execute("DELETE FROM connection_appearance WHERE server_id=?1", [&id])
+                    .map_err(|error| format!("Could not clear connection appearance: {error}"))?;
+            }
+        }
         tx
             .execute(
                 "INSERT INTO server_notes(server_id, notes, updated_at) VALUES (?1, ?2, ?3)
@@ -633,6 +655,7 @@ impl Store {
             jump_host_id: source.jump_host_id,
             group_name: source.group_name,
             tags: source.tags,
+            appearance: source.appearance,
             notes: source.notes,
             favorite: false,
             password: if source.auth_method == AuthMethod::OpenSsh
@@ -867,6 +890,7 @@ fn required(value: &str, label: &str) -> Result<String, String> {
 fn row_to_server(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServerProfile> {
     let auth_method: String = row.get(5)?;
     let tags_json: String = row.get(8)?;
+    let appearance = ConnectionAppearance { label: row.get(18)?, accent: row.get(19)? };
     Ok(ServerProfile {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -910,6 +934,7 @@ fn row_to_server(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServerProfile> {
         key_path: row.get(6)?,
         group_name: row.get(7)?,
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
+        appearance: (appearance.label.is_some() || appearance.accent.is_some()).then_some(appearance),
         jump_host_id: row.get(13)?,
         notes: row.get(14)?,
         favorite: row.get::<_, i64>(9)? != 0,
@@ -1192,6 +1217,35 @@ mod password_storage_tests {
         );
         drop(reopened);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod connection_appearance_tests {
+    use super::*;
+
+    #[test]
+    fn appearance_survives_older_drafts_and_duplication_and_can_be_cleared() {
+        let directory = std::env::temp_dir().join(format!("ternway-appearance-{}", Uuid::new_v4()));
+        let store = Store::open(&directory.join("db"), &directory.join("vault")).unwrap();
+        let mut draft: ServerDraft = serde_json::from_value(serde_json::json!({
+            "name": "QA", "host": "localhost", "username": "qa", "port": 22,
+            "appearance": {"label": "Production", "accent": "red"}
+        })).unwrap();
+        let source = store.save_server(&draft).unwrap();
+        draft.id = Some(source.id.clone());
+        draft.appearance = None;
+        assert_eq!(store.save_server(&draft).unwrap().appearance, source.appearance);
+        assert_eq!(store.duplicate_server(&source.id).unwrap().appearance, source.appearance);
+
+        draft.appearance = Some(ConnectionAppearance { label: None, accent: Some("invalid".into()) });
+        assert!(store.save_server(&draft).is_err());
+        assert_eq!(store.get_server(&source.id).unwrap().appearance, source.appearance);
+
+        draft.appearance = Some(ConnectionAppearance { label: None, accent: None });
+        assert_eq!(store.save_server(&draft).unwrap().appearance, None);
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
 

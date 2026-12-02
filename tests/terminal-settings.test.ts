@@ -75,3 +75,17 @@ test("window IPC changes finish in order and subsequent deltas use the latest ap
   assert.equal((calls[2] as { width: number | null }).width, null);
   assert.equal((calls[2] as { fullscreen: boolean | null }).fullscreen, null);
 });
+
+test("follow-system config reloads leave a desktop theme change in place", async () => {
+  const themes: (string | null)[] = [];
+  const queue = new WindowConfigQueue(async settings => {
+    themes.push((settings as { theme: string | null }).theme);
+  });
+  const metrics = { cellWidth: 9, cellHeight: 20, chromeWidth: 272, chromeHeight: 100, dark: false };
+  const followSystem = { ...DEFAULT_CONFIG, appTheme: "system" };
+  await queue.enqueue(followSystem, metrics);
+  await queue.enqueue(followSystem, { ...metrics, dark: true });
+  await queue.enqueue({ ...followSystem, windowTheme: "light" }, metrics);
+  await queue.enqueue(followSystem, metrics);
+  assert.deepEqual(themes, ["system", null, "light", "system"]);
+});

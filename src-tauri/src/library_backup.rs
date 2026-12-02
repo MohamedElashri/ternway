@@ -15,6 +15,7 @@ const TABLES: &[(&str,&str)] = &[
     ("identities","id,name,username,provider,reference"),
     ("servers","id,name,host,username,port,auth_method,key_path,group_name,tags_json,favorite,created_at,updated_at,last_connected_at,jump_host_id"),
     ("server_notes","server_id,notes,updated_at"),
+    ("connection_appearance","server_id,label,accent"),
     ("connection_folders","path"),
     ("connection_order","server_id,position"),
     ("connection_folder_order","path,position"),
@@ -67,6 +68,7 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_order".into()).or_default();
     backup.tables.entry("connection_folder_order".into()).or_default();
     backup.tables.entry("library_preferences".into()).or_default();
+    backup.tables.entry("connection_appearance".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -148,6 +150,22 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
     }
     for row in &backup.tables["connection_folders"] {
         crate::connection_folders::normalize_path(row[0].as_str().ok_or("Invalid folder path")?)?;
+    }
+    for row in &backup.tables["connection_appearance"] {
+        let option = |value: &serde_json::Value| {
+            if value.is_null() {
+                Ok(None)
+            } else {
+                value.as_str().map(|text| Some(text.to_owned())).ok_or("Invalid connection appearance in backup")
+            }
+        };
+        let appearance = crate::models::ConnectionAppearance {
+            label: option(&row[1])?,
+            accent: option(&row[2])?,
+        };
+        if appearance.normalized()?.as_ref() != Some(&appearance) {
+            return Err("Invalid connection appearance in backup".into());
+        }
     }
     for row in &backup.tables["password_references"] {
         let reference: crate::secret_provider::PasswordReference =
@@ -323,19 +341,26 @@ pub fn restore_library_backup(
 mod tests {
     use super::*;
     #[test]
-    fn old_backups_without_explicit_folders_remain_restorable() {
+    fn old_backups_without_explicit_folders_or_appearance_remain_restorable() {
         let dir = std::env::temp_dir().join(format!("ternway-old-folders-{}", uuid::Uuid::new_v4()));
         let store = Store::open(&dir.join("db"), &dir.join("vault")).unwrap();
+        let draft: crate::models::ServerDraft = serde_json::from_value(serde_json::json!({
+            "name": "QA", "host": "localhost", "username": "qa", "port": 22,
+            "appearance": {"label": "Production", "accent": "amber"}
+        })).unwrap();
+        let server = store.save_server(&draft).unwrap();
         let path = dir.join("old.json");
         store.export_backup(&path, false).unwrap();
         let (mut backup, _) = read(&path).unwrap();
         backup.tables.remove("connection_folders");
         backup.tables.remove("connection_order");
+        backup.tables.remove("connection_appearance");
         std::fs::write(&path, serde_json::to_vec(&backup).unwrap()).unwrap();
         let (_, checksum) = read(&path).unwrap();
         store.create_connection_folder("RemoveOnRestore").unwrap();
         store.restore_backup(&path, &checksum, &dir.join("recovery.json")).unwrap();
         assert!(store.connection_folders().unwrap().is_empty());
+        assert_eq!(store.get_server(&server.id).unwrap().appearance, None);
         drop(store); std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -344,8 +369,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("ternway-backup-{}", uuid::Uuid::new_v4()));
         let store = Store::open(&dir.join("db"), &dir.join("vault")).unwrap();
         store.unlock_credentials("fixture vault password").unwrap();
-        let draft:crate::models::ServerDraft=serde_json::from_value(serde_json::json!({"name":"QA","host":"localhost","username":"qa","port":22,"password":"fixture SSH secret"})).unwrap();
+        let draft:crate::models::ServerDraft=serde_json::from_value(serde_json::json!({"name":"QA","host":"localhost","username":"qa","port":22,"password":"fixture SSH secret","appearance":{"label":"  Production  ","accent":"amber"}})).unwrap();
         let server = store.save_server(&draft).unwrap();
+        assert_eq!(server.appearance.as_ref().unwrap().label.as_deref(), Some("Production"));
         store.create_connection_folder("Empty/Nested").unwrap();
         store.set_connection_order(&[server.id.clone()]).unwrap();
         let metadata = dir.join("metadata.json");
@@ -363,6 +389,7 @@ mod tests {
             .unwrap();
         assert_eq!(store.connection_folders().unwrap(), vec!["Empty", "Empty/Nested"]);
         assert_eq!(store.connection_order().unwrap(), vec![server.id.clone()]);
+        assert_eq!(store.list_servers().unwrap()[0].appearance, server.appearance);
         assert!(!store.credential_status().unlocked);
         store.unlock_credentials("fixture vault password").unwrap();
         assert_eq!(

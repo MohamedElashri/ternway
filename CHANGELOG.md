@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2 - 2026-12-02
+
+- Choose installed interface fonts, text size, density, and motion in Appearance.
+- Follow the system theme with separate light and dark presets.
+- Add searchable connection labels and accent colors to the library and workspace tabs.
+- Fix preference saves across windows, rapid theme changes, and zoom resets.
+
 ## 0.6.1 - 2026-12-01
 
 - Restore terminal output when switching back to an idle tab.

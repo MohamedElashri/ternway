@@ -1,5 +1,6 @@
 import { themePreset, DEFAULT_THEME_ID, findTheme } from "./theme-presets.ts";
 import { DEFAULT_INTERFACE_FONT, findInterfaceFont, type InterfaceFont } from "./interface-font.ts";
+import { INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_SCALE_LEVELS, INTERFACE_TEXT_SIZES } from "./interface-preferences.ts";
 // Interprets Ghostty-format config entries (read and include-resolved by src-tauri/src/config.rs).
 // Later entries win, like Ghostty. Keys ternway does not implement are reported, not errors.
 
@@ -19,8 +20,13 @@ export interface ColorConfig {
 
 export interface TerminalConfig {
   appTheme: string | null;
+  appThemeLight: string | null;
+  appThemeDark: string | null;
+  interfaceDensity: typeof INTERFACE_DENSITIES[number];
   interfaceFont: InterfaceFont;
+  interfaceMotion: typeof INTERFACE_MOTION[number];
   interfaceScale: number | null;
+  interfaceTextSize: typeof INTERFACE_TEXT_SIZES[number];
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   toolsSidebarWidth: number;
@@ -100,8 +106,13 @@ export const CONNECTION_SIDEBAR_WIDTH = { min: 160, max: 600, default: 238 } as 
 
 export const DEFAULT_CONFIG: TerminalConfig = {
   appTheme: null,
+  appThemeLight: null,
+  appThemeDark: null,
+  interfaceDensity: "default",
   interfaceFont: DEFAULT_INTERFACE_FONT,
+  interfaceMotion: "system",
   interfaceScale: null,
+  interfaceTextSize: "100",
   sidebarWidth: CONNECTION_SIDEBAR_WIDTH.default,
   sidebarCollapsed: false,
   toolsSidebarWidth: 190,
@@ -215,8 +226,30 @@ export function parseConfig(entries: ConfigEntry[]): ParsedConfig {
     if (applyColor(config.colors, key, value, errors, where)) continue;
     switch (key) {
       case "app-theme":
-        if (!value || findTheme(value)) config.appTheme = value || null; else invalid();
+        if (!value || value === "system" || findTheme(value)) config.appTheme = value || null; else invalid();
         break;
+      case "app-theme-light":
+      case "app-theme-dark": {
+        const mode = key === "app-theme-light" ? "light" : "dark";
+        if (value && findTheme(value)?.mode !== mode) { invalid(); break; }
+        config[mode === "light" ? "appThemeLight" : "appThemeDark"] = value || null;
+        break;
+      }
+      case "interface-density": {
+        const density = INTERFACE_DENSITIES.find(option => option === (value || DEFAULT_CONFIG.interfaceDensity));
+        if (density) config.interfaceDensity = density; else invalid();
+        break;
+      }
+      case "interface-motion": {
+        const motion = INTERFACE_MOTION.find(option => option === (value || DEFAULT_CONFIG.interfaceMotion));
+        if (motion) config.interfaceMotion = motion; else invalid();
+        break;
+      }
+      case "interface-text-size": {
+        const size = INTERFACE_TEXT_SIZES.find(option => option === (value || DEFAULT_CONFIG.interfaceTextSize));
+        if (size) config.interfaceTextSize = size; else invalid();
+        break;
+      }
       case "interface-font": {
         const font = findInterfaceFont(value || DEFAULT_INTERFACE_FONT);
         if (font) config.interfaceFont = font.id; else invalid();
@@ -224,7 +257,7 @@ export function parseConfig(entries: ConfigEntry[]): ParsedConfig {
       }
       case "interface-scale":
         if (!value) config.interfaceScale = null;
-        else if ([0.8, 1, 1.2, 1.4, 1.6, 1.8, 2].includes(Number(value))) config.interfaceScale = Number(value);
+        else if (INTERFACE_SCALE_LEVELS.some(scale => scale === Number(value))) config.interfaceScale = Number(value);
         else invalid();
         break;
       case "sidebar-width":

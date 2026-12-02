@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { installTabNavigation, renderTerminalTab, renderWorkspaceTab } from "../src/app/tab-view.ts";
+import { installTabNavigation, renderTerminalTab, renderWorkspaceTab, updateWorkspaceTabAppearance } from "../src/app/tab-view.ts";
 
 test("Local and remote workspace tabs share structure with separate close buttons", () => {
   const document = new JSDOM(renderWorkspaceTab({id:'local',label:'Local',local:true,active:true}) + renderWorkspaceTab({id:'remote',label:'<script>unsafe</script>',active:false})).window.document;
@@ -20,6 +20,26 @@ test("terminal tabs reserve their close control and preserve group/pane identity
   assert.equal(document.querySelector('[data-terminal-close]')!.getAttribute('data-terminal-close'),'group');
   assert.ok(document.querySelector('.tab-symbol.saved'));
   assert.equal(document.querySelectorAll('button').length,1);
+});
+
+test("live connection appearance updates preserve tab focus, name and close control", () => {
+  const document = new JSDOM(renderWorkspaceTab({ id: "remote", label: "Custom name", active: true,
+    appearance: { label: "Staging", accent: "amber" } })).window.document;
+  const tab = document.querySelector<HTMLElement>("[role=tab]")!;
+  const close = tab.querySelector("button");
+  tab.focus();
+  updateWorkspaceTabAppearance(tab, { label: "Live <service>", accent: "red" });
+  assert.equal(tab.dataset.connectionAccent, "red");
+  assert.equal(tab.querySelector(".connection-label")?.textContent, "Live <service>");
+  assert.equal(tab.getAttribute("aria-label"), "Custom name · Live <service>");
+  assert.equal(tab.querySelector("service"), null);
+  assert.equal(tab.querySelector("button"), close);
+  assert.equal(document.activeElement, tab);
+  updateWorkspaceTabAppearance(tab, null);
+  assert.equal(tab.dataset.connectionAccent, undefined);
+  assert.equal(tab.querySelector(".connection-label"), null);
+  assert.equal(tab.getAttribute("aria-label"), "Custom name");
+  assert.equal(close?.getAttribute("aria-label"), "Close Custom name workspace");
 });
 
 test("keyboard selection follows visible order and supports rename and close", async () => {

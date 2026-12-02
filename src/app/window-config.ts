@@ -7,12 +7,12 @@ export interface WindowConfigState {
   windowTheme: TerminalConfig["windowTheme"]; windowWidth: number | null; windowHeight: number | null;
 }
 /** Only changed geometry is reapplied: saving an unrelated preference must not resize a window. */
-export function windowSettings(config: TerminalConfig, previous: WindowConfigState | undefined, metrics: WindowMetrics): object {
+export function windowSettings(config: TerminalConfig, previous: WindowConfigState | undefined, metrics: WindowMetrics) {
   return {
     title: config.title ?? "Ternway",
     fullscreen: previous?.fullscreen === config.fullscreen ? null : config.fullscreen ?? (previous?.fullscreen !== undefined && previous.fullscreen !== null ? false : null),
     decorations: previous?.windowDecoration === config.windowDecoration ? null : config.windowDecoration ?? (previous?.windowDecoration !== undefined && previous.windowDecoration !== null ? metrics.defaultDecorations ?? true : null),
-    theme: config.windowTheme === "auto" ? (metrics.dark ? "dark" : "light") : config.windowTheme,
+    theme: config.windowTheme === "auto" ? (config.appTheme === "system" ? "system" : metrics.dark ? "dark" : "light") : config.windowTheme,
     width: config.windowWidth !== null && previous?.windowWidth !== config.windowWidth ? Math.max(640, config.windowWidth * metrics.cellWidth + metrics.chromeWidth) : config.windowWidth === null && previous?.windowWidth != null ? 1200 : null,
     height: config.windowHeight !== null && previous?.windowHeight !== config.windowHeight ? Math.max(480, config.windowHeight * metrics.cellHeight + metrics.chromeHeight) : config.windowHeight === null && previous?.windowHeight != null ? 780 : null,
   };
@@ -20,12 +20,17 @@ export function windowSettings(config: TerminalConfig, previous: WindowConfigSta
 /** Compute deltas after the previous IPC finishes, so a late old response cannot reset them. */
 export class WindowConfigQueue {
   private previous: WindowConfigState | undefined;
+  private appliedTheme: ReturnType<typeof windowSettings>["theme"] | undefined;
   private pending: Promise<void> = Promise.resolve();
   private readonly apply: (settings: object) => Promise<void>;
   constructor(apply: (settings: object) => Promise<void>) { this.apply = apply; }
   enqueue(config: TerminalConfig, metrics: WindowMetrics): Promise<void> {
     const task = this.pending.then(async () => {
-      await this.apply(windowSettings(config, this.previous, metrics));
+      const settings = windowSettings(config, this.previous, metrics);
+      // Let the desktop keep updating the native theme after entering system mode.
+      const theme = settings.theme === "system" && this.appliedTheme === "system" ? null : settings.theme;
+      await this.apply({ ...settings, theme });
+      this.appliedTheme = settings.theme;
       this.previous = { ...config };
     });
     this.pending = task.catch(() => undefined);

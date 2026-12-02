@@ -4,7 +4,8 @@ import { folderPath } from "./connection-folders";
 import { movedConnectionOrder } from "./connection-order";
 import { renderConnectionSidebar } from "./render";
 import { setError } from "./session";
-import { state } from "./state";
+import { root, state } from "./state";
+import { updateWorkspaceTabAppearance } from "./tab-view";
 import type { AppStateSnapshot } from "../types";
 import { LibraryQueue } from "./library-queue";
 import { revealConnectionFolder } from "./connection-groups";
@@ -17,6 +18,14 @@ const library = new LibraryQueue<LibrarySnapshot>(
   async snapshot => {
     await applySnapshot({ ...state.snapshot, ...snapshot });
     renderConnectionSidebar();
+    if (!state.openServerTabs.length) return;
+    const servers = new Map(snapshot.servers.map(server => [server.id, server]));
+    for (const workspace of state.openServerTabs) {
+      const tab = root.querySelector<HTMLElement>(`.workspace-tab[data-workspace-tab="${CSS.escape(workspace.id)}"]`);
+      if (tab && updateWorkspaceTabAppearance(tab, servers.get(workspace.serverId)?.appearance) && tab.classList.contains("active")) {
+        tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+      }
+    }
   },
 );
 

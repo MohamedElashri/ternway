@@ -12,7 +12,7 @@ export class ConnectionSearch {
     if (this.library !== servers || this.order !== order) {
       this.library = servers;
       this.order = order;
-      this.records = orderedConnections(servers, order).map(server => ({ server, text: `${server.name} ${server.host} ${server.groupName ?? ""} ${server.tags.join(" ")} ${server.notes}`.toLowerCase() }));
+      this.records = orderedConnections(servers, order).map(server => ({ server, text: `${server.name} ${server.host} ${server.groupName ?? ""} ${server.appearance?.label ?? ""} ${server.tags.join(" ")} ${server.notes}`.toLowerCase() }));
     }
     const needle = query.trim().toLowerCase();
     return this.records.filter(record => record.text.includes(needle)).map(record => record.server);

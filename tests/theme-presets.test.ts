@@ -75,7 +75,7 @@ test("terminal config and profile colors keep priority over the selected workspa
 });
 
 test("picker identifies the selected preset and applies all interface tokens", () => {
-  const dom = new JSDOM(`<main>${renderThemePicker("github-light")}</main>`);
+  const dom = new JSDOM(`<main>${renderThemePicker(["github-light"], false)}</main>`);
   const root=dom.window.document.querySelector("main")!;
   assert.equal(root.querySelectorAll('.theme-card').length,10);
   assert.equal(root.querySelectorAll('[aria-pressed="true"]').length,1);

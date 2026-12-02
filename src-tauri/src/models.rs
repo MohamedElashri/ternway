@@ -33,6 +33,29 @@ pub struct OpenSshConfig {
     pub config_path: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectionAppearance {
+    pub label: Option<String>,
+    pub accent: Option<String>,
+}
+
+impl ConnectionAppearance {
+    pub fn normalized(&self) -> Result<Option<Self>, String> {
+        let label = self.label.as_deref().map(str::trim).filter(|label| !label.is_empty());
+        if label.is_some_and(|label| label.chars().count() > 24 || label.chars().any(char::is_control)) {
+            return Err("Use up to 24 characters without line breaks for the connection label".into());
+        }
+        let accent = self.accent.as_deref().filter(|accent| !accent.is_empty());
+        if accent.is_some_and(|accent| !matches!(accent, "red" | "amber" | "green" | "blue" | "violet")) {
+            return Err("Choose a supported connection accent".into());
+        }
+        Ok((label.is_some() || accent.is_some()).then(|| Self {
+            label: label.map(str::to_owned),
+            accent: accent.map(str::to_owned),
+        }))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ServerProfile {
@@ -52,6 +75,7 @@ pub struct ServerProfile {
     pub jump_host_id: Option<String>,
     pub group_name: Option<String>,
     pub tags: Vec<String>,
+    pub appearance: Option<ConnectionAppearance>,
     pub notes: String,
     pub favorite: bool,
     pub created_at: String,
@@ -90,6 +114,7 @@ pub struct ServerDraft {
     pub group_name: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    pub appearance: Option<ConnectionAppearance>,
     #[serde(default)]
     pub notes: String,
     #[serde(default)]

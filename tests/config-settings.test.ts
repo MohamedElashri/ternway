@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { CONFIG_SETTINGS, renderConfigFields, settingValue, updatesFromFields } from "../src/app/config-settings.ts";
 import { DEFAULT_CONFIG, parseConfig } from "../src/app/config.ts";
+import { applyInterfaceFont, currentInterfaceFont, findInterfaceFont, renderInterfaceFontSelect } from "../src/app/interface-font.ts";
 
 const entries = (updates: { key: string; values: string[] }[]) => updates.flatMap(update => update.values.map((value, i) => ({ key: update.key, value, file: "test", line: i + 1 })));
 test("all interpreted options have GUI controls, with only structural includes handled separately", () => {
@@ -68,6 +69,19 @@ test("workspace preferences and repeated resets use the same config parser", () 
   assert.equal(parseConfig(entries([{ key: "interface-font", values: ["arial", ""] }])).config.interfaceFont, "system");
 });
 
+test("appearance preferences validate theme modes, density, text size and motion in the main config", () => {
+  const values = [["app-theme", "system"], ["app-theme-light", "github-light"], ["app-theme-dark", "dracula"],
+    ["interface-density", "compact"], ["interface-text-size", "120"], ["interface-motion", "reduce"]] as const;
+  const { config, errors } = parseConfig(entries(updatesFromFields(values.map(([key, value]) => [key, value]), DEFAULT_CONFIG)));
+  assert.deepEqual(errors, []);
+  assert.deepEqual([config.appTheme, config.appThemeLight, config.appThemeDark, config.interfaceDensity, config.interfaceTextSize, config.interfaceMotion], values.map(([, value]) => value));
+  const invalid = [["app-theme-light", "dracula"], ["app-theme-dark", "github-light"], ["interface-density", "tiny"],
+    ["interface-text-size", "190"], ["interface-motion", "off"]];
+  for (const [key, value] of invalid) assert.throws(() => updatesFromFields([[key, value]], DEFAULT_CONFIG));
+  const reset = parseConfig(entries([...values.map(([key, value]) => ({ key, values: [value] })), ...values.map(([key]) => ({ key, values: [""] }))]));
+  assert.deepEqual(reset.config, DEFAULT_CONFIG);
+});
+
 test("profile controls disable global preferences and preserve custom config values", () => {
   const config = structuredClone(DEFAULT_CONFIG);
   config.shellIntegration = "custom-shell";
@@ -75,7 +89,30 @@ test("profile controls disable global preferences and preserve custom config val
   const document = dom.window.document;
   assert.equal(document.querySelector<HTMLSelectElement>('[name="config:shell-integration"]')?.value, "custom-shell");
   assert.equal(document.querySelector<HTMLSelectElement>('[name="config:app-theme"]')?.disabled, true);
-  assert.equal(document.querySelector<HTMLSelectElement>('[name="config:interface-font"]')?.disabled, true);
+  assert.equal(document.querySelector<HTMLInputElement>('[name="config:interface-font"]')?.disabled, true);
   assert.equal(document.querySelector<HTMLInputElement>('[name="config:font-size"]')?.disabled, false);
+  dom.window.close();
+});
+
+test("installed font family names persist and are escaped in both CSS and the picker", () => {
+  const family = 'installed:Amiri "Book", \\Edition <Display>';
+  const updates = updatesFromFields([["interface-font", family]], DEFAULT_CONFIG);
+  const { config, errors } = parseConfig(entries(updates));
+  assert.deepEqual(errors, []);
+  assert.equal(config.interfaceFont, family);
+  assert.equal(findInterfaceFont(family)?.family, '"Amiri \\"Book\\", \\\\Edition <Display>", system-ui, sans-serif');
+  assert.equal(findInterfaceFont("installed:\nAnother setting = no"), undefined);
+  assert.equal(findInterfaceFont("installed:Example\ninvalid"), undefined);
+
+  const dom = new JSDOM(`<div class="interface-font-control">${renderInterfaceFontSelect("system")}</div>`);
+  const document = dom.window.document;
+  applyInterfaceFont(document, family);
+  assert.equal(currentInterfaceFont(document), family);
+  assert.equal(document.querySelector<HTMLSelectElement>("select")?.value, family);
+  assert.equal(document.querySelector("[data-installed-font-option]")?.textContent, 'Amiri "Book", \\Edition <Display>');
+  assert.equal(document.querySelector("display"), null);
+  applyInterfaceFont(document, "verdana");
+  assert.equal(document.querySelector("[data-installed-font-option]"), null);
+  assert.equal(document.querySelector<HTMLSelectElement>("select")?.value, "verdana");
   dom.window.close();
 });

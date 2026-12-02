@@ -3,6 +3,7 @@ import { state, root } from "./state";
 import { render } from "./render";
 import { loadTerminalConfig, persistWorkspaceSetting } from "./terminal-config";
 import { applyInterfaceFont, currentInterfaceFont, DEFAULT_INTERFACE_FONT, findInterfaceFont, type InterfaceFont } from "./interface-font";
+import { applyInterfaceMotion, REDUCED_MOTION_QUERY, syncAppearanceControls, type AppearanceField } from "./interface-preferences";
 
 let interfaceFontChangeVersion = 0;
 let pendingInterfaceFontWrites = 0;
@@ -73,9 +74,52 @@ export async function toggleColorTheme(): Promise<void> {
   try { remembered ??= localStorage.getItem(`ternway-last-${opposite}-theme`); } catch { /* optional */ }
   await setColorTheme(oppositeTheme(current, remembered).id);
 }
-export function watchColorTheme(): void {
+
+async function saveAppearancePreference(key: string, value: string): Promise<void> {
+  try {
+    await persistWorkspaceSetting(key, value);
+  } finally {
+    await loadTerminalConfig();
+    syncAppearanceControls(root, state.terminalConfig.config, state.themeId, state.pendingThemeMode);
+  }
+}
+
+let themeModeChangeVersion = 0;
+export async function setAppearancePreference(field: AppearanceField, value: string): Promise<void> {
+  if (field !== "theme-mode") return saveAppearancePreference(field, value);
+  const version = ++themeModeChangeVersion;
+  const mode = value === "system" ? "system" : "manual";
+  state.pendingThemeMode = mode;
+  try {
+    syncAppearanceControls(root, state.terminalConfig.config, state.themeId, mode);
+    await saveAppearancePreference("app-theme", mode === "system" ? "system" : state.themeId);
+  } finally {
+    if (version === themeModeChangeVersion) {
+      state.pendingThemeMode = undefined;
+      syncAppearanceControls(root, state.terminalConfig.config, state.themeId);
+    }
+  }
+}
+
+export async function selectAppearanceTheme(id: string): Promise<void> {
+  const preset = findTheme(id);
+  if (!preset) return;
+  const followsSystem = state.pendingThemeMode ? state.pendingThemeMode === "system" : state.terminalConfig.config.appTheme === "system";
+  if (followsSystem) await saveAppearancePreference(`app-theme-${preset.mode}`, preset.id);
+  else await setColorTheme(preset.id, true, true);
+}
+
+export function refreshSystemTheme(): void {
+  if (state.terminalConfig.config.appTheme === "system") void loadTerminalConfig();
+}
+
+export function watchAppearance(): void {
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", refreshSystemTheme);
+  const motion = window.matchMedia(REDUCED_MOTION_QUERY);
+  applyInterfaceMotion(document.documentElement, motion.matches);
+  motion.addEventListener("change", event => applyInterfaceMotion(document.documentElement, event.matches));
   window.addEventListener("storage", event => {
-    if (event.key === THEME_STORAGE_KEY || event.key === null) {
+    if (state.terminalConfig.config.appTheme !== "system" && (event.key === THEME_STORAGE_KEY || event.key === null)) {
       const preset = restoredTheme(localStorage);
       if (state.themeId !== preset.id) void setColorTheme(preset.id, false);
     }

@@ -85,10 +85,13 @@ def run(g):
         external = config_file.read_text() + '\n# external GUI conflict fixture\nfont-size = 19\n'
         config_file.write_text(external)
         g['wait'](lambda: any(entry['key'] == 'font-size' and entry['value'] == '19' for entry in g['invoke']('load_config')['entries']), 'external config visible to backend')
+        g['wait'](lambda: g['read']("return document.querySelector('[data-config-notice]')?.textContent.includes('changed outside');"), 'dirty draft reports the external change before saving')
+        set_value('font-size', 20)
+        assert g['read']("return document.querySelector('[data-config-notice]')?.textContent.includes('changed outside');"), 'typing in a stale draft must keep the conflict visible'
         save()
         g['wait'](lambda: g['read']("return /changed outside|changed while saving/i.test(document.querySelector('[data-config-notice]')?.textContent||'');"), 'external write conflict shown')
         assert config_file.read_text() == external
-        assert value('font-size') == '18'
+        assert value('font-size') == '20'
         reload_settings(expect_confirm=True)
         g['wait'](lambda: value('font-size') == '19', 'reload adopts external value')
         g['check']('external file edits conflict with a dirty GUI draft and reload adopts the external value')

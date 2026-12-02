@@ -81,21 +81,44 @@ pub fn save_at(
     expected_revision: &str,
     updates: &[ConfigUpdate],
 ) -> Result<(), String> {
+    edit_at(base, profile, Some(expected_revision), updates)
+}
+
+/// Quick controls update one key in the latest main config.
+pub fn save_preference_at(base: &Path, key: String, value: String) -> Result<(), String> {
+    edit_at(
+        base,
+        None,
+        None,
+        &[ConfigUpdate {
+            key,
+            values: vec![value],
+        }],
+    )
+}
+
+fn edit_at(
+    base: &Path,
+    profile: Option<&str>,
+    expected_revision: Option<&str>,
+    updates: &[ConfigUpdate],
+) -> Result<(), String> {
     let _guard = EDIT_LOCK.lock().map_err(|e| e.to_string())?;
     let path = profile_path(base, profile)?;
     let original =
         fs::read_to_string(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-    if revision(&original) != expected_revision {
+    let original_revision = revision(&original);
+    if expected_revision.is_some_and(|expected| expected != original_revision) {
         return Err(
             "The configuration changed outside this form. Reload settings before saving again."
                 .into(),
         );
     }
     let contents = update_text(&original, updates)?;
-    atomic_write(&path, &contents, Some(expected_revision))
+    atomic_write(&path, &contents, &original_revision)
 }
 
-fn atomic_write(path: &Path, contents: &str, expected: Option<&str>) -> Result<(), String> {
+fn atomic_write(path: &Path, contents: &str, expected: &str) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or("Configuration has no parent directory")?;
@@ -117,10 +140,8 @@ fn atomic_write(path: &Path, contents: &str, expected: Option<&str>) -> Result<(
         file.write_all(contents.as_bytes())
             .map_err(|e| e.to_string())?;
         file.sync_all().map_err(|e| e.to_string())?;
-        if let Some(expected) = expected {
-            if revision(&fs::read_to_string(path).map_err(|e| e.to_string())?) != expected {
-                return Err("Configuration changed while saving; reload and retry".into());
-            }
+        if revision(&fs::read_to_string(path).map_err(|e| e.to_string())?) != expected {
+            return Err("Configuration changed while saving; reload and retry".into());
         }
         fs::rename(&temporary, path).map_err(|e| e.to_string())?;
         Ok(())
@@ -192,6 +213,42 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result, "config-file = new\n# header\nfont-size = 16\n");
+    }
+
+    #[test]
+    fn quick_preference_edits_merge_and_keep_the_draft_revision_guard() {
+        let dir =
+            std::env::temp_dir().join(format!("ternway-preferences-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config");
+        let original = "# Keep this comment\nfont-size = 16\n";
+        fs::write(&path, original).unwrap();
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|threads| {
+            let density = threads.spawn(|| {
+                start.wait();
+                save_preference_at(&path, "interface-density".into(), "compact".into()).unwrap();
+            });
+            let text = threads.spawn(|| {
+                start.wait();
+                save_preference_at(&path, "interface-text-size".into(), "130".into()).unwrap();
+            });
+            density.join().unwrap();
+            text.join().unwrap();
+        });
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.starts_with(original));
+        assert!(saved.contains("interface-density = compact"));
+        assert!(saved.contains("interface-text-size = 130"));
+        assert!(save_at(
+            &path,
+            None,
+            &revision(original),
+            &[update("font-size", &["20"])]
+        )
+        .is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn saves_reject_stale_edits_and_profiles_stay_inside_their_directory() {

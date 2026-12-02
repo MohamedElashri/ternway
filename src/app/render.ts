@@ -11,6 +11,7 @@ import { workspaceMenu, workspaceMenuItem } from "./workspace-menu";
 import { renderTransferBadge, renderTransferDrawer, syncDrawerProgress } from "./transfer-queue";
 
 import { applyThemeTokens, themePreset } from "./theme-presets";
+import { connectionAccent, renderConnectionLabel } from "./connection-appearance";
 import { collapsedGroups } from "./connection-groups";
 import { unavailableToolReason } from "./navigation";
 import { icon } from "../icons";
@@ -333,7 +334,7 @@ function rowConnected(server: ServerProfile): boolean {
   return connectedServerIds.has(server.id) || state.terminalTabs.some(tab => tab.serverId === server.id && Boolean(tab.sessionId) && !tab.closed && !tab.connecting && (server.authMethod !== "openSsh" || tab.phase === "ready"));
 }
 function connectionRowRevision(server: ServerProfile): string {
-  return JSON.stringify([server.name, server.host, server.username, server.authMethod, server.openSsh?.alias, server.favorite, server.id === state.activeServerId, rowConnected(server)]);
+  return JSON.stringify([server.name, server.host, server.username, server.authMethod, server.openSsh?.alias, server.favorite, server.appearance, server.id === state.activeServerId, rowConnected(server)]);
 }
 
 function serverActions(server: ServerProfile, active = false): string {
@@ -361,9 +362,9 @@ export function renderRowMenu(button: HTMLButtonElement): string | undefined {
 export function renderServerItem(server: ServerProfile): string {
   const connected = rowConnected(server);
   const selected = server.id === state.activeServerId;
-  const tooltip = `${server.name} · ${server.host}`;
-  return `<div class="server-item ${selected ? "active" : ""}" data-server-id="${escapeHtml(server.id)}" data-connection-revision="${escapeHtml(connectionRowRevision(server))}" role="button" tabindex="0"${selected ? ' aria-current="true"' : ""} aria-label="Open ${escapeHtml(server.name)} at ${escapeHtml(server.host)}" title="${escapeHtml(tooltip)}">
-    <span class="server-avatar">${icon("server")}</span><span class="server-item-copy"><strong>${server.favorite ? `${icon("star")} ` : ""}${escapeHtml(server.name)}</strong><small>${escapeHtml(server.authMethod === "openSsh" ? `OpenSSH · ${server.openSsh?.alias || server.host}` : server.host)}</small></span>
+  const name = server.appearance?.label ? `${server.name} · ${server.appearance.label}` : server.name;
+  return `<div class="server-item ${selected ? "active" : ""}" data-server-id="${escapeHtml(server.id)}"${connectionAccent(server.appearance)} data-connection-revision="${escapeHtml(connectionRowRevision(server))}" role="button" tabindex="0"${selected ? ' aria-current="true"' : ""} aria-label="Open ${escapeHtml(name)} at ${escapeHtml(server.host)}" title="${escapeHtml(`${name} · ${server.host}`)}">
+    <span class="server-avatar">${icon("server")}</span><span class="server-item-copy"><strong>${server.favorite ? icon("star") : ""}<span class="server-item-name">${escapeHtml(server.name)}</span></strong><span class="server-item-meta">${renderConnectionLabel(server.appearance)}<small>${escapeHtml(server.authMethod === "openSsh" ? `OpenSSH · ${server.openSsh?.alias || server.host}` : server.host)}</small></span></span>
     <span class="server-item-actions">${workspaceMenu(`Actions for ${server.name}`, "more", null, "", "server-action")}</span><span class="connection-dot ${connected ? "online" : ""}" title="${connected ? "Connected" : "Idle"}"></span>
   </div>`;
 }
@@ -371,7 +372,7 @@ export function renderServerItem(server: ServerProfile): string {
 export function renderTabBar(): string {
   const remote = state.openServerTabs.map(tab => {
     const server = state.snapshot.servers.find(server => server.id === tab.serverId);
-    return server ? renderWorkspaceTab({ id: tab.id, label: tab.label || server.name, active: tab.id === state.activeWorkspaceTabId, status: connectedServerIds.has(server.id) || hasInteractiveSession(server.id) ? "online" : undefined }) : "";
+    return server ? renderWorkspaceTab({ id: tab.id, label: tab.label || server.name, appearance: server.appearance, active: tab.id === state.activeWorkspaceTabId, status: connectedServerIds.has(server.id) || hasInteractiveSession(server.id) ? "online" : undefined }) : "";
   }).join("");
   const local = state.localWorkspaceOpen ? renderWorkspaceTab({ id: "local", label: "Local", active: isLocalWorkspace(), local: true, status: state.terminalTabs.some(tab => tab.workspaceTabId === "local" && !tab.closed) ? "online" : undefined }) : "";
   const shortcut = shortcutLabel(state.keybindings, "toggle_command_palette", platform === "macos");

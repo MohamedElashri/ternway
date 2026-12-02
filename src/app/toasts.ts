@@ -2,6 +2,7 @@ import { persistWorkspaceSetting } from "./terminal-config";
 import { icon } from "../icons";
 import { errorText } from "./command-client";
 import { escapeHtml, formatBytes, meter } from "./format";
+import { clearLegacyInterfaceScale } from "./interface-preferences";
 import { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS, appWebview, root, state } from "./state";
 
 export function renderTransferToast(): string {
@@ -82,17 +83,18 @@ export async function setInterfaceScale(scale: number, announce = true, persistC
   if (!INTERFACE_SCALE_LEVELS.includes(scale as typeof INTERFACE_SCALE_LEVELS[number])) return;
   state.interfaceScale = scale;
   syncInterfaceScaleControls();
-  const persist = (value: number): void => { try { localStorage.setItem("ternway-interface-scale", String(value)); } catch { /* Storage can be unavailable in a private webview. */ } };
-  persist(scale);
   const next = scaleChanges.then(async () => {
     try {
       await appWebview.setZoom(scale);
-      if (persistConfig) await persistWorkspaceSetting("interface-scale", String(scale));
+      if (persistConfig) {
+        await persistWorkspaceSetting("interface-scale", String(scale));
+        clearLegacyInterfaceScale(localStorage);
+      }
       appliedScale = scale;
       if (announce && state.interfaceScale === scale) showToast(`Interface scale set to ${Math.round(scale * 100)}%.`, "info");
     } catch (error) {
       await appWebview.setZoom(appliedScale).catch(() => undefined);
-      if (state.interfaceScale === scale) { state.interfaceScale = appliedScale; persist(appliedScale); syncInterfaceScaleControls(); }
+      if (state.interfaceScale === scale) { state.interfaceScale = appliedScale; syncInterfaceScaleControls(); }
       if (announce) showToast(`Could not change interface scale: ${errorText(error)}`, "info");
     }
   });
