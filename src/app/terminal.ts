@@ -55,6 +55,7 @@ export function createTerminalSurface(tab: TerminalTab): TerminalSurface {
     },
     onClipboard: request => { void clipboard.enqueue(request).catch(setError); },
     onPaste: text => { void pasteWithProtection(surface, text).catch(setError); },
+    onPasteError: error => showToast(errorText(error), "info"),
     onFocus: () => focusPane(tab.id, false),
     onOpenUrl: (url) => { void openUrl(url).catch(setError); },
     imageStorageMb: profileConfig(tab.profile).imageStorageLimit / 1_000_000,
@@ -399,11 +400,20 @@ export function clearActiveTerminal(): void {
 }
 
 export function queueTerminalInput(sessionId: string, data: string): void {
+  const tab = state.terminalTabs.find(item => item.sessionId === sessionId);
+  if (!tab || tab.closed) return;
   const previous = terminalInputChains.get(sessionId) ?? Promise.resolve();
   const next = previous
-    .then(() => invokeCommand("terminal_input", { sessionId, data }))
-    .then(() => undefined)
-    .catch(() => undefined);
+    .then(async () => {
+      if (!tab.closed && state.terminalTabs.includes(tab)) {
+        await invoke("terminal_input", { sessionId, data });
+      }
+    })
+    .catch(error => {
+      if (!tab.closed && !tab.connecting && state.terminalTabs.includes(tab)) {
+        showToast(errorText(error), "info");
+      }
+    });
   terminalInputChains.set(sessionId, next);
   void next.then(() => {
     if (terminalInputChains.get(sessionId) === next) terminalInputChains.delete(sessionId);

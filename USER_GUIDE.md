@@ -143,10 +143,13 @@ a global hotkey in the config, as in Ghostty:
 
 ```
 keybind = global:super+grave_accent=toggle_quick_terminal
-quick-terminal-position = top        # bottom, left, right, center
-quick-terminal-size = 40%            # or 40%,1200px or 600px
-quick-terminal-autohide = true       # hide when it loses focus
+quick-terminal-position = top
+quick-terminal-size = 40%
+quick-terminal-autohide = true
 ```
+
+Positions include top, bottom, left, right, and center. Size also accepts values such as
+`40%,1200px` or `600px`. Autohide hides the terminal when it loses focus.
 
 GNOME on Wayland does not let apps grab global keys (and ignores window positions). There, add a
 custom shortcut in Settings → Keyboard that runs `ternway --toggle-quick`; that also works on
@@ -218,8 +221,8 @@ you saved the layout that way. Set `window-save-state = never` to turn it off.
 
 Terminal settings live in `~/.config/ternway/config`, in
 [Ghostty's config format](https://ghostty.org/docs/config). The file is created on first run and
-includes your Ghostty config with `config-file = ?~/.config/ghostty/config`, so what you set for
-Ghostty applies here too; lines after the include override it for Ternway. Changes apply when
+includes your Ghostty config with `config-file = ?~/.config/ghostty/config`. Lines after the
+include override shared settings for Ternway. Changes apply when
 the file is saved. Settings shows the file, any errors, and the Ghostty keys Ternway ignores.
 
 Supported so far: `font-family`, `font-size`, `theme` (including `light:…,dark:…`, resolved from
@@ -235,8 +238,10 @@ and `keybind = global:…`, plus Ternway's own `editor`, `trigger` and (in profi
 Additional terminal and window settings: `title`, `fullscreen`, `adjust-underline-position`
 (in pixels), `clipboard-read`, `clipboard-write`, `click-repeat-interval` (milliseconds),
 `window-height` (rows), `window-width` (columns), `window-theme`, `window-decoration`,
-`window-inherit-font-size`, and `resize-overlay`. Window dimensions include space for the
-workspace controls and respect the screen bounds and minimum window size. Saving unrelated
+`window-inherit-font-size`, and `resize-overlay`. Set workspace dimensions, fullscreen, and
+native window decorations in Ternway's config or a Ternway-specific include. Ternway uses its
+normal workspace geometry and frame with the shared Ghostty config. Configured rows and columns
+account for interface zoom and workspace controls, within display limits. Saving unrelated
 settings preserves a window you resized manually.
 
 `clipboard-read` and `clipboard-write` control programs' OSC 52 clipboard requests, with

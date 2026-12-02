@@ -61,6 +61,16 @@ test("clearing explicit window options restores defaults without affecting first
   assert.deepEqual(windowSettings(DEFAULT_CONFIG, undefined, metrics), { title: "Ternway", fullscreen: null, decorations: null, theme: "dark", width: null, height: null });
 });
 
+test("configured rows and columns are converted to native size at the current zoom", () => {
+  const config = { ...DEFAULT_CONFIG, windowWidth: 90, windowHeight: 28 };
+  const metrics = { cellWidth: 9, cellHeight: 20, chromeWidth: 272, chromeHeight: 100, dark: true, interfaceScale: 1.2 };
+  const { width, height } = windowSettings(config, undefined, metrics);
+  assert.equal(width, 1299);
+  assert.equal(height, 792);
+  assert.deepEqual([windowSettings(config, config, metrics).width, windowSettings(config, config, metrics).height], [null, null]);
+  assert.deepEqual([windowSettings(DEFAULT_CONFIG, config, metrics).width, windowSettings(DEFAULT_CONFIG, config, metrics).height], [1200, 780]);
+});
+
 
 test("window IPC changes finish in order and subsequent deltas use the latest applied config", async () => {
   const calls: object[] = []; let finish!: () => void;

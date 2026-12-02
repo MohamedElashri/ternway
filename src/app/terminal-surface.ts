@@ -21,6 +21,7 @@ export interface TerminalSurfaceOptions {
   onResize: (cols: number, rows: number) => void; onAck: (bytes: number) => void; onClosed: (message: string) => void;
   onDirectory: (path: string, host: string) => void; onFinished: (command: { exitCode?: number }, seconds: number) => void;
   onPaste: (text: string) => void;
+  onPasteError: (error: unknown) => void;
   onClipboard?: (request: { read: boolean; selection: string; text?: string }) => void;
 }
 interface SearchResult { resultIndex: number; resultCount: number; error?: string }
@@ -154,8 +155,10 @@ export class TerminalSurface {
     return task;
   }
   private quiet(action: object): void { void this.action(action).catch(error => { if (!this.disposed) console.error("Native terminal operation failed", error); }); }
-  private sendInput(action: object): void {
-    void this.action<string>(action).then(data => { if (data && !this.disposed) this.options.onInput(data); }).catch(error => { if (!this.disposed) console.error("Native terminal input failed", error); });
+  private sendInput(action: object, onError = (error: unknown) => console.error("Native terminal input failed", error)): void {
+    void this.action<string>(action)
+      .then(data => { if (data && !this.disposed) this.options.onInput(data); })
+      .catch(error => { if (!this.disposed) onError(error); });
   }
   configure(appearance: TerminalAppearance): void {
     this.appearance = appearance; this.host.style.setProperty("--terminal-background", appearance.theme.background ?? "");
@@ -183,7 +186,7 @@ export class TerminalSurface {
   }
   selectionText(trim: boolean): string { return trim ? this.selected.split("\n").map(line => line.trimEnd()).join("\n") : this.selected; }
   async selectionTextNow(trim: boolean): Promise<string> { this.selected = await this.action<string>({ kind: "selectionText" }); return this.selectionText(trim); }
-  paste(text: string): void { this.sendInput({ kind: "paste", text }); }
+  paste(text: string): void { this.sendInput({ kind: "paste", text }, this.options.onPasteError); }
   selectAll(): void { void this.action<string>({ kind: "selectAll" }).then(text => { if (!this.disposed) { this.selected = text; this.options.onSelection(); } }).catch(() => undefined); }
   write(text: string): void { this.quiet({ kind: "write", text }); }
   snapshot(lines: number): Promise<string> { return this.action({ kind: "snapshot", lines }); }

@@ -1940,6 +1940,13 @@ libssh2_session_block_directions(LIBSSH2_SESSION *session)
     return session->socket_block_directions;
 }
 
+/* Terminal liveness checks compare successive observations for SSH traffic. */
+LIBSSH2_API uint32_t
+libssh2_session_receive_sequence(LIBSSH2_SESSION *session)
+{
+    return session->remote.seqno;
+}
+
 /* libssh2_session_banner_get
  * Get the remote banner (server ID string)
  */

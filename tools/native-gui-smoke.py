@@ -185,13 +185,20 @@ ssh_config.write_text(f"Host ci-loopback\n HostName 127.0.0.1\n User qa\n Port {
 sidebar_restart_config = None
 try:
     wait(lambda: request("GET", "/status") is not None, "driver startup")
+    ghostty_config = config.parent / "ghostty" / "config"
+    ghostty_config.parent.mkdir()
+    ghostty_config.write_text("window-width = 80\nwindow-height = 20\nfullscreen = true\nwindow-decoration = false\n")
+    app_config = config / "config"
+    app_config.write_text("config-file = ?../ghostty/config\n" + app_config.read_text())
     start()
     def check_startup_size():
         size = wait(lambda: read("return {width:window.innerWidth,height:window.innerHeight};"), "startup window geometry")
         assert 1100 <= size['width'] <= 1440 and 700 <= size['height'] <= 900, size
-    check_startup_size()
-    check('fresh native window opens at its configured usable size')
     wait(lambda: element('.ghostty-input'), 'initial local shell')
+    check_startup_size()
+    assert not invoke('plugin:window|is_fullscreen', label='main')
+    assert all(entry['key'] not in ('window-width', 'window-height', 'fullscreen', 'window-decoration') for entry in invoke('load_config')['entries'])
+    check('fresh workspace uses normal window size and decorations with a shared Ghostty config')
     click('.term-tab-close')
     wait(lambda: shown('.terminal-empty') or shown('[data-app-dialog]'), 'close final local terminal')
     if shown('[data-app-dialog]'):
@@ -613,8 +620,24 @@ try:
     def remote_input(text):
         target = read("return document.querySelector('.terminal-host:not([hidden]) .ghostty-input');")
         request('POST', f'/session/{session}/element/{target["element-6066-11e4-a52e-4f735466cecf"]}/value', {'text':text})
+    execute("""
+        const clipboard = new DataTransfer();
+        clipboard.setData('text/plain', 'x'.repeat(1024 * 1024 + 1));
+        document.querySelector('.terminal-host:not([hidden]) .ghostty-input')
+            .dispatchEvent(new ClipboardEvent('paste', {clipboardData: clipboard, bubbles: true, cancelable: true}));
+    """)
+    wait(lambda: read("return document.querySelector('.app-toast')?.textContent.includes('Paste exceeds 1 MiB');"), 'oversized terminal paste explains why it was rejected')
     remote_input('CI_REMOTE_λ_漢字\n')
     wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('CI_REMOTE_λ_漢字');"), 'SSH input and UTF-8 echo')
+    if os.environ.get('TERNWAY_GUI_SSH_STRESS'):
+        remote_input('fixture-stall-keepalives\n')
+        wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-stalled');"), 'SSH fixture begins holding keepalive replies')
+        wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('No response from the SSH');"), 'SSH terminal reports a silent outage', timeout=55)
+        old_pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
+        click('[data-action="reconnect-terminal"]')
+        wait(lambda: read("return document.querySelector('.term-tab.active').dataset.terminalTab !== arguments[0];", old_pane), 'reconnect replaces timed-out pane')
+        wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'new shell after a silent SSH outage')
+        check('managed SSH detects a silent outage and reconnects to a fresh interactive session')
     for width, height in [(1400, 900), (820, 650), (640, 480)]:
         request('POST', f'/session/{session}/window/rect', {'width':width, 'height':height})
         wait(lambda: read('return Math.abs(window.innerWidth-arguments[0])<=16;', width), 'resized remote terminal viewport')

@@ -79,6 +79,8 @@ pub fn activities(
 const MAX_PENDING_INPUT_BYTES: usize = 1024 * 1024;
 const MAX_KEEPALIVE_FAILURES: u8 = 3;
 const KEEPALIVE_RETRY_DELAY: Duration = Duration::from_secs(1);
+const SSH_RESPONSE_TIMEOUT: Duration = Duration::from_secs(45);
+const SSH_RESPONSE_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 /// Longest idle wait between polls of the SSH channel. Waits start at
 /// `MIN_POLL_INTERVAL` after activity and double up to this while idle; input
 /// wakes the session immediately.
@@ -183,9 +185,6 @@ pub fn start(
         finish_operation(operation);
         return Err(error);
     }
-    client
-        .session_mut()?
-        .set_keepalive(true, KEEPALIVE_INTERVAL_SECONDS);
     if let Err(error) = client.set_nonblocking() {
         finish_operation(operation);
         return Err(error);
@@ -234,6 +233,9 @@ pub fn start(
         let mut next_keepalive =
             Instant::now() + Duration::from_secs(KEEPALIVE_INTERVAL_SECONDS.into());
         let mut keepalive_failures = 0u8;
+        let mut last_response = Instant::now();
+        let mut next_response_check = last_response + SSH_RESPONSE_CHECK_INTERVAL;
+        let mut receive_sequence = client.receive_sequence();
         let mut closed = false;
         let mut close_message = None;
         while !closed {
@@ -334,6 +336,22 @@ pub fn start(
                 }
             }
             let flush_wait = pump.flush_if_due();
+            let now = Instant::now();
+            if now >= next_response_check {
+                let sequence = client.receive_sequence();
+                // A keepalive write can succeed on a dead link. Check for SSH
+                // packets, including replies that carry no terminal output.
+                // While the renderer pauses reads, we cannot measure silence.
+                if sequence != receive_sequence || !pump.wants_input() {
+                    last_response = now;
+                }
+                receive_sequence = sequence;
+                next_response_check = now + SSH_RESPONSE_CHECK_INTERVAL;
+                if now.duration_since(last_response) >= SSH_RESPONSE_TIMEOUT {
+                    close_message = Some("SSH connection lost: No response from the SSH server for 45 seconds.".into());
+                    break;
+                }
+            }
             if Instant::now() >= next_keepalive {
                 match match client.session_mut() {
                     Ok(session) => session.keepalive_send(),
@@ -384,14 +402,12 @@ pub fn start(
         let exit_status = command.as_ref().and_then(|_| channel.exit_status().ok());
         let _ = channel.close();
         let _ = channel.wait_close();
-        let _ = thread_sessions
-            .lock()
-            .map(|mut sessions| sessions.remove(&thread_session_id));
         pump.close(&close_message.unwrap_or_else(|| match exit_status {
             Some(0) => "Remote command finished".to_string(),
             Some(status) => format!("Remote command exited with status {status}"),
             None => "Remote shell exited".to_string(),
         }));
+        unregister(&thread_sessions, &thread_session_id);
     });
     Ok(TerminalStarted {
         session_id,

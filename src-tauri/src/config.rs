@@ -2,7 +2,7 @@
 //!
 //! Rust reads the files, follows `config-file` includes, finds theme files and watches
 //! everything it read; the frontend interprets the keys. A new config includes the user's
-//! Ghostty config, so Ghostty settings apply without copying them.
+//! Ghostty config, so compatible settings apply without copying them.
 
 use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
@@ -20,9 +20,22 @@ const RELOAD_DEBOUNCE: Duration = Duration::from_millis(150);
 const DEFAULT_CONFIG_HEADER: &str = "\
 # Ternway configuration, in Ghostty's format: https://ghostty.org/docs/config
 #
-# Your Ghostty config is included below, so what you set there applies here too.
+# Your Ghostty config is included below. Set workspace size and window mode in Ternway.
 # Settings after the include override it for Ternway only. Changes apply on save.
 ";
+
+fn ghostty_config_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(config_home) = config_home() {
+        paths.push(config_home.join("ghostty").join("config"));
+    }
+    if cfg!(target_os = "macos") {
+        if let Some(home) = dirs::home_dir() {
+            paths.push(home.join("Library/Application Support/com.mitchellh.ghostty/config"));
+        }
+    }
+    paths
+}
 
 /// The new config: a header plus optional includes of the Ghostty configs Ghostty itself reads.
 fn default_config() -> String {
@@ -33,17 +46,8 @@ fn default_config() -> String {
         Some(relative) => format!("~/{}", relative.display()),
         None => path.display().to_string(),
     };
-    if let Some(config_home) = config_home() {
-        text.push_str(&format!(
-            "config-file = ?{}\n",
-            display(config_home.join("ghostty").join("config"))
-        ));
-    }
-    if cfg!(target_os = "macos") {
-        if let Some(home) = &home {
-            let path = home.join("Library/Application Support/com.mitchellh.ghostty/config");
-            text.push_str(&format!("config-file = ?{}\n", display(path)));
-        }
+    for path in ghostty_config_paths() {
+        text.push_str(&format!("config-file = ?{}\n", display(path)));
     }
     text
 }
@@ -135,8 +139,11 @@ fn read_entries(
     visited: &mut HashSet<PathBuf>,
     loaded: &mut LoadedConfig,
     files: &mut Vec<PathBuf>,
+    ghostty_configs: &[PathBuf],
+    from_ghostty: bool,
 ) {
     let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let from_ghostty = from_ghostty || ghostty_configs.contains(&canonical);
     if !visited.insert(canonical) {
         loaded
             .errors
@@ -173,7 +180,9 @@ fn read_entries(
                     .errors
                     .push(format!("Includes nest too deeply at {}", target.display()));
             } else if target.exists() {
-                read_entries(&target, depth + 1, visited, loaded, files);
+                read_entries(
+                    &target, depth + 1, visited, loaded, files, ghostty_configs, from_ghostty,
+                );
             } else if !optional {
                 loaded
                     .errors
@@ -182,6 +191,12 @@ fn read_entries(
                 // Watch optional includes too, so creating one later applies it.
                 files.push(target);
             }
+            continue;
+        }
+        // Sizing and framing the Ghostty terminal is independent of the Ternway workspace.
+        if from_ghostty
+            && matches!(key.as_str(), "window-width" | "window-height" | "fullscreen" | "window-decoration")
+        {
             continue;
         }
         loaded.entries.push(ConfigEntry {
@@ -213,9 +228,20 @@ pub fn load(app: &AppHandle, watcher: &ConfigWatcher) -> Result<LoadedConfig, St
         profiles: Vec::new(),
     };
     let mut files = Vec::new();
-    read_entries(&path, 0, &mut HashSet::new(), &mut loaded, &mut files);
+    let mut ghostty_paths = ghostty_config_paths();
+    // An existing Ternway config can still include this path after XDG_CONFIG_HOME changes.
+    if let Some(home) = dirs::home_dir() {
+        ghostty_paths.push(home.join(".config/ghostty/config"));
+    }
+    let ghostty_configs: Vec<_> = ghostty_paths
+        .into_iter()
+        .filter_map(|path| fs::canonicalize(path).ok())
+        .collect();
+    read_entries(
+        &path, 0, &mut HashSet::new(), &mut loaded, &mut files, &ghostty_configs, false,
+    );
     let profiles_dir = path.with_file_name("profiles");
-    loaded.profiles = read_profiles(&profiles_dir, &mut loaded.errors, &mut files);
+    loaded.profiles = read_profiles(&profiles_dir, &mut loaded.errors, &mut files, &ghostty_configs);
     if let Err(error) = watch(app, watcher, &files, &profiles_dir) {
         loaded.errors.push(error);
     }
@@ -226,6 +252,7 @@ fn read_profiles(
     dir: &Path,
     errors: &mut Vec<String>,
     files: &mut Vec<PathBuf>,
+    ghostty_configs: &[PathBuf],
 ) -> Vec<ProfileConfig> {
     let Ok(listing) = fs::read_dir(dir) else {
         return Vec::new();
@@ -251,7 +278,9 @@ fn read_profiles(
                 errors: Vec::new(),
                 profiles: Vec::new(),
             };
-            read_entries(&path, 0, &mut HashSet::new(), &mut profile, files);
+            read_entries(
+                &path, 0, &mut HashSet::new(), &mut profile, files, ghostty_configs, false,
+            );
             errors.append(&mut profile.errors);
             ProfileConfig {
                 name: path
@@ -416,6 +445,8 @@ mod tests {
             &mut HashSet::new(),
             &mut loaded,
             &mut files,
+            &[],
+            false,
         );
         let keys: Vec<_> = loaded
             .entries
@@ -425,6 +456,44 @@ mod tests {
         assert_eq!(keys, ["font-size", "theme"]);
         assert_eq!(loaded.errors.len(), 1, "{:?}", loaded.errors);
         assert!(files.contains(&dir.join("missing")));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn ghostty_includes_keep_terminal_settings_without_sizing_or_framing_the_workspace() {
+        let dir = std::env::temp_dir().join(format!("ternway-shared-config-{}", uuid::Uuid::new_v4()));
+        let ghostty = dir.join("ghostty/config");
+        fs::create_dir_all(ghostty.parent().unwrap()).unwrap();
+        fs::write(&ghostty, "window-width = 80\nfullscreen = true\nfont-size = 14\nconfig-file = nested\n").unwrap();
+        fs::write(ghostty.with_file_name("nested"), "window-height = 20\nwindow-decoration = false\nfont-family = Mono\nquick-terminal-size = 35%\n").unwrap();
+        fs::write(dir.join("workspace"), "window-height = 32\nwindow-decoration = true\n").unwrap();
+        let main = dir.join("config");
+        fs::write(&main, "config-file = ghostty/config\nconfig-file = workspace\nwindow-width = 110\nfullscreen = false\n").unwrap();
+
+        let mut loaded = LoadedConfig {
+            path: String::new(),
+            revision: String::new(),
+            includes: Vec::new(),
+            entries: Vec::new(),
+            errors: Vec::new(),
+            profiles: Vec::new(),
+        };
+        read_entries(
+            &main,
+            0,
+            &mut HashSet::new(),
+            &mut loaded,
+            &mut Vec::new(),
+            &[fs::canonicalize(&ghostty).unwrap()],
+            false,
+        );
+        let settings: Vec<_> = loaded.entries.iter().map(|entry| (entry.key.as_str(), entry.value.as_str())).collect();
+        assert_eq!(settings, [
+            ("font-size", "14"), ("font-family", "Mono"), ("quick-terminal-size", "35%"),
+            ("window-height", "32"), ("window-decoration", "true"),
+            ("window-width", "110"), ("fullscreen", "false"),
+        ]);
+        assert!(loaded.errors.is_empty(), "{:?}", loaded.errors);
         fs::remove_dir_all(dir).unwrap();
     }
 }
