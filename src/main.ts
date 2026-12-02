@@ -3,6 +3,7 @@ import { refreshConfigEditor } from "./app/config-editor";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
 import { installTabNavigation } from "./app/tab-view";
 import { refreshSystemTheme, watchAppearance } from "./app/appearance";
+import { installThemePreview } from "./app/theme-picker";
 import { freezeShutdown, releaseShutdown, shutdownFrozen } from "./app/shutdown-freeze";
 import { closeTransferQueue, refreshTransferQueue, syncDrawerProgress } from "./app/transfer-queue";
 import { flushRemoteEdits } from "./app/terminal";
@@ -158,6 +159,7 @@ installTabNavigation(root, "terminal", { select: id => { const group = state.ter
 installTabStripHandlers(root, { closeTerminalGroup, moveTab, renameTab });
 installDockDivider();
 root.addEventListener("click", (event) => { void handleClick(event); });
+installThemePreview(root);
 root.addEventListener("toggle", (event) => {
   const details = event.target as HTMLDetailsElement;
   if (!connectionFolderToggled(details) || state.serverQuery.trim()) return;

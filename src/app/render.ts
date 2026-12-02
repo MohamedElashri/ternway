@@ -71,8 +71,12 @@ export function render(): void {
   const settingsPanel = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   const settingsScroll = settingsPanel ? { page: settingsPanel.dataset.settingsPagePanel, top: settingsPanel.scrollTop } : undefined;
   const previousContent = root.querySelector<HTMLElement>(".dock-main") ?? root.querySelector<HTMLElement>(".content-area");
+  const previousTable = previousContent?.querySelector<HTMLElement>(".tool-table-scroll");
   const previousServerList = root.querySelector<HTMLElement>(".server-list");
-  if (previousContent && state.renderedLocation) viewScrollPositions.set(state.renderedLocation, previousContent.scrollTop);
+  if (previousContent && state.renderedLocation) viewScrollPositions.set(state.renderedLocation, {
+    top: previousContent.scrollTop,
+    table: previousTable ? { top: previousTable.scrollTop, left: previousTable.scrollLeft, path: previousTable.dataset.tablePath } : undefined,
+  });
   if (previousServerList) sidebarScrollPositions.servers = previousServerList.scrollTop;
   const nextLocation = state.activeWorkspaceTabId ? `${state.activeWorkspaceTabId}:${state.activeView}` : "welcome";
   applyThemeTokens(document.documentElement, themePreset(state.themeId));
@@ -97,8 +101,15 @@ export function render(): void {
   if (nextSettings && settingsScroll && settingsScroll.page === nextSettings.dataset.settingsPagePanel) nextSettings.scrollTop = settingsScroll.top;
   root.querySelector(".settings-nav [aria-current='page']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   const nextContent = root.querySelector<HTMLElement>(".dock-main") ?? root.querySelector<HTMLElement>(".content-area");
+  const nextTable = nextContent?.querySelector<HTMLElement>(".tool-table-scroll");
   const nextServerList = root.querySelector<HTMLElement>(".server-list");
-  if (nextContent) nextContent.scrollTop = viewScrollPositions.get(nextLocation) ?? 0;
+  const viewScroll = viewScrollPositions.get(nextLocation);
+  if (nextContent) nextContent.scrollTop = viewScroll?.top ?? 0;
+  if (nextTable && viewScroll?.table && nextTable.dataset.tablePath === viewScroll.table.path) {
+    nextTable.scrollTop = viewScroll.table.top;
+    nextTable.scrollLeft = viewScroll.table.left;
+    if (nextLocation === state.renderedLocation && previousFocus === previousTable) nextTable.focus({ preventScroll: true });
+  }
   if (nextServerList) nextServerList.scrollTop = sidebarScrollPositions.servers;
   if (state.shouldScrollToContainerLogs && nextContent) {
     window.setTimeout(() => {
@@ -317,10 +328,14 @@ function renderServerNavigation(server: ServerProfile): string {
   ).join("")}`).join("");
   const primary = linked ? primaryViews.slice(0, 2) : primaryViews;
   const activeTool = groups.flatMap(([, items]) => [...items]).find(([view]) => view === state.activeView);
-  const hostMenu = workspaceMenu("Connection actions", "more", serverActions(server, true));
+  const host = server.port !== 22 && server.host.includes(":") && !server.host.startsWith("[") ? `[${server.host}]` : server.host;
+  const address = linked ? `OpenSSH · ${server.openSsh?.alias ?? server.host}`
+    : `${server.username}@${host}${server.port === 22 ? "" : `:${server.port}`}`;
+  const hostMenu = workspaceMenu("Connection actions", "more",
+    `<div class="workspace-menu-address">${escapeHtml(address)}</div>${serverActions(server, true)}`);
   return `<div class="workspace-host">
     <div class="workspace-host-icon">${icon("server")}</div>
-    <div class="workspace-host-name"><h1>${escapeHtml(server.name)}</h1><p title="${escapeHtml(server.host)}">${escapeHtml(linked ? `OpenSSH · ${server.openSsh?.alias ?? server.host}` : `${server.username}@${server.host}`)}${server.port !== 22 && !linked ? `:${server.port}` : ""}</p></div>
+    <div class="workspace-host-name"><h1 title="${escapeHtml(server.name)}">${escapeHtml(server.name)}</h1><p title="${escapeHtml(address)}">${escapeHtml(address)}</p></div>
     <div class="workspace-host-actions"><span class="workspace-connection-status" role="status"><i class="connection-dot${connected ? " online" : ""}"></i>${label}</span>${hostMenu}</div>
   </div>
   <nav class="workspace-nav" aria-label="Server views">
@@ -363,9 +378,9 @@ export function renderServerItem(server: ServerProfile): string {
   const connected = rowConnected(server);
   const selected = server.id === state.activeServerId;
   const name = server.appearance?.label ? `${server.name} · ${server.appearance.label}` : server.name;
-  return `<div class="server-item ${selected ? "active" : ""}" data-server-id="${escapeHtml(server.id)}"${connectionAccent(server.appearance)} data-connection-revision="${escapeHtml(connectionRowRevision(server))}" role="button" tabindex="0"${selected ? ' aria-current="true"' : ""} aria-label="Open ${escapeHtml(name)} at ${escapeHtml(server.host)}" title="${escapeHtml(`${name} · ${server.host}`)}">
+  return `<div class="server-item ${selected ? "active" : ""}" data-server-id="${escapeHtml(server.id)}"${connectionAccent(server.appearance)} data-connection-revision="${escapeHtml(connectionRowRevision(server))}" role="button" tabindex="0"${selected ? ' aria-current="true"' : ""} aria-label="Open ${escapeHtml(name)} at ${escapeHtml(server.host)} (${connected ? "connected" : "idle"})" title="${escapeHtml(`${name} · ${server.host}`)}">
     <span class="server-avatar">${icon("server")}</span><span class="server-item-copy"><strong>${server.favorite ? icon("star") : ""}<span class="server-item-name">${escapeHtml(server.name)}</span></strong><span class="server-item-meta">${renderConnectionLabel(server.appearance)}<small>${escapeHtml(server.authMethod === "openSsh" ? `OpenSSH · ${server.openSsh?.alias || server.host}` : server.host)}</small></span></span>
-    <span class="server-item-actions">${workspaceMenu(`Actions for ${server.name}`, "more", null, "", "server-action")}</span><span class="connection-dot ${connected ? "online" : ""}" title="${connected ? "Connected" : "Idle"}"></span>
+    <span class="connection-dot ${connected ? "online" : ""}" aria-hidden="true" title="${connected ? "Connected" : "Idle"}"></span><span class="server-item-actions">${workspaceMenu(`Actions for ${server.name}`, "more", null, "", "server-action")}</span>
   </div>`;
 }
 

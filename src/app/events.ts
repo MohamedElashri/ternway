@@ -3,6 +3,7 @@ import { mutateConnectionLibrary } from "./connection-sidebar";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
+import { showThemePickerMode } from "./theme-picker";
 
 import { selectAppearanceTheme, setAppearancePreference, setInterfaceFont, toggleColorTheme } from "./appearance";
 import type { AppearanceField } from "./interface-preferences";
@@ -419,7 +420,13 @@ export async function runAction(action: string, target: HTMLElement = document.c
       clearClipboardHistory();
       for (const viewer of [state.logsViewer, state.containerLogViewer]) { if (viewer) { await stopLogViewer(viewer, "stopped"); viewer.text = ""; } }
       render(); showToast("Clipboard and log history cleared.", "info"); break;
-    case "credential-settings": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "security"; renderSettingsDialog(); break;
+    case "credential-settings":
+      state.credentialSettingsError = "";
+      state.credentialSettingsNotice = "";
+      state.themePickerMode = undefined;
+      state.modal = "security";
+      renderSettingsDialog();
+      break;
     case "change-master-password": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "change-password"; render(); break;
     case "reset-credentials": state.credentialSettingsError = ""; state.credentialSettingsNotice = ""; state.modal = "reset-credentials"; render(); break;
     case "connect": await setView("dashboard"); break;
@@ -485,6 +492,16 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "dismiss-error": state.errorMessage = ""; render(); break;
     case "select-color-theme": {
       if (target.dataset.themeId) await selectAppearanceTheme(target.dataset.themeId).catch(error => showToast(`Could not save the color theme: ${errorText(error)}`, "info"));
+      break;
+    }
+    case "theme-picker-mode": {
+      const picker = target.closest<HTMLElement>(".theme-picker");
+      const mode = target.dataset.themePickerMode;
+      if (picker && (mode === "light" || mode === "dark")) {
+        state.themePickerMode = mode;
+        showThemePickerMode(picker, mode);
+        target.focus({ preventScroll: true });
+      }
       break;
     }
     case "theme": await toggleColorTheme(); break;
@@ -690,6 +707,15 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
 }
 
 export function handleKeydown(event: KeyboardEvent): void {
+  const themeTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-theme-picker-mode]");
+  if (themeTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+    const tabs = [...themeTab.parentElement!.querySelectorAll<HTMLButtonElement>("[data-theme-picker-mode]")];
+    const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : tabs.find(tab => tab !== themeTab);
+    event.preventDefault();
+    event.stopPropagation();
+    next?.click();
+    return;
+  }
   const settingsTab = (event.target as HTMLElement).closest<HTMLElement>("[data-settings-page]");
   if (settingsTab && isSettingsPage(settingsTab.dataset.settingsPage)) {
     const next = settingsPageForKey(settingsTab.dataset.settingsPage, event.key);

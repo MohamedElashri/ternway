@@ -3,6 +3,7 @@ import { renderConfigEditor } from "./config-editor";
 import { renderSettingsPages, type SettingsPageContent } from "./settings-pages";
 
 import { renderThemePicker } from "./theme-picker";
+import { themePreset } from "./theme-presets";
 import { libraryToolsContent } from "./library-tools";
 import { workspaceLibraryContent } from "./workspace-library";
 import { renderAboutContent } from "./about";
@@ -370,7 +371,7 @@ export function renderSecurityModal(): string {
           </div>
           ${appearanceRow("interface-motion", "Interface motion", "Control animations and transitions.", INTERFACE_MOTION, ["Follow system", "Reduce motion", "Full motion"])}
           ${appearanceRow("theme-mode", "Theme mode", "Follow your system and choose a theme for each mode, or choose one theme to keep.", ["manual", "system"], ["Choose a theme", "Follow system"])}
-          ${renderThemePicker(selectedAppearanceThemes(appearance, state.themeId, followsSystem), followsSystem)}
+          ${renderThemePicker(selectedAppearanceThemes(appearance, state.themeId, followsSystem), followsSystem, state.themePickerMode ?? themePreset(state.themeId).mode)}
         </section>`,
     terminal: () => `<section class="settings-group" id="settings-terminal" tabindex="-1" aria-labelledby="settings-terminal-title">
           <h3 id="settings-terminal-title">Terminal</h3>

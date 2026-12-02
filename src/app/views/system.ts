@@ -92,11 +92,11 @@ function renderLocalTerminal(): string {
 
 export function renderProcesses(): string {
   const rows = state.processes;
-  return `<section class="panel table-panel"><div class="panel-head"><div><div class="panel-kicker">Live process table</div><h2>${rows.length} processes loaded</h2><p>Refreshes every 5 seconds · sorted by CPU</p></div><div class="table-head-actions"><span class="status-badge status-live"><i></i>Auto refresh</span><button class="icon-button" data-action="refresh">${icon("refresh")}</button></div></div><div class="table-scroll"><table><thead><tr><th>PID</th><th>Process / user</th><th>CPU</th><th>Memory</th><th>RSS</th><th>Runtime</th><th></th></tr></thead><tbody>${rows.length ? rows.map(renderProcessRow).join("") : `<tr><td colspan="7"><div class="empty-table">No processes were returned.</div></td></tr>`}</tbody></table></div>${renderCollectionFooter(state.processesHasMore, rows.length, "processes")}</section>`;
+  return `<section class="panel table-panel"><div class="panel-head"><div><div class="panel-kicker">Live process table</div><h2>${rows.length} processes loaded</h2><p>Refreshes every 5 seconds · sorted by CPU</p></div><div class="table-head-actions"><span class="status-badge status-live"><i></i>Auto refresh</span><button class="icon-button" data-action="refresh">${icon("refresh")}</button></div></div><div class="table-scroll tool-table-scroll" role="region" aria-label="Processes" tabindex="0"><table><thead><tr><th class="table-number">PID</th><th>Process / user</th><th class="table-number">CPU</th><th class="table-number">Memory</th><th class="table-number">RSS</th><th class="table-number">Runtime</th><th aria-label="Actions"></th></tr></thead><tbody>${rows.length ? rows.map(renderProcessRow).join("") : `<tr><td colspan="7"><div class="empty-table">No processes were returned.</div></td></tr>`}</tbody></table></div>${renderCollectionFooter(state.processesHasMore, rows.length, "processes")}</section>`;
 }
 
 export function renderProcessRow(process: ProcessInfo): string {
-  return `<tr><td><span class="mono muted-text">${process.pid}</span></td><td><div class="process-name"><strong title="${escapeHtml(process.command)}">${escapeHtml(process.command)}</strong><small>${escapeHtml(process.user)}</small></div></td><td><span class="metric-number ${process.cpuPercent > 70 ? "hot" : ""}">${process.cpuPercent.toFixed(1)}%</span></td><td><span class="metric-number">${process.memoryPercent.toFixed(1)}%</span></td><td class="muted-text">${formatBytes(process.rssBytes)}</td><td class="muted-text">${formatDuration(process.runtimeSeconds)}</td><td><div class="row-actions"><button class="row-action" data-process-action="term" data-pid="${process.pid}" title="Send SIGTERM">${icon("stop")}</button><button class="row-action danger" data-process-action="kill" data-pid="${process.pid}" title="Force kill">${icon("close")}</button></div></td></tr>`;
+  return `<tr><td class="table-number muted-text">${process.pid}</td><td><div class="process-name"><strong title="${escapeHtml(process.command)}">${escapeHtml(process.command)}</strong><small>${escapeHtml(process.user)}</small></div></td><td class="table-number"><span class="metric-number ${process.cpuPercent > 70 ? "hot" : ""}">${process.cpuPercent.toFixed(1)}%</span></td><td class="table-number"><span class="metric-number">${process.memoryPercent.toFixed(1)}%</span></td><td class="table-number muted-text">${formatBytes(process.rssBytes)}</td><td class="table-number muted-text">${formatDuration(process.runtimeSeconds)}</td><td><div class="row-actions"><button class="row-action" data-process-action="term" data-pid="${process.pid}" title="Send SIGTERM">${icon("stop")}</button><button class="row-action danger" data-process-action="kill" data-pid="${process.pid}" title="Force kill">${icon("close")}</button></div></td></tr>`;
 }
 
 export function renderServices(): string {
@@ -136,7 +136,7 @@ export function renderFiles(): string {
         <label class="toggle-control"><input type="checkbox" data-field="show-hidden" ${state.showHidden ? "checked" : ""}/><span></span>Show hidden</label>
         <button class="icon-button" type="button" data-action="refresh" aria-label="Refresh files" title="Refresh files">${icon("refresh")}</button>
       </div>
-      <div class="table-scroll"><table aria-label="Remote files"><thead><tr><th>Name</th><th>Size</th><th>Modified</th><th>Permissions</th><th>Owner</th><th aria-label="Actions"></th></tr></thead>
+      <div class="table-scroll tool-table-scroll" data-table-path="${escapeHtml(state.remotePath)}" role="region" aria-label="Files" tabindex="0"><table aria-label="Remote files"><thead><tr><th>Name</th><th class="table-number">Size</th><th>Modified</th><th>Permissions</th><th class="table-number">Owner</th><th aria-label="Actions"></th></tr></thead>
         <tbody>${rows}<tr data-file-empty ${count ? "hidden" : ""}><td colspan="6"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty."}</div></td></tr></tbody></table></div>
       ${state.filesHaveMore ? renderCollectionFooter(true, state.remoteFiles.length, "files") : `<div class="collection-footer"><span data-file-count>${fileCount(count)}</span><span class="files-drop-hint">Drop files or folders here to upload</span></div>`}
     </div></section>`;
@@ -174,8 +174,8 @@ function renderFileRow(file: RemoteFile, hidden: boolean): string {
   const path = escapeHtml(file.path);
   const actions = workspaceMenu(`Actions for ${file.name}`, "more", null);
   return `<tr data-file-row="${escapeHtml(file.name.toLowerCase())}" data-remote-path="${path}" ${hidden ? "hidden" : ""}><td><button type="button" class="file-name-button${isDir ? " directory" : ""}" data-file-${isDir ? "path" : "edit"}="${path}">${icon(isDir ? "folder" : "file")}<strong>${escapeHtml(file.name)}</strong>${file.kind === "symlink" ? "<small>symlink</small>" : ""}</button></td>
-    <td class="muted-text">${isDir ? "—" : formatBytes(file.sizeBytes)}</td><td class="muted-text">${formatDate(file.modifiedAt)}</td>
-    <td class="mono muted-text">${escapeHtml(file.permissions ?? "—")}</td><td class="mono muted-text">${file.uid ?? "—"}:${file.gid ?? "—"}</td><td>${actions}</td></tr>`;
+    <td class="table-number muted-text">${isDir ? "—" : formatBytes(file.sizeBytes)}</td><td class="muted-text">${formatDate(file.modifiedAt)}</td>
+    <td class="mono muted-text">${escapeHtml(file.permissions ?? "—")}</td><td class="table-number muted-text">${file.uid ?? "—"}:${file.gid ?? "—"}</td><td>${actions}</td></tr>`;
 }
 
 export function parentPath(path: string): string { const value = path.replace(/\/$/, ""); const parent = value.slice(0, value.lastIndexOf("/")); return parent || "/"; }
