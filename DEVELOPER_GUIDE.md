@@ -79,6 +79,9 @@ Linux (`.deb`, `.rpm`, `.AppImage`; x86_64 and ARM64) and macOS (`.dmg` and the 
 in-app updater and `SHA256SUMS.txt` for `install.sh`, and publishes the release. Published
 releases are what `install.sh` and the updater see; fix mistakes with a new version.
 
+If a tagged run stops before publishing, run **Build and publish release** manually
+with the same tag. If draft lookup fails, provide the existing numeric GitHub release ID.
+
 ### Updater signing
 
 In-app updates are verified against the public key in `src-tauri/tauri.conf.json`

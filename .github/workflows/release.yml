@@ -4,12 +4,24 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build
+        required: true
+        type: string
+      draft_id:
+        description: Numeric GitHub release ID for an existing draft (optional)
+        type: string
 
 permissions:
   contents: write
 
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 concurrency:
-  group: release-${{ github.ref_name }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -22,6 +34,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -35,7 +49,6 @@ jobs:
 
       - name: Check version, changelog and signing key
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         shell: bash
         run: |
@@ -75,7 +88,7 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_DRAFT_ID: ${{ inputs.draft_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -85,43 +98,47 @@ jobs:
             exit 1
           fi
 
-          releases_endpoint="repos/${GITHUB_REPOSITORY}/releases?per_page=100"
-          release_json="$(gh api "$releases_endpoint" | jq -c --arg tag "$RELEASE_TAG" '[.[] | select(.tag_name == $tag)][0]')"
-          if [[ "$release_json" != "null" ]]; then
-            if [[ "$(jq -r '.draft' <<<"$release_json")" != true ]]; then
-              echo 'Published releases are immutable; use a new tag instead of replacing their assets.' >&2
+          releases_endpoint="repos/${GITHUB_REPOSITORY}/releases"
+          if [[ -n "$RELEASE_DRAFT_ID" ]]; then
+            if [[ ! "$RELEASE_DRAFT_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo 'The draft ID must be a positive integer.' >&2
               exit 1
             fi
+          else
+            # An authenticated REST list can omit drafts. Query the exact tag.
+            RELEASE_DRAFT_ID="$(gh api graphql \
+              -f query='query($owner:String!,$repo:String!,$tag:String!){repository(owner:$owner,name:$repo){release(tagName:$tag){databaseId}}}' \
+              -f owner="${GITHUB_REPOSITORY%/*}" -f repo="${GITHUB_REPOSITORY#*/}" -f tag="$RELEASE_TAG" \
+              --jq '.data.repository.release.databaseId // empty')"
+          fi
+
+          if [[ -n "$RELEASE_DRAFT_ID" ]]; then
             echo "Reusing draft release for ${RELEASE_TAG}."
+            release_json="$(gh api "$releases_endpoint/$RELEASE_DRAFT_ID")"
           else
             echo "Creating draft release for ${RELEASE_TAG}."
-            prerelease=()
-            [[ "${RELEASE_TAG}" == *-* ]] && prerelease=(--prerelease)
-            gh release create "$RELEASE_TAG" "${prerelease[@]}" \
-              --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" \
-              --title "Ternway ${RELEASE_TAG}" \
-              --notes-file release-notes.md \
-              --draft
-
-            # Newly created draft releases can take a few seconds to appear in
-            # the releases list. The by-tag endpoint cannot retrieve drafts.
-            for attempt in {1..10}; do
-              release_json="$(gh api "$releases_endpoint" | jq -c --arg tag "$RELEASE_TAG" '[.[] | select(.tag_name == $tag)][0]')"
-              [[ "$release_json" != "null" ]] && break
-              echo "Waiting for GitHub to return the new draft release (attempt ${attempt}/10)."
-              sleep 3
-            done
+            prerelease=false
+            if [[ "$RELEASE_TAG" == *-* ]]; then prerelease=true; fi
+            release_json="$(gh api --method POST "$releases_endpoint" \
+              -f tag_name="$RELEASE_TAG" \
+              -f target_commitish="$(git rev-parse HEAD)" \
+              -f name="Ternway ${RELEASE_TAG}" \
+              -F body=@release-notes.md -F draft=true -F prerelease="$prerelease")"
           fi
 
-          if [[ "$release_json" == "null" ]]; then
-            echo "Could not find the GitHub release for ${RELEASE_TAG} after creating it." >&2
+          if [[ "$(jq -er '.tag_name' <<<"$release_json")" != "$RELEASE_TAG" ]]; then
+            echo "The GitHub release does not belong to ${RELEASE_TAG}." >&2
             exit 1
           fi
+          if [[ "$(jq -r '.draft' <<<"$release_json")" != true ]]; then
+            echo 'Published releases are immutable; use a new tag instead of replacing their assets.' >&2
+            exit 1
+          fi
+          release_id="$(jq -er '.id' <<<"$release_json")"
 
           {
-            echo "release_id=$(jq -r '.id' <<<"$release_json")"
-            echo "release_draft=$(jq -r '.draft' <<<"$release_json")"
+            echo "release_id=$release_id"
+            echo 'release_draft=true'
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -150,11 +167,11 @@ jobs:
             rust_target: aarch64-unknown-linux-gnu
 
     runs-on: ${{ matrix.runner }}
-    env:
-      RELEASE_TAG: ${{ github.ref_name }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -224,6 +241,8 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -234,7 +253,6 @@ jobs:
       - name: Add latest.json
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
           RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
         run: |
           set -euo pipefail
@@ -249,7 +267,6 @@ jobs:
       - name: Add SHA256SUMS.txt
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           (cd assets && sha256sum -- * > ../SHA256SUMS.txt && cat ../SHA256SUMS.txt)
