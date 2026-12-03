@@ -57,6 +57,7 @@ function shortcutList(dialog: ShortcutDialog): string {
       <div class="row-actions">
         <button type="button" class="button small-button" data-action="open-service-shortcut" data-shortcut-id="${id}" aria-label="Open ${name} in ${desktop ? "desktop client" : "browser"}" ${disabled}>${icon("play")} Open</button>
         ${item.running ? `<button type="button" class="row-action" data-action="stop-service-shortcut" data-shortcut-id="${id}" aria-label="Stop tunnel for ${name}" title="Stop tunnel" ${disabled}>${icon("stop")}</button>` : ""}
+        <button type="button" class="row-action" data-action="save-service-launch" data-shortcut-id="${id}" aria-label="Create desktop shortcut for ${name}" title="Create desktop shortcut" ${disabled}>${icon("plus")}</button>
         <button type="button" class="row-action" data-action="edit-service-shortcut" data-shortcut-id="${id}" aria-label="Edit ${name}" title="Edit" ${disabled}>${icon("edit")}</button>
         <button type="button" class="row-action danger" data-action="delete-service-shortcut" data-shortcut-id="${id}" aria-label="Delete ${name}" title="Delete" ${disabled}>${icon("trash")}</button>
       </div></article>`;

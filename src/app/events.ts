@@ -1,3 +1,4 @@
+import { saveLaunchShortcut } from "./launch-shortcuts";
 import { backToServiceShortcuts, editServiceShortcut, newServiceShortcut, preserveServiceShortcutDraft, runServiceShortcut, saveServiceShortcutForm, showServiceShortcuts } from "./actions/service-shortcuts";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
@@ -312,6 +313,26 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "save-host-launch": {
+      const server = state.snapshot.servers.find(item => item.id === target.dataset.launchId);
+      if (server) await saveLaunchShortcut({ kind: "host", serverId: server.id }, server.name);
+      break;
+    }
+    case "save-directory-launch": {
+      const server = state.snapshot.servers.find(item => item.id === state.activeServerId);
+      if (server) await saveLaunchShortcut({ kind: "directory", serverId: server.id, path: state.remotePath }, `${server.name} Files`);
+      break;
+    }
+    case "save-workspace-launch":
+      if (target.dataset.workspaceId && target.dataset.launchName) await saveLaunchShortcut(
+        { kind: "workspace", workspaceId: target.dataset.workspaceId }, target.dataset.launchName,
+      );
+      break;
+    case "save-service-launch": {
+      const item = state.shortcutDialog?.items?.find(entry => entry.id === target.dataset.shortcutId);
+      if (item) await saveLaunchShortcut({ kind: "service", serverId: item.serverId, shortcutId: item.id }, item.name);
+      break;
+    }
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;

@@ -100,6 +100,15 @@ in Screen Sharing and RDP in the app associated with `.rdp` files, such as Windo
 Enter desktop credentials in the client. A shared, authenticated terminal is required
 before opening shortcuts on linked OpenSSH connections.
 
+## Desktop launch shortcuts
+
+Use **Create desktop shortcut** from a connection's menu to open its terminal from
+Finder or your Linux desktop. The Files toolbar can save a shortcut to its current
+directory. Saved workspaces and individual service shortcuts offer the same action.
+Ternway saves a `.command` file on macOS and a `.desktop` launcher on Linux.
+On Linux, approve launching the file if your desktop asks you to trust it. On macOS,
+Finder opens the launcher through Terminal. Launchers refer to saved items by ID.
+
 ## Keybindings
 
 Ghostty's defaults on Linux and iTerm2's on macOS. Every other key goes to the shell.
