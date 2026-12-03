@@ -321,6 +321,22 @@ library backups. Use the same menu to rename or remove them.
 extension and its own SSH authentication. Install the extension and the local `code` command.
 Use an OpenSSH alias from the default SSH config for a custom port or jump host.
 
+## Reusable scripts
+
+In **Commands**, choose **Save command** to save a command or shell script for the
+current connection or for every server. Add optional parameter labels, one per line.
+The run dialog shows the target and asks for those values each time. The script runs
+in `sh` and receives the values as positional arguments `$1`, `$2`, and so on.
+Plain saved commands remain available to insert into a terminal from the command palette.
+
+Enable **Accept remote paths from Files** to use the script in the remote file browser.
+Choose **Run script** in **Files**, select up to 64 visible files or folders, and run it
+on the shown connection. **Run script** in an item’s menu preselects that path. The
+selected paths follow any parameter values in the argument list. For a script with
+no parameter labels, `printf '%s\n' "$@"` prints each selected path. Files and Commands
+show the output and exit status after the run. Ternway does not save the supplied
+values or path selections.
+
 ## Editing remote files locally
 
 In a server's Files view, the terminal button on a file opens it in your editor in a local pane

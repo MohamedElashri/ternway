@@ -2,6 +2,7 @@ import { DEFAULT_LIBRARY_ID, type LibrarySelection } from "../types";
 import type { DirectoryHistory } from "./directory-history";
 import type { SettingsPage } from "./settings-pages";
 import type { AppearancePage, CustomThemeEditor } from "./appearance-view";
+import type { ScriptRun } from "./saved-scripts";
 
 import { restoredTheme, themePreset } from "./theme-presets";
 import { type UnlistenFn } from "@tauri-apps/api/event";
@@ -141,6 +142,7 @@ export class AppState {
   securitySnapshot: SecuritySnapshot | null = null;
   savedCommands: SavedCommand[] = [];
   editingCommand: SavedCommand | null = null;
+  scriptRun: ScriptRun | null = null;
   tunnels: TunnelConfig[] = [];
   tunnelStatuses: TunnelStatus[] = [];
   shortcutDialog: ShortcutDialog | null = null;

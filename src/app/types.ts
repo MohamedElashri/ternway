@@ -16,7 +16,7 @@ export type DockerSection = "containers" | "images" | "volumes" | "networks";
 export type ContainerPlatformTab = "runtime" | "compose";
 export type AdministrationTab = "firewall" | "keys" | "security" | "actions";
 export type ServerToolTab = AdministrationTab | "commands" | "tunnels";
-export type ModalKind = "folder-defaults" | "library-profiles" | "git-library" | "library-tools" | "workspaces" | "about" | "updates" | "ssh-import" | "identities" | "server" | "host-details" | "workspace-tab-rename" | "service" | "editor" | "folder" | "docker" | "inspect" | "input-prompt" | "compose-scale" | "security" | "ssh-password" | "master-password" | "host-key" | "change-password" | "reset-credentials" | "cron" | "user" | "user-password" | "package-details" | "command" | "tunnel" | "service-shortcuts" | null;
+export type ModalKind = "folder-defaults" | "library-profiles" | "git-library" | "library-tools" | "workspaces" | "about" | "updates" | "ssh-import" | "identities" | "server" | "host-details" | "workspace-tab-rename" | "service" | "editor" | "folder" | "docker" | "inspect" | "input-prompt" | "compose-scale" | "security" | "ssh-password" | "master-password" | "host-key" | "change-password" | "reset-credentials" | "cron" | "user" | "user-password" | "package-details" | "command" | "tunnel" | "service-shortcuts" | "script-run" | null;
 export type MasterPasswordPromptMode = "setup" | "unlock";
 export type DashboardCardName = DashboardCard["kind"];
 

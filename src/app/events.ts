@@ -21,6 +21,7 @@ import type { AppearanceField } from "./interface-preferences";
 import { moveInstalledFontFocus, toggleInstalledFonts, updateInstalledFontList } from "./installed-font-picker";
 import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLibraryBackup, retryEditRecovery } from "./library-tools";
 import { closeTransferQueue, openTransferQueue, pauseTransfer, refreshTransferQueue, transferAction, runQueue, toggleTransferHistory } from "./transfer-queue";
+import { updateScriptRunForm } from "./saved-scripts";
 import { togglePalette } from "./palette";
 import { showToast } from "./toasts";
 import { clearClipboardHistory } from "./terminal";
@@ -34,7 +35,7 @@ import { escapeHtml } from "./format";
 import { errorText } from "./command-client";
 import { refreshSnapshot } from "./workspace";
 import { invoke } from "@tauri-apps/api/core";
-import { addAuthorizedKey, closeModal, copyText, deleteSavedCommand, deleteTunnel, forwardPort, removeAuthorizedKey, runComposeAction, runFirewallAction, runQuickAction, runSavedCommand, saveCommandForm, saveTunnelForm, submitComposeScaleForm, submitFirewallForm, toggleTunnel } from "./actions/admin";
+import { addAuthorizedKey, closeModal, copyText, deleteSavedCommand, deleteTunnel, forwardPort, openFileScript, removeAuthorizedKey, runComposeAction, runFirewallAction, runQuickAction, runSavedCommand, saveCommandForm, saveTunnelForm, submitComposeScaleForm, submitFirewallForm, submitScriptRunForm, toggleTunnel } from "./actions/admin";
 import { createDocker, createDockerResource, dockerAction, ensureDockerContainersForLogs, loadDockerLogs, openDockerTerminal, openInspect, openServiceDetails, pullDockerImage, runProcessAction, runServiceAction } from "./actions/containers";
 import { loadLogFileChoices, loadLogViewer, logViewerForScope, setLogFollowing, stopLogViewer, updateLogTargetLabel, updateLogViewerDom } from "./actions/logs";
 import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, goToDirectory, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
@@ -693,6 +694,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "copy-package-details": await copyText(state.packageDetailsText); break;
     case "copy-inspect": await copyText(state.inspectText); break;
     case "add-authorized-key": await addAuthorizedKey(); break;
+    case "run-file-script": await openFileScript(target.dataset.scriptPath); break;
     case "new-command": state.editingCommand = null; state.modal = "command"; render(); break;
     case "new-tunnel": state.editingTunnel = null; state.modal = "tunnel"; render(); break;
     case "service-shortcuts": {
@@ -808,6 +810,8 @@ export function handleChange(event: Event): void {
     return;
   }
   preserveServiceShortcutDraft(input);
+  const scriptForm = input.closest<HTMLFormElement>('form[data-form="script-run"]');
+  if (scriptForm && state.scriptRun) { updateScriptRunForm(scriptForm, state.scriptRun); return; }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -921,6 +925,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "user-password") await resetUserPasswordForm(form);
   else if (kind === "firewall") await submitFirewallForm(form, event.submitter as HTMLButtonElement | null);
   else if (kind === "command") await saveCommandForm(form);
+  else if (kind === "script-run") await submitScriptRunForm(form);
   else if (kind === "tunnel") await saveTunnelForm(form);
   else if (kind === "preview-git-library") await reviewGitLibrary(form);
   else if (kind === "apply-git-library") await applyGitLibrary(form);

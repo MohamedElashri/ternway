@@ -58,6 +58,7 @@ export const remoteOperationLabels: Record<string, string> = {
   get_security_snapshot: "Checking updates and security status…",
   run_quick_action: "Running the server action…",
   run_saved_command: "Running the saved command…",
+  run_saved_script: "Running the saved script…",
   start_tunnel: "Starting the SSH tunnel…",
   open_desktop_shortcut: "Opening the remote desktop tunnel…",
   open_service_shortcut: "Opening the service tunnel…",

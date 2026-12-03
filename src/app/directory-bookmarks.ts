@@ -78,6 +78,7 @@ export function renderDirectoryMenu(serverId: string, path: string): string {
     + workspaceMenuItem(existing ? "Rename this bookmark…" : "Bookmark this directory…", "star", 'data-action="bookmark-directory"')
     + (entries ? workspaceMenuItem("Remove bookmark…", "trash", 'data-action="remove-directory-bookmark"') : "")
     + workspaceMenuItem("Open in VS Code Remote", "edit", 'data-action="open-directory-vscode"')
+    + workspaceMenuItem("Create desktop shortcut…", "plus", 'data-action="save-directory-launch"')
     + (entries ? `<div class="workspace-menu-divider"></div><span class="workspace-menu-label">Bookmarks</span>${entries}` : ""),
     "Directories", "button button-quiet");
 }

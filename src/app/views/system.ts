@@ -1,4 +1,5 @@
 import { renderDirectoryMenu } from "../directory-bookmarks";
+import { renderCommandResults } from "../command-results";
 import { renderTerminalTab } from "../tab-view";
 import { renderTabActions } from "../tab-menu";
 import { renderTerminalControls } from "../terminal-controls";
@@ -133,7 +134,7 @@ export function renderFiles(): string {
         <button type="button" class="icon-button" data-action="file-forward" aria-label="Forward one directory" title="Forward"${history?.target(1) ? "" : " disabled"}>${icon("chevron")}</button>
         <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
       </div>
-      <div class="files-toolbar-actions">${state.activeServerId ? renderDirectoryMenu(state.activeServerId, state.remotePath) : ""}<button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
+      <div class="files-toolbar-actions">${state.activeServerId ? renderDirectoryMenu(state.activeServerId, state.remotePath) : ""}<button type="button" class="button button-quiet" data-action="run-file-script">${icon("play")} Run script</button><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
     </div>
     <div class="panel table-panel file-table-panel" data-file-drop>
       <div class="file-table-search"><span>${icon("search")}</span><input data-field="file-search" aria-label="Filter files" value="${escapeHtml(state.remoteFileSearch)}" placeholder="Filter files…"/>
@@ -143,7 +144,7 @@ export function renderFiles(): string {
       <div class="table-scroll tool-table-scroll" data-table-path="${escapeHtml(state.remotePath)}" role="region" aria-label="Files" tabindex="0"><table aria-label="Remote files"><thead><tr><th>Name</th><th class="table-number">Size</th><th>Modified</th><th>Permissions</th><th class="table-number">Owner</th><th aria-label="Actions"></th></tr></thead>
         <tbody>${rows}<tr data-file-empty ${count ? "hidden" : ""}><td colspan="6"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty."}</div></td></tr></tbody></table></div>
       ${state.filesHaveMore ? renderCollectionFooter(true, state.remoteFiles.length, "files") : `<div class="collection-footer"><span data-file-count>${fileCount(count)}</span><span class="files-drop-hint">Drop files or folders here to upload</span></div>`}
-    </div></section>`;
+    </div>${renderCommandResults()}</section>`;
 }
 
 function fileCount(count: number): string { return `${count} ${count === 1 ? "item" : "items"}`; }
@@ -168,6 +169,7 @@ export function renderFileActions(file: RemoteFile): string {
   const path = escapeHtml(file.path);
   return workspaceMenuItem("Download", "download", `data-file-download="${path}"`) +
     (isDir ? "" : workspaceMenuItem("Edit", "edit", `data-file-edit="${path}"`) + workspaceMenuItem("Open in local editor", "terminalSmall", `data-file-edit-local="${path}"`)) +
+    workspaceMenuItem("Run script…", "play", `data-action="run-file-script" data-script-path="${path}"`) +
     workspaceMenuItem("Change permissions", "settings", `data-file-chmod="${path}"`) +
     workspaceMenuItem("Change owner", "shield", `data-file-chown="${path}"`) +
     '<div class="workspace-menu-divider"></div>' + workspaceMenuItem("Delete…", "trash", `data-file-delete="${path}"`);

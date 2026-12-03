@@ -39,6 +39,7 @@ mod sftp_wire;
 mod remote_integration;
 mod ssh;
 mod ssh_config;
+mod saved_script;
 #[cfg(test)]
 mod ssh_test_fixture;
 mod service_shortcuts;
@@ -784,6 +785,18 @@ fn run_saved_command(
         &command,
         operation_id.as_deref(),
     )?)
+}
+
+#[tauri::command(async)]
+fn run_saved_script(
+    state: State<'_, AppState>,
+    server_id: String,
+    command_id: String,
+    values: Vec<String>,
+    paths: Vec<String>,
+    operation_id: Option<String>,
+) -> Result<CommandResult, AppError> {
+    Ok(saved_script::run(&state.store, &server_id, &command_id, &values, &paths, operation_id.as_deref())?)
 }
 
 #[tauri::command(async)]
@@ -2097,6 +2110,7 @@ pub fn run() {
             service_shortcuts::open_desktop_shortcut,
             service_shortcuts::stop_service_shortcut,
             service_shortcuts::delete_service_shortcut,
+            run_saved_script,
             get_tunnels,
             save_tunnel,
             delete_tunnel,

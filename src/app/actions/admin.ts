@@ -1,5 +1,5 @@
 import { dismissServiceShortcuts } from "./service-shortcuts";
-import type { CommandResult, TunnelConfig, TunnelStatus } from "../../types";
+import type { CommandResult, SavedCommand, TunnelConfig, TunnelStatus } from "../../types";
 import { listeningEndpoint } from "../ports";
 import { errorText, OperationCancelledError } from "../command-client";
 import { confirm, finishAppDialog, finishTextInput, requestTextInput } from "../modals";
@@ -7,9 +7,10 @@ import { render } from "../render";
 import { finishHostKeyPrompt, finishMasterPasswordPrompt, finishSshPasswordPrompt, invokeCommand, setError } from "../session";
 import { activeServer, state } from "../state";
 import { showToast } from "../toasts";
-import { loadActiveView, loadAdministrationTab, setCommandResults } from "../workspace";
+import { loadActiveView, loadAdministrationTab, setCommandResults, setView } from "../workspace";
 import { openComposeLogs } from "./containers";
 import { writeText } from "../clipboard";
+import { isParameterizedScript, parameterLabels, scriptArguments, scriptFiles, type ScriptRun } from "../saved-scripts";
 
 export async function copyText(value: string): Promise<void> {
   if (!value) return;
@@ -126,13 +127,98 @@ export async function runQuickAction(action: string): Promise<void> {
 }
 
 export async function saveCommandForm(form: HTMLFormElement): Promise<void> {
-  if (!state.activeServerId) return; const data = new FormData(form);
-  try { await invokeCommand("save_saved_command", { input: { id: state.editingCommand?.id, serverId: data.get("global") === "on" ? undefined : state.activeServerId, name: String(data.get("name") ?? ""), command: String(data.get("command") ?? "") } }); state.modal = null; state.editingCommand = null; await loadActiveView(); } catch (error) { setError(error); }
+  if (!state.activeServerId) return;
+  const data = new FormData(form);
+  const input = {
+    id: state.editingCommand?.id,
+    serverId: data.get("global") === "on" ? undefined : state.activeServerId,
+    name: String(data.get("name") ?? ""),
+    command: String(data.get("command") ?? ""),
+    parameters: parameterLabels(String(data.get("parameters") ?? "")),
+    acceptsPaths: data.get("acceptsPaths") === "on",
+  };
+  try {
+    await invokeCommand("save_saved_command", { input });
+    state.modal = null;
+    state.editingCommand = null;
+    await loadActiveView();
+  } catch (error) { setError(error); }
 }
 
 export async function runSavedCommand(id: string): Promise<void> {
-  if (!state.activeServerId) return; const item = state.savedCommands.find((command) => command.id === id); if (!item) return;
-  try { setCommandResults([await invokeCommand<CommandResult>("run_saved_command", { serverId: state.activeServerId, command: item.command })]); render(); } catch (error) { setError(error); }
+  const serverId = state.activeServerId;
+  const workspaceId = state.activeWorkspaceTabId;
+  const item = state.savedCommands.find(command => command.id === id);
+  if (!serverId || !item) return;
+  if (item.acceptsPaths) {
+    await setView("files");
+    if (serverId === state.activeServerId && workspaceId === state.activeWorkspaceTabId && state.activeView === "files") {
+      await openFileScript(undefined, item.id);
+    }
+    return;
+  }
+  if (isParameterizedScript(item)) {
+    openScriptRun([item]);
+    return;
+  }
+  try { setCommandResults([await invokeCommand<CommandResult>("run_saved_command", { serverId, command: item.command })]); render(); } catch (error) { setError(error); }
+}
+
+function openScriptRun(scripts: SavedCommand[], initialPath?: string): void {
+  const server = activeServer();
+  if (!server || !scripts.length || state.modal) return;
+  const host = server.host.includes(":") && !server.host.startsWith("[") ? `[${server.host}]` : server.host;
+  const destination = server.openSsh?.alias ?? `${server.username}@${host}:${server.port}`;
+  const files = scripts[0].acceptsPaths ? scriptFiles(state.remoteFiles, state.remoteFileSearch, initialPath) : [];
+  state.scriptRun = {
+    id: crypto.randomUUID(), serverId: server.id,
+    workspaceId: state.activeWorkspaceTabId, navigationVersion: state.navigationVersion,
+    target: `${server.name} · ${destination}`, scripts, files,
+    initialPath: files.find(file => file.path === initialPath)?.path,
+  };
+  state.modal = "script-run";
+  render();
+}
+
+export async function openFileScript(initialPath?: string, scriptId?: string): Promise<void> {
+  const serverId = state.activeServerId;
+  const navigationVersion = state.navigationVersion;
+  const path = state.remotePath;
+  if (!serverId || state.activeView !== "files") return;
+  try {
+    const scripts = await invokeCommand<SavedCommand[]>("get_saved_commands", { serverId });
+    if (state.navigationVersion !== navigationVersion || state.remotePath !== path || state.modal) return;
+    const matches = scripts.filter(script => script.acceptsPaths && (!scriptId || script.id === scriptId));
+    if (!matches.length) {
+      showToast(scriptId ? "That script no longer accepts paths." : "Save a command with “Accept remote paths” in Commands to use it here.", "info");
+      return;
+    }
+    openScriptRun(matches, initialPath);
+  } catch (error) { setError(error); }
+}
+
+function currentScriptWorkspace(run: ScriptRun): boolean {
+  return state.activeServerId === run.serverId && state.activeWorkspaceTabId === run.workspaceId
+    && state.navigationVersion === run.navigationVersion;
+}
+
+export async function submitScriptRunForm(form: HTMLFormElement): Promise<void> {
+  const run = state.scriptRun;
+  if (!run || state.modal !== "script-run" || form.dataset.connectionId !== run.id || !currentScriptWorkspace(run)) return;
+  const args = scriptArguments(form, run);
+  if (!args) return;
+  state.modal = null;
+  state.scriptRun = null;
+  render();
+  try {
+    const result = await invokeCommand<CommandResult>("run_saved_script", args);
+    if (currentScriptWorkspace(run)) { setCommandResults([result]); render(); }
+  } catch (error) {
+    if (!(error instanceof OperationCancelledError) && currentScriptWorkspace(run)) {
+      setCommandResults([{ serverId: run.serverId, serverName: run.target, stdout: "", stderr: "", exitCode: -1, error: errorText(error) }]);
+      render();
+    }
+  }
 }
 
 export async function deleteSavedCommand(id: string): Promise<void> {
@@ -181,6 +267,7 @@ export function closeModal(): void {
   state.modal = null;
   state.customThemeEditor = undefined;
   state.hostDetails = null;
+  state.scriptRun = null;
   state.composeScaleProject = null;
   state.renamingWorkspaceTabId = null;
   state.serviceDetails = null;

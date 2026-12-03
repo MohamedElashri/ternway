@@ -454,7 +454,7 @@ export interface ContainerExec { command: string; shell: string; }
 export interface FirewallSnapshot { provider?: string; enabled: boolean; rules: string[]; }
 export interface AuthorizedKey { id: string; kind: string; fingerprint: string; comment: string; key: string; }
 export interface SecuritySnapshot { updates: number; securityUpdates: number; rebootRequired: boolean; lastPackageUpdate?: string; kernelVersion: string; containerVersion?: string; containerUpdateAvailable: boolean; packageUpdatesAvailable: boolean; }
-export interface SavedCommand { id: string; serverId?: string; name: string; command: string; }
+export interface SavedCommand { id: string; serverId?: string; name: string; command: string; parameters?: string[]; acceptsPaths?: boolean; }
 export interface ServiceShortcut {
   id: string;
   serverId: string;

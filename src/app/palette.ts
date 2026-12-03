@@ -1,4 +1,5 @@
 import { icon } from "../icons";
+import { isParameterizedScript } from "./saved-scripts";
 // Command palette (Ghostty's toggle_command_palette, iTerm2's Open Quickly): fuzzy search over
 // terminal actions, open tabs in every workspace, saved servers and app actions. It is an overlay
 // outside `root`, so re-renders never touch it.
@@ -146,7 +147,7 @@ export function openPicker(placeholder: string, pickerItems: PaletteItem[]): voi
 async function loadSnippets(): Promise<void> {
   const snippets = await invoke<SavedCommand[]>("get_saved_commands", { serverId: state.activeServerId }).catch(() => []);
   if (backdrop.hidden || !snippets.length) return;
-  items = [...items, ...snippets.map((snippet): PaletteItem => ({
+  items = [...items, ...snippets.filter(snippet => !isParameterizedScript(snippet)).map((snippet): PaletteItem => ({
     title: snippet.name, detail: snippet.command, kind: "Snippet",
     run: () => { if (!pasteIntoFocused(snippet.command)) showToast("Open a terminal to insert the saved command.", "info"); },
   }))];

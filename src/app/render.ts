@@ -74,6 +74,7 @@ export function render(): void {
   const settingsFocus = settingsFocusKey(previousFocus);
   const previousConnectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
   const previousImportForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-import"]');
+  const previousScriptForm = root.querySelector<HTMLFormElement>('form[data-form="script-run"], form[data-form="command"]');
   const previousPasswordForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-password"]');
   const settingsPanel = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   const settingsScroll = settingsPanel ? { page: settingsPanel.dataset.settingsPagePanel, top: settingsPanel.scrollTop } : undefined;
@@ -106,6 +107,7 @@ export function render(): void {
   restoreConnectionForm(root, previousImportForm);
   const connectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
   if (connectionForm) syncFolderInheritance(connectionForm);
+  restoreConnectionForm(root, previousScriptForm);
   const nextSettings = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   if (nextSettings && settingsScroll && settingsScroll.page === nextSettings.dataset.settingsPagePanel) nextSettings.scrollTop = settingsScroll.top;
   root.querySelector(".settings-nav [aria-current='page']")?.scrollIntoView({ block: "nearest", inline: "nearest" });

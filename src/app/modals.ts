@@ -2,6 +2,7 @@ import { libraryProfilesContent } from "./library-profiles";
 import { gitLibraryContent } from "./git-library";
 import { renderShortcutDialogBody } from "./service-shortcuts-view";
 import { renderSshImportForm } from "./ssh-import";
+import { renderScriptRunForm } from "./saved-scripts";
 import { renderConfigEditor } from "./config-editor";
 import { renderSettingsPages, type SettingsPageContent } from "./settings-pages";
 
@@ -85,6 +86,11 @@ export function renderModal(): string {
   if (state.modal === "user-password") return renderUserPasswordModal();
   if (state.modal === "package-details") return renderPackageDetailsModal();
   if (state.modal === "command") return renderCommandModal();
+  if (state.modal === "script-run" && state.scriptRun) {
+    const run = state.scriptRun;
+    const title = run.scripts.length === 1 ? `Run ${escapeHtml(run.scripts[0].name)}` : "Run a saved script";
+    return renderModalShell(title, `Runs on ${escapeHtml(run.target)}`, renderScriptRunForm(run));
+  }
   if (state.modal === "tunnel") return renderTunnelModal();
   if (state.modal === "service-shortcuts") {
     const dialog = state.shortcutDialog;
@@ -213,7 +219,16 @@ export function renderPackageDetailsModal(): string {
 }
 
 export function renderCommandModal(): string {
-  return renderModalShell(state.editingCommand ? "Edit saved command" : "Save a command", "Named commands can belong to this server or be available everywhere.", `<form class="modal-body form-stack" data-form="command"><label class="field"><span>Name</span><input name="name" required value="${escapeHtml(state.editingCommand?.name ?? "")}" placeholder="Tail API logs"/></label><label class="field"><span>Command</span><textarea name="command" required rows="6" spellcheck="false" placeholder="journalctl -u api.service -f">${escapeHtml(state.editingCommand?.command ?? "")}</textarea></label><label class="favorite-check"><input type="checkbox" name="global" ${state.editingCommand && !state.editingCommand.serverId ? "checked" : ""}/><span></span>Available on every server</label><div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save command</button></div></form>`, "modal-small");
+  const command = state.editingCommand;
+  return renderModalShell(command ? "Edit saved command" : "Save a command", "", `<form class="modal-body form-stack" data-form="command" data-connection-id="${escapeHtml(command?.id ?? "new")}">
+    <label class="field"><span>Name</span><input name="name" required value="${escapeHtml(command?.name ?? "")}" placeholder="Show service status" /></label>
+    <label class="field"><span>Command or shell script</span><textarea name="command" required rows="6" spellcheck="false" placeholder="systemctl status nginx">${escapeHtml(command?.command ?? "")}</textarea></label>
+    <label class="field"><span>Parameter labels <small>Optional</small></span><textarea name="parameters" rows="3" spellcheck="false" placeholder="Service name">${escapeHtml(command?.parameters?.join("\n") ?? "")}</textarea><small class="field-hint">Add one label per line. The script receives values as <code>$1</code>, <code>$2</code>, and so on.</small></label>
+    <label class="favorite-check"><input type="checkbox" name="acceptsPaths" ${command?.acceptsPaths ? "checked" : ""} /><span></span>Accept remote paths from Files</label>
+    <p class="field-hint">Selected paths follow any parameter values in the script’s argument list. Scripts with arguments run using <code>sh</code>.</p>
+    <label class="favorite-check"><input type="checkbox" name="global" ${command && !command.serverId ? "checked" : ""}/><span></span>Available on every server</label>
+    <div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save command</button></div>
+  </form>`);
 }
 
 export function renderTunnelModal(): string {

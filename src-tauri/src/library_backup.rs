@@ -28,6 +28,7 @@ const TABLES: &[(&str,&str)] = &[
     ("password_references","server_id,reference_json"),
     ("import_origins","source_key,server_id,snapshot_json"),
     ("saved_commands","id,server_id,name,command"),
+    ("saved_command_inputs","command_id,labels_json,accepts_paths"),
     ("tunnels","id,server_id,name,kind,bind_host,bind_port,target_host,target_port"),
     ("service_shortcuts","id,server_id,name,target_host,target_port,scheme,path"),
 ];
@@ -77,6 +78,7 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_folder_inheritance".into()).or_default();
     backup.tables.entry("service_shortcuts".into()).or_default();
     backup.tables.entry("directory_bookmarks".into()).or_default();
+    backup.tables.entry("saved_command_inputs".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -160,6 +162,11 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
         let path = row[1].as_str().ok_or("Invalid directory bookmark path")?;
         let label = row[2].as_str().ok_or("Invalid directory bookmark name")?;
         crate::directory_bookmarks::validate(path, label)?;
+    }
+    for row in &backup.tables["saved_command_inputs"] {
+        let json = row[1].as_str().ok_or("Invalid saved script parameters")?;
+        let labels: Vec<String> = serde_json::from_str(json).map_err(|_| "Invalid saved script parameters")?;
+        crate::saved_script::parameters(&labels)?;
     }
     for row in &backup.tables["connection_folders"] {
         crate::connection_folders::normalize_path(row[0].as_str().ok_or("Invalid folder path")?)?;
