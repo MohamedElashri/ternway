@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { installTabNavigation, renderTerminalTab, renderWorkspaceTab, updateWorkspaceTabAppearance } from "../src/app/tab-view.ts";
+import { installTabMenus, itemsForTabActions, renderTabActions } from "../src/app/tab-menu.ts";
+import { remainingTab, tabsToClose } from "../src/app/tab-order.ts";
+import { installWorkspaceMenus } from "../src/app/workspace-menu.ts";
 
 test("Local and remote workspace tabs share structure with separate close buttons", () => {
   const document = new JSDOM(renderWorkspaceTab({id:'local',label:'Local',local:true,active:true}) + renderWorkspaceTab({id:'remote',label:'<script>unsafe</script>',active:false})).window.document;
@@ -63,4 +66,51 @@ test("clicking tab close controls never triggers rename", () => {
   assert.equal(renamed,0);
   root.querySelector('[role=tab]')!.dispatchEvent(new dom.window.MouseEvent('dblclick',{bubbles:true}));
   assert.equal(renamed,1); dom.window.close();
+});
+
+test("bulk close scopes and fallback selection use the displayed tab order", () => {
+  const order = ["local", "c", "a", "b"];
+  assert.deepEqual(tabsToClose(order, "a", "right"), ["b"]);
+  assert.deepEqual(tabsToClose(order, "a", "left"), ["local", "c"]);
+  assert.deepEqual(tabsToClose(order, "a", "others"), ["local", "c", "b"]);
+  assert.deepEqual(tabsToClose(order, "a", "all"), order);
+  assert.deepEqual(tabsToClose(order, "stale", "all"), []);
+  assert.equal(remainingTab(order, "a", new Set(["c", "b"])), "b");
+  assert.equal(remainingTab(order, "b", new Set(["local", "c"])), "c");
+  assert.equal(remainingTab(order, "b", new Set()), undefined);
+});
+
+test("tab menus act within their strip, exclude disabled items and restore keyboard focus", () => {
+  const workspace = ["local", "a", "c"].map((id, i) => renderWorkspaceTab({ id, label: id, local: i === 0, active: i === 0 })).join("");
+  const terminal = ["one", "two"].map((id, i) => renderTerminalTab({ id, paneId: id + "-pane", label: id, active: i === 1 })).join("");
+  const dom = new JSDOM(`<main><div class="workspace-tabs">${workspace}</div>${renderTabActions("workspace", true)}
+    <div class="terminal-tab-list">${terminal}</div>${renderTabActions("terminal", true)}</main>`);
+  const root = dom.window.document.querySelector("main")!;
+  const open = installWorkspaceMenus(root, button => itemsForTabActions(root, button));
+  const closed: [string, readonly string[]][] = [];
+  installTabMenus(root, open, {
+    workspace: { select: () => {}, rename: () => {}, close: async ids => { closed.push(["workspace", ids]); } },
+    terminal: { select: () => {}, rename: () => {}, close: async ids => { closed.push(["terminal", ids]); } },
+  });
+  const button = root.querySelector<HTMLButtonElement>('[data-tab-actions="terminal"]')!;
+  button.click();
+  const panel = root.querySelector('[role="menu"]')!;
+  assert.equal(panel.querySelector('[data-tab-command="right"]')?.getAttribute("aria-disabled"), "true");
+  assert.equal(panel.querySelectorAll('[data-tab-command="select"]').length, 2);
+  panel.querySelector<HTMLButtonElement>('[data-tab-command="right"]')!.click();
+  assert.deepEqual(closed, []);
+  const focused = dom.window.document.activeElement!;
+  focused.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(dom.window.document.activeElement, button);
+  assert.equal(root.querySelector('[role="menu"]'), null);
+  const target = root.querySelector<HTMLElement>('[data-workspace-tab="a"]')!;
+  target.dispatchEvent(new dom.window.MouseEvent("contextmenu", { button: 2, bubbles: true }));
+  target.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  assert.ok(root.querySelector('[role="menu"]'));
+  dom.window.document.activeElement!.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  target.focus();
+  target.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true }));
+  root.querySelector<HTMLButtonElement>('[data-tab-command="right"]')!.click();
+  assert.deepEqual(closed, [["workspace", ["c"]]]);
+  dom.window.close();
 });

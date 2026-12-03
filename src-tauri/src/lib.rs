@@ -10,11 +10,14 @@ mod secret_provider;
 mod vault_lock;
 mod disk;
 mod editor;
+mod directory_bookmarks;
 mod identities;
 mod interface_fonts;
+mod infrastructure;
 mod local_pty;
 mod desktop_windows;
 mod layout_files;
+mod launch_shortcuts;
 mod log_stream;
 mod models;
 mod openssh;
@@ -23,19 +26,25 @@ mod providers;
 mod pty_output;
 mod quick;
 mod remote_edit;
+mod remote_host;
 mod transfer_queue;
 mod connection_library;
 mod connection_folders;
+mod folder_defaults;
 mod connection_sidebar;
 mod library_backup;
+mod library_profiles;
 mod remote_fs;
 mod sftp_wire;
 mod remote_integration;
 mod ssh;
 mod ssh_config;
+mod saved_script;
 #[cfg(test)]
 mod ssh_test_fixture;
+mod service_shortcuts;
 mod storage;
+mod tailscale;
 mod terminal;
 mod tier3;
 mod tunnels;
@@ -43,6 +52,7 @@ mod update_support;
 mod window_geometry;
 mod terminal_window;
 mod ghostty;
+mod git_sync;
 mod desktop_clipboard;
 
 use log_stream::LogSessions;
@@ -278,6 +288,7 @@ fn get_state(state: State<'_, AppState>) -> Result<AppStateSnapshot, AppError> {
         servers: state.store.list_servers()?,
         connection_order: state.store.connection_order()?,
         connection_folders: state.store.connection_folders()?,
+        connection_folder_defaults: state.store.connection_folder_defaults()?,
         connection_folder_order: state.store.connection_folder_order()?,
         default_connection_folder: state.store.default_connection_folder()?,
         identities: state.store.list_identities()?,
@@ -326,9 +337,11 @@ fn set_connection_group(
     server_ids: Vec<String>,
     group_name: String,
 ) -> Result<(), AppError> {
+    let before = folder_defaults::capture_routes(&state.store)?;
     state.store.set_connection_group(&server_ids, &group_name)?;
+    let result = folder_defaults::finish_route_change(&state, before);
     let _ = app.emit("library-changed", ());
-    Ok(())
+    result
 }
 
 #[tauri::command(async)]
@@ -428,8 +441,8 @@ fn affected_server_ids(
 
 fn close_server_activity(state: &AppState, server_ids: &[String]) -> Result<(), AppError> {
     for server_id in server_ids {
-        for tunnel in state.store.list_tunnels(server_id)? {
-            tunnels::stop(&tunnel.id)?;
+        for id in state.store.tunnel_ids(Some(server_id))? {
+            tunnels::stop(&id)?;
         }
         log_stream::close_server(&state.log_streams, server_id);
         terminal::close_server(&state.terminals, server_id);
@@ -776,6 +789,18 @@ fn run_saved_command(
 }
 
 #[tauri::command(async)]
+fn run_saved_script(
+    state: State<'_, AppState>,
+    server_id: String,
+    command_id: String,
+    values: Vec<String>,
+    paths: Vec<String>,
+    operation_id: Option<String>,
+) -> Result<CommandResult, AppError> {
+    Ok(saved_script::run(&state.store, &server_id, &command_id, &values, &paths, operation_id.as_deref())?)
+}
+
+#[tauri::command(async)]
 fn get_tunnels(
     state: State<'_, AppState>,
     server_id: String,
@@ -877,6 +902,22 @@ fn get_server_capabilities(
         operation_id.as_deref(),
         |client, _| ssh::detect_capabilities(client),
     )?)
+}
+
+#[tauri::command(async)]
+fn refresh_remote_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server_id: String,
+    if_stale: bool,
+    public_ip: bool,
+    operation_id: Option<String>,
+) -> Result<Option<remote_host::HostInfo>, AppError> {
+    let info = remote_host::refresh(&state.store, &server_id, if_stale, public_ip, operation_id.as_deref())?;
+    if info.is_some() {
+        let _ = app.emit("library-changed", ());
+    }
+    Ok(info)
 }
 
 #[tauri::command(async)]
@@ -1343,8 +1384,8 @@ fn shared_ssh_ready(state: State<'_, AppState>, server_id: String) -> Result<boo
 fn disconnect_server(state: State<'_, AppState>, server_id: String) -> Result<(), AppError> {
     // Explicit disconnect also closes independent forwarding sessions for this profile.
     // Tunnel definitions remain saved and can be started again later.
-    for tunnel in state.store.list_tunnels(&server_id)? {
-        tunnels::stop(&tunnel.id)?;
+    for id in state.store.tunnel_ids(Some(&server_id))? {
+        tunnels::stop(&id)?;
     }
     log_stream::close_server(&state.log_streams, &server_id);
     terminal::close_server(&state.terminals, &server_id);
@@ -1409,7 +1450,7 @@ fn load_session(app: AppHandle, window: tauri::WebviewWindow) -> Result<Option<S
 }
 
 fn workspace_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_local_data_dir().map(|p| p.join("workspaces")).map_err(|e| e.to_string())
+    Ok(library_profiles::data_path(app).join("workspaces"))
 }
 #[tauri::command(async)]
 fn list_workspaces(app: AppHandle) -> Result<layout_files::WorkspaceList, AppError> { Ok(layout_files::list(&workspace_directory(&app)?)?) }
@@ -1503,6 +1544,18 @@ fn open_in_editor(
         return Ok(None);
     }
     Ok(Some(editor::login_shell_command(&invocation)))
+}
+
+/// Launches the configured host and folder via VS Code's Remote - SSH extension.
+#[tauri::command(async)]
+fn open_remote_directory_in_vscode(
+    state: State<'_, AppState>,
+    server_id: String,
+    path: String,
+) -> Result<(), AppError> {
+    let profile = state.store.get_server(&server_id)?;
+    editor::open_remote_directory_in_vscode(&profile, &path)?;
+    Ok(())
 }
 
 /// Which of the candidate paths (relative to `base`, or `~/...`) are existing files.
@@ -1838,6 +1891,9 @@ pub fn run() {
     tauri::Builder::default()
         // First, so a second launch reaches the running app instead of starting another.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if launch_shortcuts::receive(app, &argv) {
+                return;
+            }
             if argv.iter().any(|argument| argument == quick::TOGGLE_FLAG) {
                 quick::toggle(app);
             } else if let Some(window) = desktop_windows::focused(app) {
@@ -1852,6 +1908,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(launch_shortcuts::LaunchQueue::default())
         .manage(config::ConfigWatcher::default())
         .manage(ghostty::EngineService::default())
         .manage(remote_edit::RemoteEdits::default())
@@ -1930,7 +1987,10 @@ pub fn run() {
                     let _ = window.emit_to(window.label(), event_name, ());
                 }
             });
-            let data_dir = app.path().app_local_data_dir()?;
+            let profiles = library_profiles::LibraryProfiles::open(app.path().app_local_data_dir()?)
+                .map_err(std::io::Error::other)?;
+            let data_dir = profiles.active_path();
+            app.manage(profiles);
             if let Err(error) = local_pty::install_shell_integration(&data_dir) {
                 eprintln!("ternway shell integration unavailable: {error}");
             }
@@ -1947,6 +2007,7 @@ pub fn run() {
                     window.show()?;
                 }
             }
+            launch_shortcuts::receive(app.handle(), &std::env::args().collect::<Vec<_>>());
             if quick_only {
                 match config::load(app.handle(), &app.state::<config::ConfigWatcher>()) {
                     Ok(config) => quick::configure(quick::QuickConfig::from_entries(&config.entries)),
@@ -1970,11 +2031,20 @@ pub fn run() {
             change_master_password,
             reset_credentials,
             get_state,
+            library_profiles::get_library_profiles,
+            library_profiles::save_library_profile,
+            library_profiles::switch_library_profile,
+            launch_shortcuts::create_launch_shortcut,
+            launch_shortcuts::take_launch_shortcuts,
             connection_sidebar::get_connection_library,
             connection_library::import_connection,
             connection_library::inspect_import_source,
+            tailscale::list_tailscale_peers,
+            tailscale::import_tailscale_peers,
             connection_library::bulk_connection_metadata,
             library_backup::export_library_backup,
+            git_sync::preview_git_library,
+            git_sync::sync_git_library,
             library_backup::preview_library_backup,
             library_backup::restore_library_backup,
             save_server,
@@ -1986,6 +2056,7 @@ pub fn run() {
             connection_folders::create_connection_folder,
             connection_folders::rename_connection_folder,
             connection_folders::delete_connection_folder,
+            folder_defaults::save_folder_defaults,
             read_ssh_config,
             create_identity,
             find_onepassword_agent,
@@ -2003,6 +2074,7 @@ pub fn run() {
             replace_host_key,
             accept_host_key,
             get_dashboard,
+            refresh_remote_host,
             get_server_capabilities,
             get_disk_snapshot,
             get_disk_varlog,
@@ -2022,6 +2094,8 @@ pub fn run() {
             account_action,
             reset_user_password,
             get_compose_projects,
+            infrastructure::discover_proxmox,
+            infrastructure::discover_kubernetes,
             compose_action,
             get_firewall,
             firewall_action,
@@ -2033,6 +2107,13 @@ pub fn run() {
             save_saved_command,
             delete_saved_command,
             run_saved_command,
+            service_shortcuts::get_service_shortcuts,
+            service_shortcuts::save_service_shortcut,
+            service_shortcuts::open_service_shortcut,
+            service_shortcuts::open_desktop_shortcut,
+            service_shortcuts::stop_service_shortcut,
+            service_shortcuts::delete_service_shortcut,
+            run_saved_script,
             get_tunnels,
             save_tunnel,
             delete_tunnel,
@@ -2052,6 +2133,9 @@ pub fn run() {
             close_log_stream,
             get_ports,
             list_remote_files,
+            directory_bookmarks::list_directory_bookmarks,
+            directory_bookmarks::set_directory_bookmark,
+            open_remote_directory_in_vscode,
             read_remote_file,
             write_remote_file,
             remote_file_action,

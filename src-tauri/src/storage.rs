@@ -43,6 +43,7 @@ impl Store {
                 return Err("Connection no longer exists; no groups were changed".into());
             }
         }
+        crate::folder_defaults::validate_routes(&transaction)?;
         transaction.commit().map_err(|e| e.to_string())
     }
 
@@ -137,12 +138,36 @@ impl Store {
         schema
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS connection_order (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, position INTEGER NOT NULL);
+                 CREATE TABLE IF NOT EXISTS directory_bookmarks (
+                     server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                     path TEXT NOT NULL,
+                     label TEXT NOT NULL,
+                     PRIMARY KEY (server_id, path)
+                 );
+                 CREATE TABLE IF NOT EXISTS saved_command_inputs (
+                     command_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_commands(id) ON DELETE CASCADE,
+                     labels_json TEXT NOT NULL DEFAULT '[]',
+                     accepts_paths INTEGER NOT NULL DEFAULT 0 CHECK (accepts_paths IN (0,1))
+                 );
                  CREATE TABLE IF NOT EXISTS connection_folders (path TEXT PRIMARY KEY NOT NULL);
+                 CREATE TABLE IF NOT EXISTS connection_folder_defaults (path TEXT PRIMARY KEY NOT NULL, defaults_json TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS connection_folder_inheritance (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, flags_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_folder_order (path TEXT PRIMARY KEY NOT NULL REFERENCES connection_folders(path) ON DELETE CASCADE, position INTEGER NOT NULL);
                  CREATE TABLE IF NOT EXISTS library_preferences (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS import_origins (source_key TEXT PRIMARY KEY NOT NULL, server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, snapshot_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS restore_marker (token TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS service_shortcuts (
+                     id TEXT PRIMARY KEY NOT NULL,
+                     server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                     name TEXT NOT NULL,
+                     target_host TEXT NOT NULL,
+                     target_port INTEGER NOT NULL CHECK(target_port BETWEEN 1 AND 65535),
+                     scheme TEXT NOT NULL CHECK(scheme IN ('http','https','rdp','vnc')),
+                     path TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS service_shortcuts_server ON service_shortcuts(server_id);
                  CREATE TABLE IF NOT EXISTS password_references (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, reference_json TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS remote_host_details (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, details_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_appearance (
                      server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
                      label TEXT,
@@ -154,6 +179,26 @@ impl Store {
         );",
             )
             .map_err(|e| format!("Could not initialize OpenSSH connections: {e}"))?;
+        let shortcuts_schema: String = schema.query_row(
+            "SELECT sql FROM sqlite_master WHERE name='service_shortcuts'", [], |row| row.get(0),
+        ).map_err(|error| error.to_string())?;
+        if !shortcuts_schema.contains("'rdp'") {
+            schema.execute_batch(
+                "ALTER TABLE service_shortcuts RENAME TO service_shortcuts_web;
+                 CREATE TABLE service_shortcuts (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    target_host TEXT NOT NULL,
+                    target_port INTEGER NOT NULL CHECK(target_port BETWEEN 1 AND 65535),
+                    scheme TEXT NOT NULL CHECK(scheme IN ('http','https','rdp','vnc')),
+                    path TEXT NOT NULL
+                 );
+                 INSERT INTO service_shortcuts SELECT * FROM service_shortcuts_web;
+                 DROP TABLE service_shortcuts_web;
+                 CREATE INDEX service_shortcuts_server ON service_shortcuts(server_id);"
+            ).map_err(|error| format!("Could not upgrade service shortcuts: {error}"))?;
+        }
         schema
             .commit()
             .map_err(|e| format!("Could not commit connection storage initialization: {e}"))?;
@@ -189,6 +234,9 @@ impl Store {
 
     pub fn delete_identity(&self, id: &str) -> Result<(), String> {
         let db = self.connection.lock().map_err(|e| e.to_string())?;
+        if crate::folder_defaults::entries(&db)?.values().any(|defaults| defaults.identity_id.as_deref() == Some(id)) {
+            return Err("Remove this SSH identity from folder defaults before deleting it".into());
+        }
         crate::identities::delete(&db, id)
     }
 
@@ -307,54 +355,26 @@ impl Store {
             .connection
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        let mut statement = connection
-            .prepare(
-                "SELECT id, name, host, username, port, auth_method, key_path, group_name,
-                        tags_json, favorite, created_at, updated_at, last_connected_at,
-                        jump_host_id,
-                        COALESCE((SELECT notes FROM server_notes WHERE server_id = servers.id), ''),
-                        (SELECT identity_id FROM connection_identities WHERE server_id = servers.id),
-                        (SELECT reference_json FROM openssh_connections WHERE server_id = servers.id),
-                        (SELECT reference_json FROM password_references WHERE server_id = servers.id),
-                        connection_appearance.label, connection_appearance.accent
-                 FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id = servers.id
-                 ORDER BY favorite DESC, name COLLATE NOCASE ASC",
-            )
-            .map_err(|error| format!("Could not read servers: {error}"))?;
-        let rows = statement
-            .query_map([], row_to_server)
-            .map_err(|error| format!("Could not read servers: {error}"))?;
-        rows.map(|row| row.map_err(|error| format!("Could not decode server: {error}")))
-            .collect()
+        list_servers_in(&connection)
     }
 
     pub fn get_server(&self, id: &str) -> Result<ServerProfile, String> {
-        let connection = self
-            .connection
-            .lock()
-            .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        connection
-            .query_row(
-                "SELECT id, name, host, username, port, auth_method, key_path, group_name,
-                        tags_json, favorite, created_at, updated_at, last_connected_at,
-                        jump_host_id,
-                        COALESCE((SELECT notes FROM server_notes WHERE server_id = servers.id), ''),
-                        (SELECT identity_id FROM connection_identities WHERE server_id = servers.id),
-                        (SELECT reference_json FROM openssh_connections WHERE server_id = servers.id),
-                        (SELECT reference_json FROM password_references WHERE server_id = servers.id),
-                        connection_appearance.label, connection_appearance.accent
-                 FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id = servers.id
-                 WHERE id = ?1",
-                [id],
-                row_to_server,
-            )
-            .optional()
-            .map_err(|error| format!("Could not read server: {error}"))?
-            .ok_or_else(|| "That server no longer exists".to_string())
+        let connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let mut profile = connection.query_row(
+            &format!("{SERVER_COLUMNS} WHERE servers.id=?1"), [id], row_to_server,
+        ).optional().map_err(|error| format!("Could not read server: {error}"))?
+            .ok_or("That server no longer exists")?;
+        crate::folder_defaults::apply(&connection, std::slice::from_mut(&mut profile))?;
+        Ok(profile)
     }
 
     pub fn save_server(&self, draft: &ServerDraft) -> Result<ServerProfile, String> {
         let _mutation = self.mutation_lock.lock().map_err(|e| e.to_string())?;
+        self.save_server_locked(draft)
+    }
+
+    /// The caller holds mutation_lock across this write and any preceding checks.
+    pub(crate) fn save_server_locked(&self, draft: &ServerDraft) -> Result<ServerProfile, String> {
         let name = required(&draft.name, "server name")?;
         let appearance = draft.appearance.as_ref().map(ConnectionAppearance::normalized).transpose()?;
         if let Some(reference) = &draft.password_reference {
@@ -387,11 +407,18 @@ impl Store {
         } else {
             required(&draft.host, "host")?
         };
+        let group = draft.group_name.as_deref().filter(|value| !value.trim().is_empty())
+            .map(crate::connection_folders::normalize_path).transpose()?;
+        let inheritance = draft.folder_inheritance.for_auth(&draft.auth_method);
+        let defaults = if inheritance.is_empty() {
+            crate::folder_defaults::FolderDefaults::default()
+        } else {
+            crate::folder_defaults::effective(&self.connection_folder_defaults()?, group.as_deref())
+        };
+        let inherited_identity = defaults.identity_id.as_deref().filter(|id| inheritance.identity && !id.is_empty());
         let identity = if draft.auth_method == AuthMethod::SshAgent {
             let identity = self.resolve_identity(
-                draft
-                    .identity_id
-                    .as_deref()
+                draft.identity_id.as_deref().or(inherited_identity)
                     .ok_or("Choose an SSH agent identity")?,
             )?;
             if identity.provider != crate::identities::IdentityProvider::SshAgent {
@@ -408,6 +435,7 @@ impl Store {
                 identity
                     .as_ref()
                     .map(|i| i.username.as_str())
+                    .or(defaults.username.as_deref().filter(|_| inheritance.username && draft.username.trim().is_empty()))
                     .unwrap_or(&draft.username),
                 "username",
             )?
@@ -422,12 +450,12 @@ impl Store {
             .clone()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| Uuid::new_v4().to_string());
-        let jump_host_id = draft
-            .jump_host_id
-            .as_deref()
+        let jump_host_id = if inheritance.bastion { None } else { draft.jump_host_id.as_deref() }
             .map(str::trim)
             .filter(|value| !value.is_empty());
-        self.validate_jump_host(&id, jump_host_id)?;
+        self.validate_jump_host(&id, if inheritance.bastion {
+            defaults.jump_host_id.as_deref().filter(|id| !id.is_empty())
+        } else { jump_host_id })?;
         let existing = self.get_server(&id).ok();
         let created_at = existing
             .as_ref()
@@ -475,8 +503,6 @@ impl Store {
         let tx = connection
             .unchecked_transaction()
             .map_err(|e| e.to_string())?;
-        let group = draft.group_name.as_deref().filter(|value| !value.trim().is_empty())
-            .map(crate::connection_folders::normalize_path).transpose()?;
         if let Some(group) = &group { crate::connection_folders::ensure_folders(&tx, group)?; }
         tx.execute(
             "INSERT INTO servers
@@ -515,6 +541,12 @@ impl Store {
             ],
         )
         .map_err(|error| format!("Could not save server: {error}"))?;
+        if existing.as_ref().is_some_and(|server| {
+            server.host != host || server.port != port || server.username != username
+                || server.jump_host_id.as_deref() != jump_host_id || server.open_ssh != open_ssh
+        }) {
+            clear_host_details(&tx, &id)?;
+        }
         if let Some(appearance) = appearance {
             if let Some(appearance) = appearance {
                 tx.execute(
@@ -535,6 +567,7 @@ impl Store {
             )
             .map_err(|error| format!("Could not save server notes: {error}"))?;
         crate::identities::assign(&tx, &id, identity.as_ref().map(|i| i.id.as_str()))?;
+        crate::folder_defaults::write_inheritance(&tx, &id, inheritance)?;
         if let Some(reference) = &open_ssh {
             tx.execute(
                 "INSERT INTO openssh_connections (server_id, reference_json) VALUES (?1, ?2)
@@ -555,6 +588,10 @@ impl Store {
             tx.execute("DELETE FROM password_references WHERE server_id=?1", [&id])
                 .map_err(|e| e.to_string())?;
         }
+        if draft.auth_method == AuthMethod::OpenSsh {
+            crate::folder_defaults::validate_references(&tx)?;
+        }
+        crate::folder_defaults::validate_routes(&tx)?;
         tx.commit().map_err(|e| e.to_string())?;
         drop(connection);
 
@@ -605,6 +642,22 @@ impl Store {
         }
     }
 
+    pub fn clear_route_observations(&self, server_ids: &[String]) -> Result<(), String> {
+        if server_ids.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let transaction = connection.transaction().map_err(|error| error.to_string())?;
+        {
+            let mut statement = transaction.prepare("DELETE FROM remote_host_details WHERE server_id=?1")
+                .map_err(|error| error.to_string())?;
+            for id in server_ids {
+                statement.execute([id]).map_err(|error| error.to_string())?;
+            }
+        }
+        transaction.commit().map_err(|error| error.to_string())
+    }
+
     pub fn rename_server(&self, id: &str, name: &str) -> Result<ServerProfile, String> {
         let name = required(name, "server name")?;
         let now = Utc::now().to_rfc3339();
@@ -627,15 +680,21 @@ impl Store {
 
     pub fn delete_server(&self, id: &str) -> Result<(), String> {
         let _mutation = self.mutation_lock.lock().map_err(|e| e.to_string())?;
-        self.credentials.remove_server(id)?;
-        self.forget_session_password(id);
         let connection = self
             .connection
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        connection
+        if crate::folder_defaults::entries(&connection)?.values().any(|defaults| defaults.jump_host_id.as_deref() == Some(id)) {
+            return Err("Remove this connection from folder bastion defaults before deleting it".into());
+        }
+        self.credentials.remove_server(id)?;
+        self.forget_session_password(id);
+        let tx = connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        clear_host_details(&tx, id)?;
+        tx
             .execute("DELETE FROM servers WHERE id = ?1", [id])
             .map_err(|error| format!("Could not delete server: {error}"))?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -654,6 +713,7 @@ impl Store {
             key_path: source.key_path,
             jump_host_id: source.jump_host_id,
             group_name: source.group_name,
+            folder_inheritance: source.folder_inheritance,
             tags: source.tags,
             appearance: source.appearance,
             notes: source.notes,
@@ -703,7 +763,9 @@ impl Store {
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
         let mut statement = connection.prepare(
-            "SELECT id, server_id, name, command FROM saved_commands WHERE server_id IS NULL OR server_id = ?1 ORDER BY name COLLATE NOCASE"
+            "SELECT id, server_id, name, command, COALESCE(labels_json, '[]'), COALESCE(accepts_paths, 0)
+             FROM saved_commands LEFT JOIN saved_command_inputs ON command_id = saved_commands.id
+             WHERE server_id IS NULL OR server_id = ?1 ORDER BY name COLLATE NOCASE"
         ).map_err(|error| format!("Could not read saved commands: {error}"))?;
         let rows = statement
             .query_map([server_id], |row| {
@@ -712,6 +774,9 @@ impl Store {
                     server_id: row.get(1)?,
                     name: row.get(2)?,
                     command: row.get(3)?,
+                    parameters: serde_json::from_str(&row.get::<_, String>(4)?).map_err(|error|
+                        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(error)))?,
+                    accepts_paths: row.get(5)?,
                 })
             })
             .map_err(|error| format!("Could not read saved commands: {error}"))?;
@@ -728,6 +793,8 @@ impl Store {
         if command.len() > 20_000 {
             return Err("Saved commands are limited to 20 KB".to_string());
         }
+        let parameters = crate::saved_script::parameters(&input.parameters)?;
+        let labels_json = serde_json::to_string(&parameters).map_err(|error| error.to_string())?;
         if let Some(server_id) = input.server_id.as_deref() {
             self.get_server(server_id)?;
         }
@@ -736,19 +803,28 @@ impl Store {
             .clone()
             .filter(|id| !id.trim().is_empty())
             .unwrap_or_else(|| Uuid::new_v4().to_string());
-        let connection = self
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        connection.execute(
+        let tx = connection.transaction().map_err(|error| error.to_string())?;
+        tx.execute(
             "INSERT INTO saved_commands(id, server_id, name, command) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, command=excluded.command",
             params![id, input.server_id, name, command],
         ).map_err(|error| format!("Could not save command: {error}"))?;
+        tx.execute(
+            "INSERT INTO saved_command_inputs (command_id, labels_json, accepts_paths) VALUES (?1, ?2, ?3)
+             ON CONFLICT(command_id) DO UPDATE SET labels_json = excluded.labels_json, accepts_paths = excluded.accepts_paths",
+            params![id, labels_json, input.accepts_paths],
+        ).map_err(|error| format!("Could not save script inputs: {error}"))?;
+        tx.commit().map_err(|error| error.to_string())?;
         Ok(crate::models::SavedCommand {
             id,
             server_id: input.server_id.clone(),
             name,
             command,
+            parameters,
+            accepts_paths: input.accepts_paths,
         })
     }
 
@@ -768,8 +844,15 @@ impl Store {
     pub fn tunnel_ids(&self, server_id: Option<&str>) -> Result<Vec<String>, String> {
         let connection = self.connection.lock().map_err(|e| e.to_string())?;
         let (query, parameters) = match server_id {
-            Some(id) => ("SELECT id FROM tunnels WHERE server_id = ?1", vec![id]),
-            None => ("SELECT id FROM tunnels", vec![]),
+            Some(id) => (
+                "SELECT id FROM tunnels WHERE server_id = ?1
+                 UNION ALL SELECT 'browser-service:' || id FROM service_shortcuts WHERE server_id = ?1",
+                vec![id],
+            ),
+            None => (
+                "SELECT id FROM tunnels UNION ALL SELECT 'browser-service:' || id FROM service_shortcuts",
+                vec![],
+            ),
         };
         let mut statement = connection
             .prepare(query)
@@ -887,6 +970,28 @@ fn required(value: &str, label: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
+const SERVER_COLUMNS: &str = "SELECT servers.id, name, host, username, port, auth_method, key_path, group_name,
+    tags_json, favorite, created_at, updated_at, last_connected_at, jump_host_id,
+    COALESCE((SELECT notes FROM server_notes WHERE server_id=servers.id), ''),
+    (SELECT identity_id FROM connection_identities WHERE server_id=servers.id),
+    (SELECT reference_json FROM openssh_connections WHERE server_id=servers.id),
+    (SELECT reference_json FROM password_references WHERE server_id=servers.id),
+    connection_appearance.label, connection_appearance.accent,
+    (SELECT flags_json FROM connection_folder_inheritance WHERE server_id=servers.id),
+    remote_host_details.details_json
+    FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id=servers.id
+                 LEFT JOIN remote_host_details ON remote_host_details.server_id=servers.id";
+
+pub(crate) fn list_servers_in(db: &Connection) -> Result<Vec<ServerProfile>, String> {
+    let mut statement = db.prepare(&format!("{SERVER_COLUMNS} ORDER BY favorite DESC, name COLLATE NOCASE ASC"))
+        .map_err(|error| format!("Could not read servers: {error}"))?;
+    let rows = statement.query_map([], row_to_server).map_err(|error| format!("Could not read servers: {error}"))?;
+    let mut profiles = rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|error| format!("Could not decode server: {error}"))?;
+    crate::folder_defaults::apply(db, &mut profiles)?;
+    Ok(profiles)
+}
+
 fn row_to_server(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServerProfile> {
     let auth_method: String = row.get(5)?;
     let tags_json: String = row.get(8)?;
@@ -933,6 +1038,11 @@ fn row_to_server(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServerProfile> {
         },
         key_path: row.get(6)?,
         group_name: row.get(7)?,
+        folder_inheritance: row.get::<_, Option<String>>(20)?.map(|value| {
+            serde_json::from_str(&value).map_err(|error| rusqlite::Error::FromSqlConversionFailure(
+                20, rusqlite::types::Type::Text, Box::new(error),
+            ))
+        }).transpose()?.unwrap_or_default(),
         tags: serde_json::from_str(&tags_json).unwrap_or_default(),
         appearance: (appearance.label.is_some() || appearance.accent.is_some()).then_some(appearance),
         jump_host_id: row.get(13)?,
@@ -941,7 +1051,18 @@ fn row_to_server(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServerProfile> {
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
         last_connected_at: row.get(12)?,
+        host_info: row.get::<_, Option<String>>(21)?.and_then(|json| serde_json::from_str(&json).ok()),
     })
+}
+
+fn clear_host_details(db: &Connection, server_id: &str) -> Result<(), String> {
+    db.execute(
+        "WITH RECURSIVE routed(id) AS (
+           SELECT ?1 UNION SELECT servers.id FROM servers JOIN routed ON servers.jump_host_id = routed.id
+         ) DELETE FROM remote_host_details WHERE server_id IN (SELECT id FROM routed)",
+        [server_id],
+    ).map_err(|e| format!("Could not clear previous host details: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]

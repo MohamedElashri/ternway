@@ -9,14 +9,17 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 const TABLES: &[(&str,&str)] = &[
     ("identities","id,name,username,provider,reference"),
     ("servers","id,name,host,username,port,auth_method,key_path,group_name,tags_json,favorite,created_at,updated_at,last_connected_at,jump_host_id"),
     ("server_notes","server_id,notes,updated_at"),
+    ("directory_bookmarks","server_id,path,label"),
     ("connection_appearance","server_id,label,accent"),
     ("connection_folders","path"),
+    ("connection_folder_defaults","path,defaults_json"),
+    ("connection_folder_inheritance","server_id,flags_json"),
     ("connection_order","server_id,position"),
     ("connection_folder_order","path,position"),
     ("library_preferences","name,value"),
@@ -25,7 +28,9 @@ const TABLES: &[(&str,&str)] = &[
     ("password_references","server_id,reference_json"),
     ("import_origins","source_key,server_id,snapshot_json"),
     ("saved_commands","id,server_id,name,command"),
+    ("saved_command_inputs","command_id,labels_json,accepts_paths"),
     ("tunnels","id,server_id,name,kind,bind_host,bind_port,target_host,target_port"),
+    ("service_shortcuts","id,server_id,name,target_host,target_port,scheme,path"),
 ];
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -69,6 +74,11 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_folder_order".into()).or_default();
     backup.tables.entry("library_preferences".into()).or_default();
     backup.tables.entry("connection_appearance".into()).or_default();
+    backup.tables.entry("connection_folder_defaults".into()).or_default();
+    backup.tables.entry("connection_folder_inheritance".into()).or_default();
+    backup.tables.entry("service_shortcuts".into()).or_default();
+    backup.tables.entry("directory_bookmarks".into()).or_default();
+    backup.tables.entry("saved_command_inputs".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -124,7 +134,7 @@ fn dump(db: &Connection, vault: Option<Vec<u8>>) -> Result<Backup, String> {
     })
 }
 fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
-    db.execute_batch("PRAGMA defer_foreign_keys=ON; DELETE FROM servers; DELETE FROM identities; DELETE FROM saved_commands; DELETE FROM tunnels; DELETE FROM connection_folder_order; DELETE FROM connection_folders; DELETE FROM library_preferences;").map_err(|e|e.to_string())?;
+    db.execute_batch("PRAGMA defer_foreign_keys=ON; DELETE FROM servers; DELETE FROM identities; DELETE FROM saved_commands; DELETE FROM tunnels; DELETE FROM connection_folder_order; DELETE FROM connection_folder_defaults; DELETE FROM connection_folders; DELETE FROM library_preferences;").map_err(|e|e.to_string())?;
     for (table, columns) in TABLES {
         let params = (1..=columns.split(',').count())
             .map(|n| format!("?{n}"))
@@ -148,9 +158,21 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
                 .map_err(|_| format!("Invalid or conflicting entries in backup {table}"))?;
         }
     }
+    for row in &backup.tables["directory_bookmarks"] {
+        let path = row[1].as_str().ok_or("Invalid directory bookmark path")?;
+        let label = row[2].as_str().ok_or("Invalid directory bookmark name")?;
+        crate::directory_bookmarks::validate(path, label)?;
+    }
+    for row in &backup.tables["saved_command_inputs"] {
+        let json = row[1].as_str().ok_or("Invalid saved script parameters")?;
+        let labels: Vec<String> = serde_json::from_str(json).map_err(|_| "Invalid saved script parameters")?;
+        crate::saved_script::parameters(&labels)?;
+    }
     for row in &backup.tables["connection_folders"] {
         crate::connection_folders::normalize_path(row[0].as_str().ok_or("Invalid folder path")?)?;
     }
+    crate::folder_defaults::validate_references(db)?;
+    crate::folder_defaults::validate_routes(db)?;
     for row in &backup.tables["connection_appearance"] {
         let option = |value: &serde_json::Value| {
             if value.is_null() {
@@ -166,6 +188,14 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
         if appearance.normalized()?.as_ref() != Some(&appearance) {
             return Err("Invalid connection appearance in backup".into());
         }
+    }
+    for row in &backup.tables["service_shortcuts"] {
+        let field = |index: usize| row[index].as_str().ok_or("Invalid service shortcut field");
+        crate::service_shortcuts::validate(
+            field(0)?, field(2)?, field(3)?,
+            row[4].as_u64().and_then(|port| u16::try_from(port).ok()).ok_or("Invalid service shortcut port")?,
+            field(5)?, field(6)?,
+        )?;
     }
     for row in &backup.tables["password_references"] {
         let reference: crate::secret_provider::PasswordReference =
@@ -317,10 +347,7 @@ pub fn restore_library_backup(
     if crate::remote_edit::has_active(&edits) {
         return Err("Close active remote-file editors before restoring the library; unsaved copies remain recoverable".to_string().into());
     }
-    let recovery = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
+    let recovery = crate::library_profiles::data_path(&app)
         .join("backups")
         .join(format!("before-restore-{}.json", uuid::Uuid::new_v4()));
     queue.restore_library(|| {
@@ -355,6 +382,7 @@ mod tests {
         backup.tables.remove("connection_folders");
         backup.tables.remove("connection_order");
         backup.tables.remove("connection_appearance");
+        backup.tables.remove("service_shortcuts");
         std::fs::write(&path, serde_json::to_vec(&backup).unwrap()).unwrap();
         let (_, checksum) = read(&path).unwrap();
         store.create_connection_folder("RemoveOnRestore").unwrap();

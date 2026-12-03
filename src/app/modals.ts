@@ -1,9 +1,15 @@
+import { libraryProfilesContent } from "./library-profiles";
+import { gitLibraryContent } from "./git-library";
+import { renderShortcutDialogBody } from "./service-shortcuts-view";
 import { renderSshImportForm } from "./ssh-import";
+import { renderScriptRunForm } from "./saved-scripts";
+import { renderTailscaleImportForm } from "./tailscale-import";
 import { renderConfigEditor } from "./config-editor";
 import { renderSettingsPages, type SettingsPageContent } from "./settings-pages";
 
-import { renderThemePicker } from "./theme-picker";
-import { themePreset } from "./theme-presets";
+import { renderAppearance } from "./appearance-view";
+import { hostDetailsRestriction } from "./host-details";
+import { renderRemoteHostContent } from "./host-details-view";
 import { libraryToolsContent } from "./library-tools";
 import { workspaceLibraryContent } from "./workspace-library";
 import { renderAboutContent } from "./about";
@@ -13,10 +19,9 @@ import { escapeHtml, formatBytes } from "./format";
 import { render } from "./render";
 import { enhanceSelects } from "./select-controls";
 import { renderUpdateSection } from "./updater";
-import { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS, platform, root, state } from "./state";
+import { platform, root, state } from "./state";
 import { focusModal } from "./modal-state";
-import { currentInterfaceFont, renderInterfaceFontSelect } from "./interface-font";
-import { appearanceSelection, INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_TEXT_SIZES, selectedAppearanceThemes, type AppearanceField } from "./interface-preferences";
+import { effectiveFolderDefaults, folderDefaultsContent, renderFolderInheritance, syncFolderInheritance } from "./folder-defaults";
 import { CONNECTION_ACCENTS } from "./connection-appearance";
 
 export function renderAppDialog(): string {
@@ -53,9 +58,13 @@ export function finishAppDialog(value: boolean): void {
 }
 
 export function renderModal(): string {
+  if (state.modal === "folder-defaults") return renderModalShell("Folder defaults", escapeHtml(state.defaultsFolderPath || state.snapshot.defaultConnectionFolder || "Default"), folderDefaultsContent(), "modal-small");
+  if (state.modal === "library-profiles") return renderModalShell("Connection libraries", "", libraryProfilesContent(), "modal-library-profiles");
+  if (state.modal === "git-library") return renderModalShell("Git library sync", "", gitLibraryContent(), "modal-git-library");
   if (state.modal === "library-tools") return renderModalShell("Connection library", "Organize, back up and recover your connections.", libraryToolsContent(), "modal-settings modal-library");
   if (state.modal === "workspaces") return renderModalShell("Workspaces", "Saved connections and terminal layouts for each project.", workspaceLibraryContent(), "modal-workspaces");
   if (state.modal === "server") return renderServerModal();
+  if (state.modal === "host-details") return renderHostDetailsModal();
   if (state.modal === "workspace-tab-rename") return renderWorkspaceTabRenameModal();
   if (state.modal === "service") return renderServiceModal();
   if (state.modal === "editor") return renderEditorModal();
@@ -64,6 +73,12 @@ export function renderModal(): string {
   if (state.modal === "input-prompt") return renderTextInputModal();
   if (state.modal === "compose-scale") return renderComposeScaleModal();
   if (state.modal === "ssh-import") return renderSshImportModal();
+  if (state.modal === "tailscale-import") return renderModalShell(
+    "Import Tailscale devices",
+    "Choose devices from the active tailnet. Imported connections use your local OpenSSH configuration.",
+    renderTailscaleImportForm(state.snapshot.defaultConnectionFolder ?? "Default", state.snapshot.connectionFolders ?? []),
+    "modal-ssh-import modal-tailscale-import",
+  );
   if (state.modal === "identities") return renderIdentitiesModal();
   if (state.modal === "about") return renderModalShell("About Ternway", "A desktop workspace for local and remote development.", renderAboutContent(), "modal-about", tipButton(true));
   if (state.modal === "updates") return renderModalShell("Software update", "Get the latest Ternway release from GitHub.", `<div class="modal-body">${renderUpdateSection(true)}<div class="modal-actions"><button class="button button-quiet" data-action="close-modal">Close</button></div></div>`, "modal-updates");
@@ -78,8 +93,37 @@ export function renderModal(): string {
   if (state.modal === "user-password") return renderUserPasswordModal();
   if (state.modal === "package-details") return renderPackageDetailsModal();
   if (state.modal === "command") return renderCommandModal();
+  if (state.modal === "script-run" && state.scriptRun) {
+    const run = state.scriptRun;
+    const title = run.scripts.length === 1 ? `Run ${escapeHtml(run.scripts[0].name)}` : "Run a saved script";
+    return renderModalShell(title, `Runs on ${escapeHtml(run.target)}`, renderScriptRunForm(run));
+  }
   if (state.modal === "tunnel") return renderTunnelModal();
+  if (state.modal === "service-shortcuts") {
+    const dialog = state.shortcutDialog;
+    if (!dialog) return "";
+    const server = state.snapshot.servers.find(item => item.id === dialog.serverId);
+    return renderModalShell("Service and desktop shortcuts", escapeHtml(server?.name),
+      renderShortcutDialogBody(dialog), "modal-service-shortcuts");
+  }
   return renderInspectModal();
+}
+
+function renderHostDetailsModal(): string {
+  const dialog = state.hostDetails;
+  const server = state.snapshot.servers.find(item => item.id === dialog?.serverId);
+  if (!server || !dialog) return renderModalShell("Host details", "", '<div class="modal-body">This connection is no longer available.</div>', "modal-host-details");
+  const restriction = hostDetailsRestriction(server);
+  const disabled = restriction || dialog.busy || state.activeOperation ? " disabled" : "";
+  return renderModalShell("Host details", escapeHtml(server.name), `<div class="modal-body host-detail-body">
+    ${renderRemoteHostContent(server)}
+    ${dialog.error ? `<p class="inline-error" role="alert">${escapeHtml(dialog.error)}</p>` : ""}
+    <div class="host-detail-controls">
+      <button type="button" class="button button-quiet" data-action="refresh-host-details"${disabled}>${icon("refresh")} ${dialog.busy === "details" ? "Refreshing…" : "Refresh details"}</button>
+      <button type="button" class="button button-quiet" data-action="check-host-public-ip" aria-describedby="host-public-ip-help"${disabled}>${icon("network")} ${dialog.busy === "publicIp" ? "Checking…" : "Check public IP"}</button>
+    </div>
+    <p class="host-observation" id="host-public-ip-help">${restriction ?? "The public IP check contacts ipify from the remote host. It can reflect a gateway or VPN exit."}</p>
+  </div>`, "modal-host-details");
 }
 
 function tipButton(inAbout: boolean): string {
@@ -182,7 +226,16 @@ export function renderPackageDetailsModal(): string {
 }
 
 export function renderCommandModal(): string {
-  return renderModalShell(state.editingCommand ? "Edit saved command" : "Save a command", "Named commands can belong to this server or be available everywhere.", `<form class="modal-body form-stack" data-form="command"><label class="field"><span>Name</span><input name="name" required value="${escapeHtml(state.editingCommand?.name ?? "")}" placeholder="Tail API logs"/></label><label class="field"><span>Command</span><textarea name="command" required rows="6" spellcheck="false" placeholder="journalctl -u api.service -f">${escapeHtml(state.editingCommand?.command ?? "")}</textarea></label><label class="favorite-check"><input type="checkbox" name="global" ${state.editingCommand && !state.editingCommand.serverId ? "checked" : ""}/><span></span>Available on every server</label><div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save command</button></div></form>`, "modal-small");
+  const command = state.editingCommand;
+  return renderModalShell(command ? "Edit saved command" : "Save a command", "", `<form class="modal-body form-stack" data-form="command" data-connection-id="${escapeHtml(command?.id ?? "new")}">
+    <label class="field"><span>Name</span><input name="name" required value="${escapeHtml(command?.name ?? "")}" placeholder="Show service status" /></label>
+    <label class="field"><span>Command or shell script</span><textarea name="command" required rows="6" spellcheck="false" placeholder="systemctl status nginx">${escapeHtml(command?.command ?? "")}</textarea></label>
+    <label class="field"><span>Parameter labels <small>Optional</small></span><textarea name="parameters" rows="3" spellcheck="false" placeholder="Service name">${escapeHtml(command?.parameters?.join("\n") ?? "")}</textarea><small class="field-hint">Add one label per line. The script receives values as <code>$1</code>, <code>$2</code>, and so on.</small></label>
+    <label class="favorite-check"><input type="checkbox" name="acceptsPaths" ${command?.acceptsPaths ? "checked" : ""} /><span></span>Accept remote paths from Files</label>
+    <p class="field-hint">Selected paths follow any parameter values in the script’s argument list. Scripts with arguments run using <code>sh</code>.</p>
+    <label class="favorite-check"><input type="checkbox" name="global" ${command && !command.serverId ? "checked" : ""}/><span></span>Available on every server</label>
+    <div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save command</button></div>
+  </form>`);
 }
 
 export function renderTunnelModal(): string {
@@ -193,6 +246,8 @@ export function renderTunnelModal(): string {
 export function renderServerModal(): string {
   const server = state.editingServer;
   const auth = server?.authMethod ?? "password";
+  const group = server ? server.groupName ?? "" : state.newServerFolder;
+  const showFolderOptions = group || server?.folderInheritance || Object.values(effectiveFolderDefaults(group)).some(value => value != null);
   const linked = auth === "openSsh";
   const usesUsername = !linked && auth !== "sshAgent";
   const bastions = state.snapshot.servers.filter(candidate => candidate.authMethod !== "openSsh" && candidate.id !== server?.id && !profileRouteContains(candidate, server?.id));
@@ -200,15 +255,22 @@ export function renderServerModal(): string {
   const methods = [["password", "Password"], ["privateKey", "Private key"], ["sshAgent", "SSH agent"], ["openSsh", "OpenSSH config"]] as const;
   return renderModalShell(server ? "Edit connection" : "New SSH connection", "", `
     <form data-form="server" data-connection-id="${escapeHtml(server?.id ?? "new")}" novalidate>
-      <div class="modal-body form-stack connection-fields">
+      <div class="modal-body connection-fields">
+        <section class="connection-form-panel" aria-labelledby="connection-endpoint-title">
+        <h3 id="connection-endpoint-title">Connection</h3>
         <label class="field"><span>Display name <small>Optional</small></span><input name="name" value="${escapeHtml(server?.name ?? "")}" placeholder="e.g. Production API"/></label>
         <div class="connection-endpoint" data-managed-endpoint ${linked ? "hidden" : ""}>
           <label class="field"><span>Host or IP</span><input name="host" ${linked ? "disabled" : "required autofocus"} autocapitalize="none" spellcheck="false" value="${escapeHtml(linked ? "" : server?.host ?? "")}" placeholder="server.example.com"/></label>
           <label class="field"><span>Port</span><input name="port" type="number" min="1" max="65535" value="${server?.port ?? 22}" ${linked ? "disabled" : "required"}/></label>
         </div>
+        <div class="connection-auth-grid">
         <label class="field"><span>Authentication</span><select name="authMethod">${methods.map(([method, label]) => `<option value="${method}" ${auth === method ? "selected" : ""}>${label}</option>`).join("")}</select></label>
         <label class="field" data-managed-username ${usesUsername ? "" : "hidden"}><span>Username</span><input name="username" ${usesUsername ? "required" : "disabled"} value="${escapeHtml(server?.username ?? "")}" placeholder="e.g. deploy"/></label>
+        </div>
         <div class="auth-fields" data-auth-fields>${renderAuthFields(server, auth)}</div>
+        </section>
+        <section class="connection-form-panel connection-form-options" aria-labelledby="connection-options-title">
+        <h3 id="connection-options-title">Options</h3>
         <details class="connection-options" data-managed-route ${linked ? "hidden" : ""} ${server?.jumpHostId ? "open" : ""}><summary>${icon("chevron")} Connection route</summary>
           <div class="form-stack"><label class="field"><span>Jump host</span><select name="jumpHostId"><option value="">Direct connection</option>${bastions.map(candidate => `<option value="${escapeHtml(candidate.id)}" ${server?.jumpHostId === candidate.id ? "selected" : ""}>${escapeHtml(profileRouteLabel(candidate))}</option>`).join("")}</select></label>
           <label class="field"><span>Sudo password <small>Optional</small></span><input name="sudoPassword" type="password" autocomplete="new-password" placeholder="For protected server actions"/></label></div>
@@ -220,12 +282,14 @@ export function renderServerModal(): string {
           </div>
           <p class="field-hint">Shown in the connection library and on workspace tabs.</p>
         </details>
-        <details class="connection-options"><summary>${icon("chevron")} Folder, tags and notes</summary><div class="form-stack">
-          <label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(server?.groupName ?? "")}" placeholder="${escapeHtml(state.snapshot.defaultConnectionFolder ?? "Default")}"/><datalist id="connection-groups">${folders.map(folder => `<option value="${escapeHtml(folder)}"></option>`).join("")}</datalist></label>
+        <details class="connection-options" ${showFolderOptions ? "open" : ""}><summary>${icon("chevron")} Folder, tags and notes</summary><div class="form-stack">
+          <label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(group)}" placeholder="${escapeHtml(state.snapshot.defaultConnectionFolder ?? "Default")}"/><datalist id="connection-groups">${folders.map(folder => `<option value="${escapeHtml(folder)}"></option>`).join("")}</datalist></label>
+          ${renderFolderInheritance(group, auth, server?.folderInheritance, !server)}
           <label class="field"><span>Tags <small>Comma separated</small></span><input name="tags" value="${escapeHtml(server?.tags.join(", ") ?? "")}" placeholder="production, api"/></label>
           <label class="field"><span>Notes</span><textarea name="notes" rows="3">${escapeHtml(server?.notes ?? "")}</textarea></label>
           <label class="favorite-check"><input type="checkbox" name="favorite" ${server?.favorite ? "checked" : ""}/><span></span>Favorite connection</label>
         </div></details>
+        </section>
         <div class="connection-form-error inline-error" data-connection-error role="alert" hidden></div>
       </div>
       <div class="connection-form-footer">
@@ -335,44 +399,8 @@ export function renderCredentialWarning(): string {
 export function renderSecurityModal(): string {
   const configured = state.credentialStatus.configured;
   const status = !configured ? "Not set up" : state.credentialStatus.unlocked ? "Unlocked for this session" : "Locked";
-  const scalePercent = Math.round(state.interfaceScale * 100);
-  const scaleIndex = INTERFACE_SCALE_LEVELS.indexOf(state.interfaceScale as typeof INTERFACE_SCALE_LEVELS[number]);
-  const interfaceFont = currentInterfaceFont(document);
-  const appearance = state.terminalConfig.config;
-  const appearanceValues = appearanceSelection(appearance, state.pendingThemeMode);
-  const followsSystem = appearanceValues["theme-mode"] === "system";
-  const appearanceRow = (field: AppearanceField, label: string, help: string, values: readonly string[], labels: readonly string[]) =>
-    `<div class="settings-row"><div class="settings-row-copy"><h4>${label}</h4><p>${help}</p></div>
-      <div class="appearance-control"><select aria-label="${label}" data-appearance-field="${field}">${values.map((value, i) => `<option value="${value}" ${value === appearanceValues[field] ? "selected" : ""}>${labels[i]}</option>`).join("")}</select></div>
-    </div>`;
   const pages: SettingsPageContent = {
-    appearance: () => `<section class="settings-group" id="settings-appearance" tabindex="-1" aria-labelledby="settings-appearance-title">
-          <h3 id="settings-appearance-title">Appearance</h3>
-          <div class="settings-row"><div class="settings-row-copy"><h4>Interface font</h4></div>
-            <div class="interface-font-actions">
-              <div class="interface-font-control">${renderInterfaceFontSelect(interfaceFont)}</div>
-              <button type="button" class="button button-quiet" data-action="browse-interface-fonts" aria-controls="installed-interface-fonts" aria-expanded="false">Browse installed fonts</button>
-            </div>
-            <div id="installed-interface-fonts" class="installed-font-picker" data-installed-fonts hidden>
-              <input type="search" data-field="installed-font-search" data-installed-font-search placeholder="Search installed fonts…" aria-label="Search installed fonts" />
-              <p data-installed-font-status role="status"></p>
-              <div class="installed-font-list" data-installed-font-list role="group" aria-label="Installed font families"></div>
-            </div>
-          </div>
-          ${appearanceRow("interface-text-size", "Interface text size", "Resize text in menus, panels and settings.", INTERFACE_TEXT_SIZES, INTERFACE_TEXT_SIZES.map(size => `${size}%`))}
-          ${appearanceRow("interface-density", "Interface density", "Adjust spacing in lists, toolbars and settings.", INTERFACE_DENSITIES, ["Compact", "Default", "Comfortable"])}
-          <div class="settings-row"><div class="settings-row-copy"><h4>Interface scale</h4><p>Resize the interface. Use ${platform === "macos" ? "Command" : "Ctrl"} +/− or 0 outside the terminal.</p></div>
-            <div class="interface-scale-control" role="group" aria-label="Interface scale">
-              <button class="icon-button" type="button" data-action="interface-scale-decrease" aria-label="Decrease interface scale" ${scaleIndex <= 0 ? "disabled" : ""}>${icon("minus")}</button>
-              <output data-interface-scale-value aria-live="polite">${scalePercent}%</output>
-              <button class="icon-button" type="button" data-action="interface-scale-increase" aria-label="Increase interface scale" ${scaleIndex >= INTERFACE_SCALE_LEVELS.length - 1 ? "disabled" : ""}>${icon("plus")}</button>
-              <button class="button button-quiet scale-reset" type="button" data-action="interface-scale-reset" ${state.interfaceScale === DEFAULT_INTERFACE_SCALE ? "disabled" : ""}>Reset</button>
-            </div>
-          </div>
-          ${appearanceRow("interface-motion", "Interface motion", "Control animations and transitions.", INTERFACE_MOTION, ["Follow system", "Reduce motion", "Full motion"])}
-          ${appearanceRow("theme-mode", "Theme mode", "Follow your system and choose a theme for each mode, or choose one theme to keep.", ["manual", "system"], ["Choose a theme", "Follow system"])}
-          ${renderThemePicker(selectedAppearanceThemes(appearance, state.themeId, followsSystem), followsSystem, state.themePickerMode ?? themePreset(state.themeId).mode)}
-        </section>`,
+    appearance: renderAppearance,
     terminal: () => `<section class="settings-group" id="settings-terminal" tabindex="-1" aria-labelledby="settings-terminal-title">
           <h3 id="settings-terminal-title">Terminal</h3>
           <div class="settings-row" data-native-terminal><div class="settings-row-copy"><h4>Native Ghostty engine</h4><p>libghostty-vt 1.0.1 processes terminal output and input in the desktop app.</p></div></div>
@@ -394,7 +422,7 @@ export function renderSecurityModal(): string {
     updates: () => `<div class="settings-group" id="settings-updates" tabindex="-1" role="region" aria-label="Updates">${renderUpdateSection()}</div>`,
     about: () => `<section class="settings-group" id="settings-about" aria-label="About Ternway">${renderAboutContent(true)}</section>`,
   };
-  return renderModalShell("Settings", "", `${renderSettingsPages(state.settingsPage, pages)}<div class="settings-footer"><button class="button button-primary" data-action="close-modal">Done</button></div>`, "modal-settings", tipButton(state.settingsPage === "about"));
+  return renderModalShell("Settings", "", `${renderSettingsPages(state.settingsPage, pages)}<div class="settings-footer"><button class="button button-primary" data-action="close-modal">Done</button></div>`, "modal-settings settings-dialog", tipButton(state.settingsPage === "about"));
 }
 
 export function renderMasterPasswordModal(): string {
@@ -428,6 +456,7 @@ export function renderAuthFieldsForForm(form: HTMLFormElement): void {
   test.textContent = linked ? "Save & open" : "Save & test";
   const fields = form.querySelector<HTMLElement>("[data-auth-fields]")!;
   fields.innerHTML = renderAuthFields(state.editingServer, auth);
+  syncFolderInheritance(form);
   enhanceSelects(root, fields);
 }
 

@@ -1,7 +1,11 @@
+import { refreshLibraryProfiles } from "./app/library-profiles";
+import { openPendingShortcuts } from "./app/launch-shortcuts";
+import { refreshDirectoryBookmarks } from "./app/directory-bookmarks";
 import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
-import { installTabNavigation } from "./app/tab-view";
+import { installTabNavigation, installTabScrolling } from "./app/tab-view";
+import { installTabMenus, itemsForTabActions } from "./app/tab-menu";
 import { refreshSystemTheme, watchAppearance } from "./app/appearance";
 import { installThemePreview } from "./app/theme-picker";
 import { freezeShutdown, releaseShutdown, shutdownFrozen } from "./app/shutdown-freeze";
@@ -34,9 +38,9 @@ import { isPaletteOpen, togglePalette } from "./app/palette";
 import { installWorkspaceMenus } from "./app/workspace-menu";
 import { loadTerminalConfig, persistWorkspaceSetting } from "./app/terminal-config";
 import { installTabStripHandlers } from "./app/terminal-tabs";
-import { closeTerminalGroup, dropOnPane, installDockDivider, moveTab, paneAt, renameTab, restoreSession, runTerminalAction, type SavedSession } from "./app/terminal";
+import { closeTerminalGroup, closeTerminalGroups, dropOnPane, focusPane, installDockDivider, moveTab, paneAt, renameTab, restoreSession, runTerminalAction, type SavedSession } from "./app/terminal";
 import { dismissTransferToast, setInterfaceScale, showToast, stepInterfaceScale, syncTransferToast } from "./app/toasts";
-import { refreshSnapshot, selectLocalWorkspace, selectWorkspaceTab, closeWorkspaceTab } from "./app/workspace";
+import { refreshSnapshot, selectLocalWorkspace, selectWorkspaceTab, closeWorkspaceTab, closeWorkspaceTabs } from "./app/workspace";
 import { saveSession, sessionSavingEnabled } from "./app/session-save";
 import { confirm } from "./app/modals";
 import "./styles.css";
@@ -72,6 +76,7 @@ async function prepareQuit(token: string, restart = false): Promise<void> {
 
 async function installEventListeners(): Promise<void> {
   watchAppearance();
+  if (!quickMode) state.terminalUnlisteners.push(await listen("launch-shortcut", () => { if (bootstrapSucceeded) void openPendingShortcuts(); }, { target: appWindow.label }));
   if (platform === "linux") state.terminalUnlisteners.push(await listen("desktop-theme-changed", refreshSystemTheme));
   await installCredentialPrivacy();
   state.terminalUnlisteners.push(...await installWindowEvents(appWindow.label, {
@@ -80,7 +85,13 @@ async function installEventListeners(): Promise<void> {
     settings: openSettingsFromWindow,
     updates: () => { void runAction("check-updates"); },
   }, listen));
+  if (!quickMode) state.terminalUnlisteners.push(await listen("library-profiles-changed", () => { void refreshLibraryProfiles().catch(setError); }));
   state.terminalUnlisteners.push(await listen("library-changed", () => { void refreshConnectionLibrary().catch(setError); }));
+  state.terminalUnlisteners.push(await listen<string>("directory-bookmarks-changed", event => {
+    if (state.activeServerId === event.payload && state.activeView === "files") {
+      void refreshDirectoryBookmarks(event.payload).catch(setError);
+    }
+  }));
   state.terminalUnlisteners.push(await listen("transfer-queue-changed", () => { void refreshTransferQueue().catch(error => showToast(errorText(error), "info")); }));
   state.terminalUnlisteners.push(await listen<{token: string; message: string}>("shutdown-aborted", event => { releaseShutdown(event.payload.token); showToast(event.payload.message, "info"); }));
   // Quit can be requested before this webview has installed its event listener.
@@ -149,20 +160,27 @@ function openSettingsFromWindow(): void {
   if (!quickMode && !state.loading && !state.modal && !state.appDialogPrompt) void runAction("credential-settings");
 }
 
-if (!quickMode) {
-  installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError });
-  installWorkspaceMenus(root, renderRowMenu);
-}
+if (!quickMode) installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError });
+const openTabMenu = installWorkspaceMenus(root, button => itemsForTabActions(root, button) ?? renderRowMenu(button));
+const selectTerminalTab = (id: string) => {
+  const group = state.terminalGroups.find(group => group.id === id && group.workspaceTabId === state.activeWorkspaceTabId);
+  if (group) focusPane(group.focusedId, false);
+};
+installTabMenus(root, openTabMenu, {
+  workspace: { select: selectWorkspaceTab, close: closeWorkspaceTabs, rename: renameWorkspaceTab },
+  terminal: { select: selectTerminalTab, close: closeTerminalGroups, rename: renameTab },
+});
+installTabScrolling(root);
 installConnectionSidebar(root);
 installTabNavigation(root, "workspace", { select: selectWorkspaceTab, close: closeWorkspaceTab, rename: renameWorkspaceTab });
-installTabNavigation(root, "terminal", { select: id => { const group = state.terminalGroups.find(group => group.id === id); if (group) { state.activeTerminalTabId = group.focusedId; render(); } }, close: closeTerminalGroup, rename: renameTab });
+installTabNavigation(root, "terminal", { select: selectTerminalTab, close: closeTerminalGroup, rename: renameTab });
 installTabStripHandlers(root, { closeTerminalGroup, moveTab, renameTab });
 installDockDivider();
 root.addEventListener("click", (event) => { void handleClick(event); });
-installThemePreview(root);
+installThemePreview(root, () => state.terminalConfig.config.customThemes);
 root.addEventListener("toggle", (event) => {
   const details = event.target as HTMLDetailsElement;
-  if (!connectionFolderToggled(details) || state.serverQuery.trim()) return;
+  if (!connectionFolderToggled(details) || state.serverQuery.trim() || state.connectionFilter !== "all") return;
   rememberGroup(details.dataset.connectionGroup!, details.open);
   renderConnectionSidebar();
 }, true);
@@ -313,6 +331,7 @@ async function bootstrap(): Promise<void> {
   try {
     await installEventListeners();
     watchSharedSsh();
+    if (!quickMode) await refreshLibraryProfiles();
     await refreshSnapshot(false);
     state.credentialStatus = await invoke<CredentialStatus>("get_credential_status");
     state.loading = false;
@@ -328,6 +347,7 @@ async function bootstrap(): Promise<void> {
       void refreshTransferQueue().catch(error => showToast(errorText(error), "info"));
     }
     bootstrapSucceeded = true;
+    if (!quickMode) void openPendingShortcuts();
   } catch (error) {
     state.loading = false; state.errorMessage = errorText(error); render();
   } finally { finishBootstrap(); }

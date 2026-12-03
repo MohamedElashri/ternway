@@ -55,10 +55,10 @@ test-ssh-password: ## Real SSH password and keyboard-interactive fixture (see DE
 test-openssh: ## Native OpenSSH config, jump/proxy, authentication and PTY lifecycle fixtures
 	TERNWAY_SSH_TEST_PYTHON="$${TERNWAY_SSH_TEST_PYTHON:-python3}" cargo test $(CARGO_MANIFEST) --lib loopback_openssh -- --ignored
 
-test-managed-tools: ## Managed SSH overview and SFTP against a disposable password fixture
+test-managed-tools: ## Managed SSH tools and service forwarding against a disposable password fixture
 	@task_trust_dir="$$(mktemp -d /tmp/ternway-managed-qa.XXXXXX)"; \
 	trap 'rm -rf "$$task_trust_dir"' EXIT; \
-	TERNWAY_QA_KNOWN_HOSTS="$$task_trust_dir/known_hosts" TERNWAY_SSH_TEST_PYTHON="$${TERNWAY_SSH_TEST_PYTHON:-python3}" cargo test $(CARGO_MANIFEST) --lib managed_tools_loopback -- --ignored
+	TERNWAY_QA_KNOWN_HOSTS="$$task_trust_dir/known_hosts" TERNWAY_SSH_TEST_PYTHON="$${TERNWAY_SSH_TEST_PYTHON:-python3}" cargo test $(CARGO_MANIFEST) --lib managed_tools_loopback -- --ignored --test-threads=1 --nocapture
 
 test-soak: ## Repeated real PTY lifecycle, job cleanup, Unicode/output and resize checks
 	cargo test $(CARGO_MANIFEST) --lib repeated_terminal_lifecycle_soak -- --ignored --nocapture --test-threads=1

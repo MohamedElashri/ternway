@@ -16,7 +16,7 @@ export function isSettingsPage(value: unknown): value is SettingsPage {
 export function renderSettingsPages(page: SettingsPage, content: SettingsPageContent): string {
   return `<div class="settings-layout">
     <nav class="settings-nav" aria-label="Settings pages">
-      ${SETTINGS_PAGES.map(([id, label, symbol]) => `<button type="button" class="settings-nav-item" data-action="settings-page" data-settings-page="${id}" aria-controls="settings-page-content"${page === id ? ' aria-current="page" autofocus' : ""}>${icon(symbol)}<span>${label}</span></button>`).join("")}
+      ${SETTINGS_PAGES.map(([id, label, symbol]) => `<button type="button" class="settings-nav-item" data-action="settings-page" data-settings-page="${id}" aria-controls="settings-page-content"${page === id ? ' aria-current="page" autofocus' : ""}><span class="settings-nav-glyph">${icon(symbol)}</span><span>${label}</span></button>`).join("")}
     </nav>
     <div class="settings-content" id="settings-page-content" data-settings-page-panel="${page}">${content[page]()}</div>
   </div>`;

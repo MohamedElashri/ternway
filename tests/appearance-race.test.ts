@@ -177,6 +177,29 @@ test('a forced native window theme does not override the system color scheme', a
   } finally { f.dom.window.close(); }
 });
 
+test('a saved custom palette reloads in system mode and updates an active theme with the same ID', async () => {
+  const f = fixture();
+  try {
+    f.settings.set('app-theme', 'system');
+    f.settings.set('app-theme-dark', 'custom-dark');
+    f.settings.set('app-custom-theme-dark', JSON.stringify({ base: 'catppuccin-mocha', colors: { background: '#101820' } }));
+    f.setSystemDark(true);
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.themeId, 'custom-dark');
+    assert.equal(f.state.terminalConfig.theme.background, '#101820');
+    const saved = f.appearance.saveCustomTheme('dark', { base: 'catppuccin-mocha', colors: { background: '#223344' } });
+    await tick();
+    assert.equal(f.writes[0].key, 'app-custom-theme-dark');
+    assert.equal(f.state.terminalConfig.theme.background, '#101820');
+    f.writes[0].finish.resolve();
+    await saved;
+    assert.equal(f.savedTheme(), 'system');
+    assert.equal(f.root.dataset.colorTheme, 'custom-dark');
+    assert.equal(f.state.terminalConfig.theme.background, '#223344');
+    assert.equal(f.dom.window.document.documentElement.style.getPropertyValue('--term-bg'), '#223344');
+  } finally { f.dom.window.close(); }
+});
+
 test('fast palette picks after switching to manual mode stay manual through redraws', async () => {
   const f = fixture();
   try {

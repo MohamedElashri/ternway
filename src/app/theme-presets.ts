@@ -1,39 +1,145 @@
-// Adapted from primer/github-vscode-theme (MIT) and its pinned Primer Primitives 7.10.0 palettes.
-// See docs/THEMES.md and licenses/ for source attribution and the bundled licenses.
+// The bundled palettes and source credits are documented in docs/THEMES.md.
 import data from "./theme-data.json" with { type: "json" };
+import palettes from "./theme-palettes.json" with { type: "json" };
 import type { TerminalTheme } from "./config.ts";
+import { ANSI_NAMES, HEX_COLOR, readableColor, terminalColors, workspaceAccent, workspaceColors, type ColorMode } from "./theme-colors.ts";
 
 export interface ThemePreset {
   id: string;
   name: string;
-  mode: "dark" | "light";
+  mode: ColorMode;
   description: string;
+  pair?: string;
   chrome: Record<string, string>;
   terminal: TerminalTheme;
 }
-export const THEME_PRESETS = data as ThemePreset[];
+
+const addedPresets: ThemePreset[] = palettes.map(palette => {
+  const { id, name, mode, description, pair, background, accent, ansi } = palette;
+  const foreground = readableColor(palette.foreground, [background]);
+  const selectionBackground = palette["selection-background"] ?? background;
+  const chrome = workspaceColors(mode as ColorMode, background, foreground, accent, ansi);
+  const terminal: TerminalTheme = {
+    background,
+    foreground,
+    cursor: palette["cursor-color"] ?? foreground,
+    cursorAccent: palette["cursor-text"] ?? background,
+    selectionBackground,
+    selectionForeground: readableColor(palette["selection-foreground"] ?? foreground, [selectionBackground]),
+  };
+  ANSI_NAMES.forEach((key, index) => {
+    terminal[key] = mode === "light" ? readableColor(ansi[index], [background]) : ansi[index];
+  });
+  return { id, name, mode: mode as ColorMode, description, pair, chrome: { ...chrome, ...terminalColors(chrome, background, foreground) }, terminal };
+});
+
+export const THEME_PRESETS = [...(data as ThemePreset[]), ...addedPresets];
 export const DEFAULT_THEME_ID = "ternway-dark";
 export const LIGHT_THEME_ID = "ternway-light";
 export const THEME_STORAGE_KEY = "ternway-color-theme";
-export function findTheme(id: unknown): ThemePreset | undefined { return THEME_PRESETS.find(theme => theme.id === id); }
-export function themePreset(id: unknown): ThemePreset { return findTheme(id) ?? THEME_PRESETS[0]; }
-export function namedTheme(name: string): ThemePreset | undefined {
-  return THEME_PRESETS.find(theme => theme.name.toLowerCase() === name.toLowerCase() || theme.id === name.toLowerCase());
+export const CUSTOM_THEME_IDS = { light: "custom-light", dark: "custom-dark" } as const;
+
+const CUSTOM_COLOR_KEYS = ["canvas", "ink", "accent", "background", "foreground", ...ANSI_NAMES] as const;
+export type CustomThemeColor = typeof CUSTOM_COLOR_KEYS[number];
+export interface CustomTheme {
+  base: string;
+  colors: Partial<Record<CustomThemeColor, string>>;
+}
+export type CustomThemes = Partial<Record<ColorMode, CustomTheme>>;
+
+export function parseCustomTheme(value: string, mode: ColorMode): CustomTheme | undefined {
+  try {
+    const theme: CustomTheme = JSON.parse(value);
+    if (findTheme(theme?.base)?.mode !== mode || !theme.colors || typeof theme.colors !== "object" || Array.isArray(theme.colors)) return;
+    const colors: CustomTheme["colors"] = {};
+    for (const key of CUSTOM_COLOR_KEYS) {
+      const color = theme.colors[key];
+      if (color === undefined) continue;
+      if (typeof color !== "string" || !HEX_COLOR.test(color)) return;
+      colors[key] = color.toLowerCase();
+    }
+    return { base: theme.base, colors };
+  } catch { return; }
 }
 
-export function restoredTheme(storage: Pick<Storage, "getItem">): ThemePreset {
+export function customThemeName(mode: ColorMode): string {
+  return mode === "light" ? "Custom Light" : "Custom Dark";
+}
+
+export function customThemeColors(theme: CustomTheme): Record<CustomThemeColor, string> {
+  const { chrome, terminal } = themePreset(theme.base);
+  const ansi = Object.fromEntries(ANSI_NAMES.map(key => [key, terminal[key]])) as Record<typeof ANSI_NAMES[number], string>;
+  return {
+    canvas: chrome.canvas,
+    ink: chrome.ink,
+    accent: chrome.accent,
+    background: terminal.background!,
+    foreground: terminal.foreground!,
+    ...ansi,
+    ...theme.colors,
+  };
+}
+
+export function customThemePreset(mode: ColorMode, theme: CustomTheme): ThemePreset {
+  const base = themePreset(theme.base);
+  const colors = customThemeColors(theme);
+  const { canvas, ink, accent, background, foreground, ...ansi } = colors;
+  const overrides = theme.colors;
+  const workspace = overrides.canvas || overrides.ink
+    ? workspaceColors(mode, canvas, ink, accent, ANSI_NAMES.map(key => base.terminal[key] as string))
+    : overrides.accent ? { ...base.chrome, ...workspaceAccent(accent, canvas, base.chrome.paper, base.chrome["canvas-deep"]) }
+    : base.chrome;
+  const terminal = { ...base.terminal, ...ansi, background, foreground };
+  if (overrides.background || overrides.foreground) {
+    Object.assign(terminal, { cursor: foreground, cursorAccent: background, selectionBackground: foreground, selectionForeground: background });
+  }
+  const chrome = overrides.canvas || overrides.ink || overrides.background || overrides.foreground
+    ? { ...workspace, ...terminalColors(workspace, background, foreground) }
+    : workspace;
+  return { id: CUSTOM_THEME_IDS[mode], mode, name: customThemeName(mode), description: `Based on ${base.name}`, chrome, terminal };
+}
+
+function customMode(id: unknown): ColorMode | undefined {
+  if (id === CUSTOM_THEME_IDS.light) return "light";
+  if (id === CUSTOM_THEME_IDS.dark) return "dark";
+}
+
+export function findTheme(id: unknown, customThemes?: CustomThemes): ThemePreset | undefined {
+  const mode = customMode(id);
+  if (!mode) return THEME_PRESETS.find(theme => theme.id === id);
+  const custom = customThemes?.[mode];
+  if (custom) return customThemePreset(mode, custom);
+}
+
+export function themeMode(id: unknown): ColorMode | undefined {
+  return customMode(id) ?? findTheme(id)?.mode;
+}
+
+export function themePreset(id: unknown, customThemes?: CustomThemes): ThemePreset {
+  return findTheme(id, customThemes) ?? findTheme(customMode(id) === "light" ? LIGHT_THEME_ID : DEFAULT_THEME_ID)!;
+}
+
+export function namedTheme(name: string): ThemePreset | undefined {
+  const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{Diacritic}/gu, "");
+  const normalized = normalize(name);
+  return THEME_PRESETS.find(theme => normalize(theme.name) === normalized || theme.id === normalized);
+}
+
+export function restoredTheme(storage: Pick<Storage, "getItem">, customThemes?: CustomThemes): ThemePreset {
   try {
-    return findTheme(storage.getItem(THEME_STORAGE_KEY)) ?? themePreset(storage.getItem("ternway-theme") === "light" ? LIGHT_THEME_ID : DEFAULT_THEME_ID);
+    return findTheme(storage.getItem(THEME_STORAGE_KEY), customThemes) ?? themePreset(storage.getItem("ternway-theme") === "light" ? LIGHT_THEME_ID : DEFAULT_THEME_ID);
   } catch { return themePreset(DEFAULT_THEME_ID); }
 }
-export function oppositeTheme(current: ThemePreset, remembered?: string | null): ThemePreset {
-  const previous = findTheme(remembered);
+export function oppositeTheme(current: ThemePreset, remembered?: string | null, customThemes?: CustomThemes): ThemePreset {
+  const previous = findTheme(remembered, customThemes);
   if (previous && previous.mode !== current.mode) return previous;
-  const pair = current.id.includes("high-contrast") ? `github-${current.mode === "dark" ? "light" : "dark"}-high-contrast`
+  const custom = customMode(current.id);
+  if (custom) return themePreset(CUSTOM_THEME_IDS[custom === "light" ? "dark" : "light"], customThemes);
+  const pair = current.pair ?? (current.id.includes("high-contrast") ? `github-${current.mode === "dark" ? "light" : "dark"}-high-contrast`
     : current.id.includes("colorblind") ? `github-${current.mode === "dark" ? "light" : "dark"}-colorblind`
     : current.id === "github-dark" ? "github-light"
     : current.id === "github-light" ? "github-dark"
-    : current.mode === "dark" ? LIGHT_THEME_ID : DEFAULT_THEME_ID;
+    : current.mode === "dark" ? LIGHT_THEME_ID : DEFAULT_THEME_ID);
   return themePreset(pair);
 }
 export function rememberTheme(storage: Pick<Storage, "setItem">, preset: ThemePreset): void {

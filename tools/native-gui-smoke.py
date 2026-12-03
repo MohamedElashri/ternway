@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from native_webdriver import request as webdriver_request
+import native_directory_review
 
 if not sys.platform.startswith("linux"):
     raise SystemExit("Run this harness on an isolated Linux test runner.")
@@ -22,6 +23,7 @@ root = Path(os.environ["TERNWAY_GUI_ROOT"]).resolve()
 root.mkdir(mode=0o700, parents=True, exist_ok=False)
 artifacts = root / "artifacts"
 artifacts.mkdir()
+native_directory_review.prepare(root)
 for name in ["config", "data", "cache", "shell"]:
     (root / name).mkdir(mode=0o700)
 os.environ.update({"XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"), "SHELL": "/bin/sh", "ENV": "/dev/null", "BASH_ENV": "/dev/null", "ZDOTDIR": str(root / "shell"), "TAURI_WEBVIEW_AUTOMATION": "true"})
@@ -106,11 +108,23 @@ def click(selector):
     raise AssertionError(f'Continuously replaced click target: {selector}')
 
 def type_into(selector, text):
-    target = wait(lambda: element(selector), f'input ready: {selector}')
-    request("POST", f"/session/{session}/element/{target}/clear", {})
-    # WebKit rejects an empty send-keys payload; clear already performs that edit.
-    if text:
-        request("POST", f"/session/{session}/element/{target}/value", {"text": text, "value": list(text)})
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        target = wait(lambda: element(selector), f'input ready: {selector}',
+                      timeout=max(0, deadline - time.monotonic()))
+        try:
+            request("POST", f"/session/{session}/element/{target}/clear", {})
+            # WebKit rejects an empty send-keys payload; clear already performed that edit.
+            if text:
+                request("POST", f"/session/{session}/element/{target}/value", {"text": text, "value": list(text)})
+            return
+        except RuntimeError as error:
+            # Settings can replace the field after lookup. A stale element reply
+            # confirms that WebDriver did not send input to that element.
+            if 'stale element reference' not in str(error):
+                raise
+    raise AssertionError(f'Continuously replaced input: {selector}')
+
 
 def shown(selector):
     return read("return [...document.querySelectorAll(arguments[0])].some(el=>!!el.getClientRects().length);", selector)
@@ -195,6 +209,13 @@ try:
         size = wait(lambda: read("return {width:window.innerWidth,height:window.innerHeight};"), "startup window geometry")
         assert 1100 <= size['width'] <= 1440 and 700 <= size['height'] <= 900, size
     wait(lambda: element('.ghostty-input'), 'initial local shell')
+    pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
+    click('[data-action=workspace-home]')
+    wait(lambda: shown('.workspace-home'), 'workspace home')
+    assert read("return document.querySelector('.workspace-tab-local').getAttribute('tabindex')==='0';")
+    click('.workspace-home [data-action=open-local]')
+    wait(lambda: read("return document.querySelector('.term-tab.active')?.dataset.terminalTab===arguments[0];", pane), 'return to the same local pane')
+    check('workspace home opens and resumes an existing terminal without replacing it')
     check_startup_size()
     assert not invoke('plugin:window|is_fullscreen', label='main')
     assert all(entry['key'] not in ('window-width', 'window-height', 'fullscreen', 'window-decoration') for entry in invoke('load_config')['entries'])
@@ -368,6 +389,7 @@ try:
     """)
     click('[data-settings-page="appearance"]')
     assert read("const modal=document.querySelector('.modal-settings'), nav=document.querySelector('.settings-nav'), footer=document.querySelector('.settings-footer');return modal.scrollHeight<=modal.clientHeight+1 && nav.getBoundingClientRect().top>=0 && footer.getBoundingClientRect().bottom<=window.innerHeight;")
+    assert read("const items=[...document.querySelectorAll('.settings-nav-item')]; return items.every((item,i)=>i===0||item.getBoundingClientRect().top>=items[i-1].getBoundingClientRect().bottom);"), 'compact Settings navigation keeps each destination on a separate row'
     screenshot('settings-pages-narrow.png')
     request('POST', f'/session/{session}/window/rect', {'width':1400, 'height':900})
     screenshot('settings-pages.png')
@@ -609,14 +631,15 @@ try:
         const row = document.querySelector('.server-item[data-connection-accent]');
         const label = row.querySelector('.connection-label');
         const status = row.querySelector('.connection-dot');
-        return getComputedStyle(row, '::before').width === '2px' && getComputedStyle(label).borderLeftWidth === '0px'
+        return getComputedStyle(row).boxShadow.includes('inset') && !!label.getClientRects().length
           && status.nextElementSibling.classList.contains('server-item-actions') && getComputedStyle(status).position === 'static';
     """), 'the connection row separates its environment marker and status'
     if not shown('[data-field="server-search"]'):
         click('[data-sidebar-search]')
     type_into('[data-field="server-search"]', 'staging')
     wait(lambda: read("return [...document.querySelectorAll('.server-item')].map(row => row.querySelector('.connection-label')?.textContent).join()==='Staging';"), 'connection library matches the appearance label')
-    type_into('[data-field="server-search"]', '')
+    click('[data-action="clear-connection-search"]')
+    wait(lambda: read("return document.querySelector('[data-field=server-search]').value==='';"), 'clearing search')
     check('saved connection labels and accents appear in the library and workspace tab, and search matches the label')
     select_server_view('logs')
     wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
@@ -625,6 +648,9 @@ try:
     system_disk = read("return Array.from(document.querySelectorAll('.stat-card')).find(el=>el.textContent.includes('System disk'))?.textContent;")
     assert 'used' in system_disk and '/run' not in system_disk, system_disk
     check('real SSH terminal-first sign-in, host-key review, rejected-password recovery and root-filesystem overview')
+    import native_host_resources_review
+    resource_host = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
+    native_host_resources_review.run(globals(), resource_host['id'])
     select_server_view('terminal')
     import native_sidebar_review
     native_sidebar_review.run(globals())
@@ -632,9 +658,9 @@ try:
         def measured():
             return read("const work=[...document.querySelectorAll('.workspace-tab')].map(el=>{const r=el.getBoundingClientRect();return {height:r.height,top:r.top};});const terms=[...document.querySelectorAll('.term-tab')].map(el=>el.getBoundingClientRect().height);const visible=[...document.querySelectorAll('.workspace-tabs .workspace-tab.active,.terminal-tab-list .term-tab.active')].every(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});return {work,terms,visible,nested:document.querySelectorAll('button button').length};")
         geometry = wait(lambda: (value if (value:=measured())['visible'] else None), 'selected tab and close control stay visible after resize')
-        assert geometry['work'] and all(abs(tab['height']-34)<1 for tab in geometry['work']), geometry
+        assert geometry['work'] and all(abs(tab['height']-39)<1 for tab in geometry['work']), geometry
         assert max(tab['top'] for tab in geometry['work'])-min(tab['top'] for tab in geometry['work'])<1, geometry
-        assert all(abs(height-34)<1 for height in geometry['terms']), geometry
+        assert all(abs(height-31)<1 for height in geometry['terms']), geometry
         assert geometry['nested']==0, geometry
     check_tab_alignment()
     workspace_point=read("const rect=document.querySelector('.workspace-tab.active:not(.workspace-tab-local)').getBoundingClientRect();return {x:rect.left+60,y:rect.top+rect.height/2};")
@@ -662,11 +688,18 @@ try:
         remote_input('fixture-stall-keepalives\n')
         wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-stalled');"), 'SSH fixture begins holding keepalive replies')
         wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('No response from the SSH');"), 'SSH terminal reports a silent outage', timeout=55)
-        old_pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
+        old_group = read("return document.querySelector('.term-tab.active').dataset.tabGroup;")
+        invoke('lock_credentials')
         click('[data-action="reconnect-terminal"]')
-        wait(lambda: read("return document.querySelector('.term-tab.active').dataset.terminalTab !== arguments[0];", old_pane), 'reconnect replaces timed-out pane')
-        wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'new shell after a silent SSH outage')
-        check('managed SSH detects a silent outage and reconnects to a fresh interactive session')
+        wait(lambda: shown('[data-form="ssh-password"]'), 'outage reconnect asks for credentials after locking')
+        click('[data-form="ssh-password"] [data-action="close-modal"]')
+        wait(lambda: read("return document.querySelector('.term-tab.active')?.dataset.tabGroup === arguments[0] && document.querySelector('.terminal-layer')?.textContent.includes('Reconnect cancelled');", old_group), 'cancelled reconnect keeps the original terminal tab')
+        click('[data-action="reconnect-terminal"]')
+        wait(lambda: shown('[data-form="ssh-password"]'), 'retry prompts for SSH credentials')
+        type_into('[data-form="ssh-password"] [name="password"]', ' fixture SSH password ')
+        click('[data-form="ssh-password"] button[type="submit"]')
+        wait(lambda: read("return document.querySelector('.term-tab.active')?.dataset.tabGroup === arguments[0] && document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');", old_group), 'new shell after a silent SSH outage')
+        check('managed SSH detects a silent outage, retains the tab after cancellation, and reconnects to a fresh session')
     for width, height in [(1400, 900), (820, 650), (640, 480)]:
         request('POST', f'/session/{session}/window/rect', {'width':width, 'height':height})
         wait(lambda: read('return Math.abs(window.innerWidth-arguments[0])<=16;', width), 'resized remote terminal viewport')
@@ -675,14 +708,16 @@ try:
         assert read("""
             const workspace = document.querySelector('.workspace-tab.active');
             const session = document.querySelector('.term-tab.active');
-            return getComputedStyle(workspace, '::after').height === '2px'
-                && getComputedStyle(session).backgroundColor === getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).backgroundColor
-                && Math.abs(session.getBoundingClientRect().bottom - session.closest('.terminal-session-bar').getBoundingClientRect().bottom) < 1;
-        """), 'workspace underline and session surface distinguish the two tab bars'
+            const strip = session.closest('.terminal-session-bar').getBoundingClientRect();
+            const tab = session.getBoundingClientRect();
+            return getComputedStyle(workspace).borderTopWidth === '2px'
+                && getComputedStyle(session).backgroundColor !== getComputedStyle(session.closest('.terminal-session-bar')).backgroundColor
+                && tab.top >= strip.top && tab.bottom <= strip.bottom;
+        """), 'workspace accent and session surface distinguish the two tab bars'
     assert read("""
         const header = document.querySelector('.workspace-host');
         return header.getBoundingClientRect().height <= 46
-            && !header.querySelector('p').getClientRects().length
+            && !!header.querySelector('.workspace-endpoint').getClientRects().length
             && !!header.querySelector('.workspace-connection-status').getClientRects().length;
     """), 'compact server header fits on one line'
     click('[aria-label="Connection actions"]')
@@ -740,6 +775,10 @@ try:
             """))
     select_server_view('dashboard')
     check('native remote-tool views render processes, failed services, disks, containers, logs, sockets, cron, packages and accounts')
+    import native_saved_scripts_review
+    script_host = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
+    native_saved_scripts_review.run(globals(), script_host['id'])
+
     server = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
     server_id = server['id']
     invoke('remote_file_action', serverId=server_id, action='mkdir', path='/qa-files', target=None, mode=None)
@@ -753,6 +792,7 @@ try:
     listing = invoke('list_remote_files', serverId=server_id, request={'path':'/qa-files','showHidden':False,'offset':0,'limit':100})
     assert any(row['name']=='renamed.txt' for row in listing['items'])
     select_server_view('files')
+    native_directory_review.run(globals(), server_id)
     scroll_folder = fixture_root / 'files' / 'qa-scroll'
     scroll_folder.mkdir()
     for index in range(24):

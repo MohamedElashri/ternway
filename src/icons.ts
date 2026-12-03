@@ -19,6 +19,8 @@ const paths: Record<string, string> = {
   cron: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4m8-4v4M4 10h16m-8 3v3l2 1"/>',
   packages: '<path d="m4 8 8-4 8 4-8 4zM4 8v8l8 4 8-4V8M8 10v4l4 2 4-2v-4"/>',
   users: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-4 2-6 6-6s6 2 6 6M16 8a3 3 0 0 1 0 6m1 1c2.5.5 4 2 4 5"/>',
+  home: '<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/>',
+  activity: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   search: '<circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/>',
   settings: '<path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="17" r="2"/>',

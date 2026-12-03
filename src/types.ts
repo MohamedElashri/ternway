@@ -1,8 +1,46 @@
+export const DEFAULT_LIBRARY_ID = "00000000-0000-0000-0000-000000000000";
+export interface LibrarySelection {
+  activeId: string;
+  profiles: { id: string; name: string }[];
+}
+
 export type AuthMethod = "password" | "privateKey" | "sshAgent" | "openSsh";
 
 export interface ConnectionAppearance {
   label: string | null;
   accent: string | null;
+}
+
+export interface HostAddress {
+  address: string;
+  interface: string | null;
+  kind: "public" | "internal" | "tailscale";
+}
+
+export interface RemoteHostInfo {
+  observedAt: string;
+  hostname: string | null;
+  os: string | null;
+  kernel: string | null;
+  architecture: string | null;
+  cpuCores: number | null;
+  memoryBytes: number | null;
+  addresses: HostAddress[];
+  publicEgress: { address: string; checkedAt: string } | null;
+}
+
+export interface FolderDefaults {
+  username?: string | null;
+  identityId?: string | null;
+  jumpHostId?: string | null;
+  appearance?: ConnectionAppearance | null;
+}
+
+export interface FolderInheritance {
+  username: boolean;
+  identity: boolean;
+  bastion: boolean;
+  appearance: boolean;
 }
 
 export interface ServerProfile {
@@ -18,6 +56,7 @@ export interface ServerProfile {
   keyPath?: string;
   jumpHostId?: string;
   groupName?: string;
+  folderInheritance?: FolderInheritance;
   tags: string[];
   appearance?: ConnectionAppearance | null;
   notes: string;
@@ -25,6 +64,7 @@ export interface ServerProfile {
   createdAt: string;
   updatedAt: string;
   lastConnectedAt?: string;
+  hostInfo?: RemoteHostInfo;
 }
 
 export interface ServerSaveResult {
@@ -64,6 +104,7 @@ export interface AppStateSnapshot {
   servers: ServerProfile[];
   connectionOrder?: string[];
   connectionFolders?: string[];
+  connectionFolderDefaults?: Record<string, FolderDefaults>;
   connectionFolderOrder?: string[];
   defaultConnectionFolder?: string;
   sshKeys: SshKey[];
@@ -413,7 +454,17 @@ export interface ContainerExec { command: string; shell: string; }
 export interface FirewallSnapshot { provider?: string; enabled: boolean; rules: string[]; }
 export interface AuthorizedKey { id: string; kind: string; fingerprint: string; comment: string; key: string; }
 export interface SecuritySnapshot { updates: number; securityUpdates: number; rebootRequired: boolean; lastPackageUpdate?: string; kernelVersion: string; containerVersion?: string; containerUpdateAvailable: boolean; packageUpdatesAvailable: boolean; }
-export interface SavedCommand { id: string; serverId?: string; name: string; command: string; }
+export interface SavedCommand { id: string; serverId?: string; name: string; command: string; parameters?: string[]; acceptsPaths?: boolean; }
+export interface ServiceShortcut {
+  id: string;
+  serverId: string;
+  name: string;
+  targetHost: string;
+  targetPort: number;
+  scheme: "http" | "https" | "rdp" | "vnc";
+  path: string;
+}
+export interface ServiceShortcutEntry extends ServiceShortcut { running: boolean; error?: string; }
 export interface TunnelConfig { id: string; serverId: string; name: string; kind: "local" | "remote" | "socks"; bindHost: string; bindPort: number; targetHost: string; targetPort: number; }
 export interface TunnelStatus { id: string; running: boolean; error?: string; }
 export interface CommandResult { serverId: string; serverName: string; stdout: string; stderr: string; exitCode: number; error?: string; }

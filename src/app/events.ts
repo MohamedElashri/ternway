@@ -1,15 +1,27 @@
+import { searchConnections } from "./sidebar-layout";
+import { editLibraryProfile, showLibraryProfiles, switchLibraryProfile } from "./library-profiles";
+import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } from "./git-library";
+import { saveLaunchShortcut } from "./launch-shortcuts";
+import { backToServiceShortcuts, editServiceShortcut, newServiceShortcut, preserveServiceShortcutDraft, runServiceShortcut, saveServiceShortcutForm, showServiceShortcuts } from "./actions/service-shortcuts";
+import { bookmarkCurrentDirectory, openDirectoryInVsCode, removeDirectoryBookmark } from "./directory-bookmarks";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
-import { mutateConnectionLibrary } from "./connection-sidebar";
+import { mutateConnectionLibrary, refreshConnectionLibrary } from "./connection-sidebar";
+import { discoverInfrastructure, openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
-import { showThemePickerMode } from "./theme-picker";
+import { previewTheme, showThemePickerMode } from "./theme-picker";
+import { APPEARANCE_PAGES } from "./appearance-view";
+import { openHostDetails, refreshHostDetails } from "./host-details";
+import { HEX_COLOR } from "./theme-colors";
+import { CUSTOM_THEME_IDS, customThemeColors, customThemePreset, DEFAULT_THEME_ID, findTheme, LIGHT_THEME_ID, type CustomThemeColor } from "./theme-presets";
 
-import { selectAppearanceTheme, setAppearancePreference, setInterfaceFont, toggleColorTheme } from "./appearance";
+import { saveCustomTheme, selectAppearanceTheme, setAppearancePreference, setInterfaceFont, toggleColorTheme } from "./appearance";
 import type { AppearanceField } from "./interface-preferences";
 import { moveInstalledFontFocus, toggleInstalledFonts, updateInstalledFontList } from "./installed-font-picker";
 import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLibraryBackup, retryEditRecovery } from "./library-tools";
 import { closeTransferQueue, openTransferQueue, pauseTransfer, refreshTransferQueue, transferAction, runQueue, toggleTransferHistory } from "./transfer-queue";
+import { updateScriptRunForm } from "./saved-scripts";
 import { togglePalette } from "./palette";
 import { showToast } from "./toasts";
 import { clearClipboardHistory } from "./terminal";
@@ -18,17 +30,19 @@ import { openWorkspaceLibrary, saveWorkspaceLayout, openSavedWorkspace, deleteSa
 import { loadAboutMetadata, aboutBuildSummary } from "./about";
 import { BRAND } from "./brand";
 import { SshImportController } from "./ssh-import-controller";
+import { TailscaleImportController } from "./tailscale-import";
 import { open } from "@tauri-apps/plugin-dialog";
 import { escapeHtml } from "./format";
 import { errorText } from "./command-client";
 import { refreshSnapshot } from "./workspace";
 import { invoke } from "@tauri-apps/api/core";
-import { addAuthorizedKey, closeModal, copyText, deleteSavedCommand, deleteTunnel, forwardPort, removeAuthorizedKey, runComposeAction, runFirewallAction, runQuickAction, runSavedCommand, saveCommandForm, saveTunnelForm, submitComposeScaleForm, submitFirewallForm, toggleTunnel } from "./actions/admin";
+import { addAuthorizedKey, closeModal, copyText, deleteSavedCommand, deleteTunnel, forwardPort, openFileScript, removeAuthorizedKey, runComposeAction, runFirewallAction, runQuickAction, runSavedCommand, saveCommandForm, saveTunnelForm, submitComposeScaleForm, submitFirewallForm, submitScriptRunForm, toggleTunnel } from "./actions/admin";
 import { createDocker, createDockerResource, dockerAction, ensureDockerContainersForLogs, loadDockerLogs, openDockerTerminal, openInspect, openServiceDetails, pullDockerImage, runProcessAction, runServiceAction } from "./actions/containers";
 import { loadLogFileChoices, loadLogViewer, logViewerForScope, setLogFollowing, stopLogViewer, updateLogTargetLabel, updateLogViewerDom } from "./actions/logs";
-import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
+import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, goToDirectory, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
 import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServer, deleteGroup, deleteServer, disconnectActiveServer, duplicateServer, openPackageDetails, resetCredentialsForm, resetUserPasswordForm, runCronAction, runPackageAction, runUserAction, saveCronForm, saveServerForm, saveWorkspaceTabRenameForm, submitMasterPasswordForm } from "./actions/servers";
 import { formatBytes } from "./format";
+import { saveFolderDefaults, syncFolderInheritance } from "./folder-defaults";
 import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
 import { groupKey, render, renderConnectionSidebar, renderSettingsDialog } from "./render";
 import { closeCustomSelects, syncCustomSelect } from "./select-controls";
@@ -39,7 +53,7 @@ import { dismissToast, setInterfaceScale, stepInterfaceScale } from "./toasts";
 import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, LogSource, LogTarget, LogViewerState, View } from "./types";
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
 import { filterFileRows } from "./views/system";
-import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, loadActiveView, loadAdministrationTab, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView } from "./workspace";
+import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, loadActiveView, loadAdministrationTab, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showWorkspaceHome } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -55,6 +69,13 @@ const sshImport = new SshImportController({
     const selected = await open({ title: "Choose SSH configuration", multiple: false, directory: false });
     return typeof selected === "string" ? selected : null;
   },
+});
+
+const tailscaleImport = new TailscaleImportController({
+  read: () => invoke("list_tailscale_peers"),
+  save: (selections, username, group) => invoke("import_tailscale_peers", { selections, username, group }),
+  refresh: refreshConnectionLibrary,
+  current: form => state.modal === "tailscale-import" && root.contains(form),
 });
 
 export async function handleClick(event: MouseEvent): Promise<void> {
@@ -311,6 +332,86 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "remote-host-details": if (target.dataset.remoteHostId) openHostDetails(target.dataset.remoteHostId); break;
+    case "refresh-host-details": await refreshHostDetails(); break;
+    case "check-host-public-ip": await refreshHostDetails(true); break;
+    case "copy-host-address": if (target.dataset.address) await copyText(target.dataset.address); break;
+    case "workspace-home": await showWorkspaceHome(); break;
+    case "find-connection":
+      state.connectionFilter = "all";
+      renderConnectionSidebar();
+      searchConnections(root);
+      break;
+    case "filter-connections": {
+      const filter = target.dataset.connectionFilter;
+      if (filter !== "all" && filter !== "active" && filter !== "favorites") break;
+      state.connectionFilter = filter;
+      state.folderMenuPath = null;
+      renderConnectionSidebar(undefined, false);
+      const list = root.querySelector(".server-list");
+      if (list) list.scrollTop = 0;
+      break;
+    }
+    case "clear-connection-search":
+      state.serverQuery = "";
+      root.querySelectorAll<HTMLInputElement>('[data-field="server-search"]').forEach(input => { input.value = ""; });
+      renderConnectionSidebar();
+      searchConnections(root);
+      break;
+    case "library-profiles": await showLibraryProfiles().catch(setError); break;
+    case "add-library-profile": await editLibraryProfile(); break;
+    case "rename-library-profile":
+      if (target.dataset.profileId) await editLibraryProfile(target.dataset.profileId);
+      break;
+    case "switch-library-profile":
+      if (target.dataset.profileId) await switchLibraryProfile(target.dataset.profileId);
+      break;
+    case "git-library": showGitLibrary(); break;
+    case "return-git-library": returnGitLibrary(); break;
+    case "discover-proxmox":
+    case "discover-kubernetes":
+      if (target.dataset.resourceHost) {
+        const panel = target.closest("[data-host-resources]");
+        const context = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="context"]')?.value;
+        const namespace = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="namespace"]')?.value;
+        await discoverInfrastructure(target.dataset.resourceHost, action === "discover-proxmox" ? "proxmox" : "kubernetes", { context, namespace });
+      }
+      break;
+    case "discover-host-resources":
+      if (target.dataset.resourceHost) await toggleHostResources(target.dataset.resourceHost);
+      break;
+    case "refresh-host-resources":
+    case "more-host-containers":
+      if (target.dataset.resourceHost) await refreshHostResources(target.dataset.resourceHost, action === "more-host-containers");
+      break;
+    case "host-resource-shell":
+    case "host-resource-forward":
+    case "host-resource-container-view":
+    case "host-resource-container-logs":
+    case "host-resource-compose-view":
+    case "host-resource-compose-logs":
+      await openHostResource(action, target.dataset);
+      break;
+    case "save-host-launch": {
+      const server = state.snapshot.servers.find(item => item.id === target.dataset.launchId);
+      if (server) await saveLaunchShortcut({ kind: "host", serverId: server.id }, server.name);
+      break;
+    }
+    case "save-directory-launch": {
+      const server = state.snapshot.servers.find(item => item.id === state.activeServerId);
+      if (server) await saveLaunchShortcut({ kind: "directory", serverId: server.id, path: state.remotePath }, `${server.name} Files`);
+      break;
+    }
+    case "save-workspace-launch":
+      if (target.dataset.workspaceId && target.dataset.launchName) await saveLaunchShortcut(
+        { kind: "workspace", workspaceId: target.dataset.workspaceId }, target.dataset.launchName,
+      );
+      break;
+    case "save-service-launch": {
+      const item = state.shortcutDialog?.items?.find(entry => entry.id === target.dataset.shortcutId);
+      if (item) await saveLaunchShortcut({ kind: "service", serverId: item.serverId, shortcutId: item.id }, item.name);
+      break;
+    }
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;
@@ -318,6 +419,12 @@ export async function runAction(action: string, target: HTMLElement = document.c
       root.querySelector<HTMLElement>(`[data-action="folder-actions"][data-folder="${CSS.escape(path)}"]`)?.focus();
       break;
     }
+    case "edit-folder-defaults":
+      state.defaultsFolderPath = target.dataset.folder ?? "";
+      state.folderMenuPath = null;
+      state.modal = "folder-defaults";
+      render();
+      break;
     case "create-connection-folder":
     case "rename-connection-folder":
     case "delete-connection-folder":
@@ -370,6 +477,17 @@ export async function runAction(action: string, target: HTMLElement = document.c
       break;
     }
     case "import-ssh-config": sshImport.reset(); state.modal = "ssh-import"; render(); break;
+    case "import-tailscale": {
+      tailscaleImport.reset();
+      state.modal = "tailscale-import";
+      render();
+      const form = root.querySelector<HTMLFormElement>('form[data-form="tailscale-import"]');
+      if (form) void tailscaleImport.load(form);
+      break;
+    }
+    case "refresh-tailscale": void tailscaleImport.load(target.closest<HTMLFormElement>("form")!); break;
+    case "select-visible-tailscale": tailscaleImport.select(target.closest<HTMLFormElement>("form")!, true); break;
+    case "clear-tailscale-selection": tailscaleImport.select(target.closest<HTMLFormElement>("form")!, false); break;
     case "reload-ssh-config":
     case "load-ssh-config": await sshImport.scan(target.closest<HTMLFormElement>("form")!); break;
     case "browse-ssh-config": await sshImport.browse(target.closest<HTMLFormElement>("form")!); break;
@@ -379,7 +497,14 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "select-import-hosts": sshImport.select(target.closest<HTMLFormElement>("form")!, true); break;
     case "clear-import-hosts": sshImport.select(target.closest<HTMLFormElement>("form")!, false); break;
     case "cancel-ssh-import": sshImport.cancel(target.closest<HTMLFormElement>("form")!); break;
-    case "add-server": state.editingServer = null; state.modal = "server"; state.errorMessage = ""; render(); break;
+    case "add-server":
+      state.editingServer = null;
+      state.newServerFolder = target.dataset.folder ?? "";
+      state.folderMenuPath = null;
+      state.modal = "server";
+      state.errorMessage = "";
+      render();
+      break;
     case "restart-app": await invoke("request_app_restart"); break;
     case "show-about":
       state.modal = "about"; render();
@@ -397,10 +522,20 @@ export async function runAction(action: string, target: HTMLElement = document.c
       const page = target.dataset.settingsPage;
       if (!isSettingsPage(page)) break;
       state.settingsPage = page;
+      if (page !== "appearance") state.customThemeEditor = undefined;
       renderSettingsDialog();
       if (page === "about") {
         try { await loadAboutMetadata(); if (state.modal === "security" && state.settingsPage === page) renderSettingsDialog(); } catch (error) { setError(error); }
       }
+      break;
+    }
+    case "appearance-page": {
+      const page = APPEARANCE_PAGES.find(([id]) => id === target.dataset.appearancePage)?.[0];
+      if (!page || page === state.appearancePage) break;
+      state.appearancePage = page;
+      state.customThemeEditor = undefined;
+      renderSettingsDialog(true);
+      root.querySelector<HTMLButtonElement>(`[data-appearance-page="${page}"]`)?.focus({ preventScroll: true });
       break;
     }
     case "library-tools": await openLibraryTools(); break;
@@ -424,6 +559,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
       state.credentialSettingsError = "";
       state.credentialSettingsNotice = "";
       state.themePickerMode = undefined;
+      state.customThemeEditor = undefined;
       state.modal = "security";
       renderSettingsDialog();
       break;
@@ -499,11 +635,27 @@ export async function runAction(action: string, target: HTMLElement = document.c
       const mode = target.dataset.themePickerMode;
       if (picker && (mode === "light" || mode === "dark")) {
         state.themePickerMode = mode;
-        showThemePickerMode(picker, mode);
+        showThemePickerMode(picker, mode, state.terminalConfig.config.customThemes);
         target.focus({ preventScroll: true });
       }
       break;
     }
+    case "edit-custom-theme": {
+      const mode = target.dataset.themeMode;
+      if (mode !== "light" && mode !== "dark") break;
+      const custom = state.terminalConfig.config.customThemes[mode];
+      const selected = target.closest(".theme-picker")?.querySelector<HTMLElement>('.theme-options:not([hidden]) [aria-pressed="true"]');
+      const base = findTheme(selected?.dataset.themeId);
+      const draft = custom ? structuredClone(custom) : {
+        base: base?.mode === mode ? base.id : mode === "light" ? LIGHT_THEME_ID : DEFAULT_THEME_ID,
+        colors: {},
+      };
+      state.customThemeEditor = { mode, draft };
+      renderSettingsDialog(true);
+      root.querySelector<HTMLElement>("[data-theme-editor-heading]")?.focus({ preventScroll: true });
+      break;
+    }
+    case "cancel-custom-theme": closeCustomThemeEditor(); break;
     case "theme": await toggleColorTheme(); break;
     case "browse-interface-fonts": await toggleInstalledFonts(target); break;
     case "choose-interface-font": {
@@ -540,6 +692,12 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "new-folder": state.modal = "folder"; render(); break;
     case "upload-file": await uploadLocal(); break;
     case "upload-folder": await uploadLocalFolder(); break;
+    case "file-back": await navigateFiles(-1); break;
+    case "file-forward": await navigateFiles(1); break;
+    case "go-to-directory": await goToDirectory(); break;
+    case "bookmark-directory": await bookmarkCurrentDirectory(); break;
+    case "remove-directory-bookmark": await removeDirectoryBookmark(); break;
+    case "open-directory-vscode": await openDirectoryInVsCode(); break;
     case "download-current": await downloadRemote(state.remotePath); break;
     case "load-log-viewer": { const viewer = logViewerForScope(target.dataset.logScope); if (viewer) await loadLogViewer(viewer, target.dataset.logScope === "container" ? "container" : "workspace"); break; }
     case "copy-log-viewer": { const viewer = logViewerForScope(target.dataset.logScope); if (viewer) await copyText(viewer.text); break; }
@@ -555,14 +713,37 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "copy-package-details": await copyText(state.packageDetailsText); break;
     case "copy-inspect": await copyText(state.inspectText); break;
     case "add-authorized-key": await addAuthorizedKey(); break;
+    case "run-file-script": await openFileScript(target.dataset.scriptPath); break;
     case "new-command": state.editingCommand = null; state.modal = "command"; render(); break;
     case "new-tunnel": state.editingTunnel = null; state.modal = "tunnel"; render(); break;
+    case "service-shortcuts": {
+      const serverId = target.dataset.shortcutServerId ?? state.activeServerId;
+      if (serverId) showServiceShortcuts(serverId);
+      break;
+    }
+    case "new-service-shortcut": newServiceShortcut(target.dataset.shortcutAddress, target.dataset.shortcutName); break;
+    case "cancel-service-shortcut": backToServiceShortcuts(); break;
+    case "edit-service-shortcut": editServiceShortcut(target.dataset.shortcutId ?? ""); break;
+    case "open-service-shortcut": await runServiceShortcut("open", target.dataset.shortcutId ?? ""); break;
+    case "stop-service-shortcut": await runServiceShortcut("stop", target.dataset.shortcutId ?? ""); break;
+    case "delete-service-shortcut": await runServiceShortcut("delete", target.dataset.shortcutId ?? ""); break;
     case "show-help": await message("The Local tab is a shell on this machine. Open a saved host from Connections for an SSH shell. Files, Overview, Logs and Tools are in the host’s workspace.", { title: "How Ternway works" }); break;
   }
 }
 
 export function handleInput(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
+  const form = input.closest<HTMLFormElement>('form[data-form="server"]');
+  if (form && (input.name === "groupName" || input.closest("[data-inherit-row]"))) {
+    syncFolderInheritance(form, input as HTMLInputElement);
+  }
+  preserveServiceShortcutDraft(input);
+  const tailscaleForm = input.closest<HTMLFormElement>('form[data-form="tailscale-import"]');
+  if (tailscaleForm && input.name === "query") {
+    tailscaleImport.update(tailscaleForm);
+    return;
+  }
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -605,6 +786,33 @@ export function handleInput(event: Event): void {
   }
 }
 
+function updateCustomThemeColor(input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void {
+  const editor = state.customThemeEditor;
+  const preview = input.closest("form")?.querySelector<HTMLElement>("[data-theme-preview]");
+  if (!editor || editor.saving || !preview || !HEX_COLOR.test(input.value)) return;
+  editor.draft.colors[input.dataset.themeColor as CustomThemeColor] = input.value.toLowerCase();
+  previewTheme(preview, customThemePreset(editor.mode, editor.draft));
+}
+
+function resetCustomThemeBase(select: HTMLSelectElement): void {
+  const editor = state.customThemeEditor;
+  const form = select.closest("form");
+  if (!editor || editor.saving || !form || findTheme(select.value)?.mode !== editor.mode) return;
+  editor.draft = { base: select.value, colors: {} };
+  const colors = customThemeColors(editor.draft);
+  for (const input of form.querySelectorAll<HTMLInputElement>("[data-theme-color]")) {
+    input.value = colors[input.dataset.themeColor as CustomThemeColor];
+  }
+  previewTheme(form.querySelector<HTMLElement>("[data-theme-preview]")!, customThemePreset(editor.mode, editor.draft));
+}
+
+function closeCustomThemeEditor(savedId?: string): void {
+  state.customThemeEditor = undefined;
+  renderSettingsDialog(true);
+  const target = savedId ? `[data-theme-id="${savedId}"]` : '[data-action="edit-custom-theme"]';
+  root.querySelector<HTMLButtonElement>(target)?.focus();
+}
+
 async function saveInterfaceFont(id: string): Promise<void> {
   try { await setInterfaceFont(id); }
   catch (error) { showToast(`Could not save the interface font: ${errorText(error)}`, "info"); }
@@ -612,6 +820,27 @@ async function saveInterfaceFont(id: string): Promise<void> {
 
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
+  if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
+  if (input.hasAttribute("data-theme-base")) { resetCustomThemeBase(input as HTMLSelectElement); return; }
+  if (input.name === "inheritAppearance") {
+    const appearance = input.closest('form[data-form="folder-defaults"]')?.querySelector<HTMLElement>("[data-folder-appearance]");
+    if (appearance) appearance.hidden = (input as HTMLInputElement).checked;
+  }
+  if (input.dataset.infrastructureChoice && input.dataset.resourceHost) {
+    const panel = input.closest("[data-host-resources]");
+    const context = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="context"]')?.value;
+    const namespace = input.dataset.infrastructureChoice === "namespace" ? input.value : undefined;
+    void discoverInfrastructure(input.dataset.resourceHost, "kubernetes", { context, namespace });
+    return;
+  }
+  preserveServiceShortcutDraft(input);
+  const scriptForm = input.closest<HTMLFormElement>('form[data-form="script-run"]');
+  if (scriptForm && state.scriptRun) { updateScriptRunForm(scriptForm, state.scriptRun); return; }
+  const tailscaleForm = input.closest<HTMLFormElement>('form[data-form="tailscale-import"]');
+  if (tailscaleForm) {
+    tailscaleImport.update(tailscaleForm);
+    return;
+  }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -670,7 +899,30 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   const form = event.target as HTMLFormElement;
   const kind = form.dataset.form;
   if (kind === "config-settings") await saveConfigForm(form);
+  else if (kind === "custom-theme") {
+    const editor = state.customThemeEditor;
+    if (!editor || editor.saving) return;
+    editor.saving = true;
+    const fields = form.querySelector<HTMLFieldSetElement>("[data-theme-editor-fields]")!;
+    const save = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
+    fields.disabled = save.disabled = true;
+    try {
+      await saveCustomTheme(editor.mode, editor.draft);
+      if (state.customThemeEditor === editor && state.modal === "security") closeCustomThemeEditor(CUSTOM_THEME_IDS[editor.mode]);
+    } catch (error) {
+      editor.saving = false;
+      if (state.customThemeEditor === editor) {
+        const current = root.querySelector<HTMLFormElement>('form[data-form="custom-theme"]');
+        if (current) {
+          current.querySelector<HTMLFieldSetElement>("[data-theme-editor-fields]")!.disabled = false;
+          current.querySelector<HTMLButtonElement>('[type="submit"]')!.disabled = false;
+        }
+      }
+      showToast(`Could not save the custom theme: ${errorText(error)}`, "info");
+    }
+  }
   else if (kind === "ssh-import") await sshImport.submit(form);
+  else if (kind === "tailscale-import") await tailscaleImport.submit(form);
   else if (kind === "bulk-connections") { try { await applyBulkConnections(form); } catch (error) { setError(error); } }
   else if (kind === "identity") {
     if (!form.reportValidity()) return;
@@ -692,6 +944,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "change-password") await changeMasterPasswordForm(form);
   else if (kind === "reset-credentials") await resetCredentialsForm(form);
   else if (kind === "server") await saveServerForm(form, false);
+  else if (kind === "folder-defaults") await saveFolderDefaults(form);
   else if (kind === "editor") await saveEditorForm(form);
   else if (kind === "folder") await createFolder(form);
   else if (kind === "docker") await createDocker(form);
@@ -702,14 +955,18 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "user-password") await resetUserPasswordForm(form);
   else if (kind === "firewall") await submitFirewallForm(form, event.submitter as HTMLButtonElement | null);
   else if (kind === "command") await saveCommandForm(form);
+  else if (kind === "script-run") await submitScriptRunForm(form);
   else if (kind === "tunnel") await saveTunnelForm(form);
+  else if (kind === "preview-git-library") await reviewGitLibrary(form);
+  else if (kind === "apply-git-library") await applyGitLibrary(form);
+  else if (kind === "service-shortcut") await saveServiceShortcutForm(form);
   else if (kind === "workspace-tab-rename") saveWorkspaceTabRenameForm(form);
 }
 
 export function handleKeydown(event: KeyboardEvent): void {
-  const themeTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-theme-picker-mode]");
+  const themeTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-theme-picker-mode], [data-appearance-page]");
   if (themeTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-    const tabs = [...themeTab.parentElement!.querySelectorAll<HTMLButtonElement>("[data-theme-picker-mode]")];
+    const tabs = [...themeTab.parentElement!.querySelectorAll<HTMLButtonElement>("[role=tab]")];
     const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : tabs.find(tab => tab !== themeTab);
     event.preventDefault();
     event.stopPropagation();

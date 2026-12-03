@@ -27,7 +27,9 @@ export async function confirmTerminalClose(tabs: TerminalTab[], title: string, b
   await appWindow.unminimize().catch(() => undefined);
   await appWindow.setFocus().catch(() => undefined);
   const accepted = await confirm(warning, { title, kind: "warning", confirmLabel: "Close sessions" });
-  if (!accepted) {
+  if (previousFocus?.isConnected && previousFocus.closest(".workspace-tabbar, .tab-strip")) {
+    previousFocus.focus({ preventScroll: true });
+  } else if (!accepted) {
     if (state.modal && previousFocus?.isConnected) previousFocus.focus();
     else surface?.focus();
   }

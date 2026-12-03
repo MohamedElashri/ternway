@@ -1,31 +1,62 @@
-# Built-in color themes
+# Color themes
 
-Ternway Dark and Ternway Light are the default workspace themes. They use the original GitHub
-Dark and Light terminal palettes with Ternway's sea-blue workspace colors. Settings → Appearance
-also offers the original GitHub palettes, Dimmed, High Contrast, Colorblind and Dracula. Saved
-theme selections are preserved. Terminal config and profile colors still take priority.
+Open **Settings → Appearance → Themes** to browse the 30 built-in palettes. Light and Dark
+each have their own gallery. Hover over a swatch or focus it with the keyboard to preview
+workspace and terminal colors. Select the swatch to use it.
 
-The light/dark shortcut remembers the last selected preset in each mode. Preferences survive
-restarts and update other open windows. Existing light/dark preferences migrate automatically.
-Terminal config files and profile colors take priority. Built-in theme names can be used in
-`theme = GitHub Dark`, including `theme = light:GitHub Light,dark:GitHub Dark`; a user theme file
-with the same name still wins.
+**Theme mode → Follow system** lets you choose a light and a dark palette independently.
+In manual mode the light/dark shortcut remembers the last selected theme in each mode.
+The default themes are Ternway Light and Ternway Dark, which combine Ternway's sea-blue
+workspace colors with the original GitHub Light and Dark terminal palettes.
+
+## Custom themes
+
+Choose the Light or Dark gallery, then select **Create custom theme**. Start from any
+preset in that mode. You can edit the workspace background, text and accent, plus the
+terminal background, text and 16 ANSI colors. The preview updates as you edit. Select
+**Save theme**, then select its swatch to use it. If that swatch is already active,
+saving edits applies them immediately.
+
+Ternway saves one custom palette per mode in its main config. The settings
+`app-custom-theme-light` and `app-custom-theme-dark` store the base preset and color
+overrides as JSON. The theme IDs are `custom-light` and `custom-dark`. You can use them
+with `app-theme` in manual mode or with `app-theme-light` and `app-theme-dark` in system mode.
+
+## Terminal colors
+
+Terminal config and profile colors take priority over workspace palette colors. Built-in
+theme names also work as terminal-only overrides, for example `theme = GitHub Dark` or
+`theme = light:GitHub Light,dark:GitHub Dark`. A user theme file with the same name takes
+priority.
+
+Ternway maps palette colors to workspace controls and adjusts text and accents for contrast.
+The built-in light palettes provide at least 4.5:1 contrast for each of the 16 ANSI colors
+against the terminal background. GitHub Light High Contrast provides at least 7:1.
 
 ## Sources and licenses
 
-GitHub palettes and ANSI colors are adapted from [GitHub's official VS Code themes](https://github.com/primer/github-vscode-theme)
-and the exact [Primer Primitives 7.10.0](https://www.npmjs.com/package/@primer/primitives/v/7.10.0)
-palettes pinned by that repository. GitHub Dark/Light include the foreground/accent overrides
-in the official theme's `src/colors.js`. `src/app/theme-data.json` contains the selected values,
-so using these presets requires no download or runtime dependency.
+GitHub workspace colors and ANSI palettes are adapted from [GitHub's official VS Code
+themes](https://github.com/primer/github-vscode-theme) and the [Primer Primitives
+7.10.0](https://www.npmjs.com/package/@primer/primitives/v/7.10.0) dependency pinned by that
+repository. Ternway retains its existing Dracula palette.
 
-Ternway maps Primer's semantic colors to its interface tokens. Muted interface text is adjusted
-toward the main foreground where necessary to reach 4.5:1 contrast on its surfaces.
-Primary button text uses a contrasting foreground as well. The 16 standard ANSI colors
-in built-in light palettes have at least 4.5:1 contrast on the default terminal background,
-or 7:1 for GitHub Light High Contrast. Terminal search matches reverse the default
-foreground and background so the match stays legible in light and dark themes.
-The existing Dracula palette is retained from Ternway.
+The additional terminal palettes in `src/app/theme-palettes.json` adapt color values
+from the [Ghostty ports in iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes/tree/master/ghostty).
+Workspace colors and contrast adjustments are Ternway's adaptations.
 
-The upstream MIT notices are bundled in `licenses/GitHub-Theme-MIT.txt` and
-`licenses/Primer-Primitives-MIT.txt`, and are available in About Ternway.
+| Light | Dark | Palette project |
+| --- | --- | --- |
+| Catppuccin Latte | Catppuccin Mocha | [Catppuccin](https://github.com/catppuccin/catppuccin) |
+| Solarized Light | Solarized Dark | [Solarized](https://github.com/altercation/solarized) |
+| Gruvbox Light | Gruvbox Dark | [Gruvbox](https://github.com/morhetz/gruvbox) |
+| Tokyo Night Day | Tokyo Night | [TokyoNight](https://github.com/folke/tokyonight.nvim) |
+| Rosé Pine Dawn | Rosé Pine | [Rosé Pine](https://github.com/rose-pine/rose-pine-palette) |
+| Ayu Light | Ayu Mirage | [Ayu](https://github.com/ayu-theme/vscode-ayu) |
+| Kanagawa Lotus | Kanagawa Wave | [Kanagawa](https://github.com/rebelot/kanagawa.nvim) |
+| Light Owl | Night Owl | [Night Owl](https://github.com/sdras/night-owl-vscode-theme) |
+| Everforest Light | Everforest Dark | [Everforest](https://github.com/sainnhe/everforest), [iTerm2 port](https://github.com/icewind/everforest.iterm2) |
+| Atom One Light | Atom One Dark | [Atom](https://github.com/atom/atom/tree/master/packages) |
+
+Palette credits and license notices are available in **About Ternway** and in the
+[`licenses`](../licenses/) folder. The [Apache 2.0 license text](../THIRD_PARTY_NOTICES.md#rust-bindings-apache-20-license)
+also applies to TokyoNight.

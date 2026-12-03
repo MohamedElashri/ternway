@@ -1,3 +1,5 @@
+import { icon } from "../icons";
+import { isParameterizedScript } from "./saved-scripts";
 // Command palette (Ghostty's toggle_command_palette, iTerm2's Open Quickly): fuzzy search over
 // terminal actions, open tabs in every workspace, saved servers and app actions. It is an overlay
 // outside `root`, so re-renders never touch it.
@@ -40,10 +42,13 @@ const TERMINAL_ACTIONS: [string, KeyAction][] = [
   ["Reload config", "reload_config"],
 ];
 
+const paletteIcons: Record<PaletteItem["kind"], string> = {
+  Action: "terminalSmall", Tab: "layout", Server: "server", Snippet: "file", App: "home", Clipboard: "copy", Word: "terminal",
+};
 const backdrop = document.createElement("div");
 backdrop.className = "palette-backdrop";
 backdrop.hidden = true;
-backdrop.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette"><input type="text" placeholder="Type a command, tab or server…" spellcheck="false" autocomplete="off" role="combobox" aria-controls="palette-results" aria-expanded="true"><ul id="palette-results" role="listbox"></ul></div>`;
+backdrop.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette"><div class="palette-search">${icon("search")}<input type="text" aria-label="Search commands, tabs, or servers" placeholder="Type a command, tab or server…" spellcheck="false" autocomplete="off" role="combobox" aria-controls="palette-results" aria-expanded="true"><kbd>Esc</kbd></div><ul id="palette-results" role="listbox" aria-label="Results"></ul><div class="palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
 document.body.append(backdrop);
 const input = backdrop.querySelector("input")!;
 const list = backdrop.querySelector("ul")!;
@@ -51,6 +56,7 @@ const list = backdrop.querySelector("ul")!;
 let items: PaletteItem[] = [];
 let results: PaletteItem[] = [];
 let selected = 0;
+let returnFocus: HTMLElement | null = null;
 
 function workspaceName(group: TerminalGroup): string {
   if (group.workspaceTabId === LOCAL_WORKSPACE_ID) return "Local";
@@ -91,6 +97,7 @@ function buildItems(): PaletteItem[] {
     { title: "Save workspace layout", kind: "App", run: () => runAction("save-workspace-layout") },
     { title: "Local shells", kind: "App", run: () => selectLocalWorkspace() },
     { title: "Open config file", kind: "App", run: () => invoke("open_config_file") },
+    { title: "Workspace home", kind: "App", run: () => runAction("workspace-home") },
     { title: "Settings", kind: "App", run: () => runAction("credential-settings") },
     { title: "Check for updates", kind: "App", run: () => runAction("check-updates") },
     { title: "New connection", kind: "App", run: () => runAction("add-server") },
@@ -103,8 +110,10 @@ function renderResults(): void {
   results = fuzzyFilter(input.value, items, (item) => `${item.title} ${item.detail ?? ""}`).slice(0, MAX_RESULTS);
   selected = Math.min(selected, Math.max(0, results.length - 1));
   list.innerHTML = results.length
-    ? results.map((item, index) => `<li role="option" data-index="${index}" aria-selected="${index === selected}" class="${index === selected ? "selected" : ""}"><span class="palette-kind">${item.kind}</span><span class="palette-title">${escapeHtml(item.title)}</span>${item.detail ? `<span class="palette-detail">${escapeHtml(item.detail)}</span>` : ""}${item.shortcut ? `<kbd>${escapeHtml(item.shortcut)}</kbd>` : ""}</li>`).join("")
+    ? results.map((item, index) => `<li role="option" id="palette-option-${index}" data-index="${index}" aria-selected="${index === selected}" class="${index === selected ? "selected" : ""}"><span class="palette-result-icon">${icon(paletteIcons[item.kind])}</span><span class="palette-result-copy"><span class="palette-title">${escapeHtml(item.title)}</span>${item.detail ? `<span class="palette-detail">${escapeHtml(item.detail)}</span>` : ""}</span><span class="palette-kind">${item.kind}</span>${item.shortcut ? `<kbd>${escapeHtml(item.shortcut)}</kbd>` : ""}</li>`).join("")
     : `<li class="palette-empty">No matches</li>`;
+  if (results.length) input.setAttribute("aria-activedescendant", `palette-option-${selected}`);
+  else input.removeAttribute("aria-activedescendant");
   list.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
 }
 
@@ -115,6 +124,7 @@ export function openPalette(): void {
   input.placeholder = PALETTE_PLACEHOLDER;
   input.value = "";
   selected = 0;
+  if (backdrop.hidden) returnFocus = document.activeElement as HTMLElement | null;
   backdrop.hidden = false;
   renderResults();
   input.focus();
@@ -127,6 +137,7 @@ export function openPicker(placeholder: string, pickerItems: PaletteItem[]): voi
   input.placeholder = placeholder;
   input.value = "";
   selected = 0;
+  if (backdrop.hidden) returnFocus = document.activeElement as HTMLElement | null;
   backdrop.hidden = false;
   renderResults();
   input.focus();
@@ -136,7 +147,7 @@ export function openPicker(placeholder: string, pickerItems: PaletteItem[]): voi
 async function loadSnippets(): Promise<void> {
   const snippets = await invoke<SavedCommand[]>("get_saved_commands", { serverId: state.activeServerId }).catch(() => []);
   if (backdrop.hidden || !snippets.length) return;
-  items = [...items, ...snippets.map((snippet): PaletteItem => ({
+  items = [...items, ...snippets.filter(snippet => !isParameterizedScript(snippet)).map((snippet): PaletteItem => ({
     title: snippet.name, detail: snippet.command, kind: "Snippet",
     run: () => { if (!pasteIntoFocused(snippet.command)) showToast("Open a terminal to insert the saved command.", "info"); },
   }))];
@@ -146,7 +157,12 @@ async function loadSnippets(): Promise<void> {
 export function closePalette(refocus = true): void {
   if (backdrop.hidden) return;
   backdrop.hidden = true;
-  if (refocus) focusedSurface()?.focus();
+  if (refocus) {
+    if (returnFocus?.isConnected && returnFocus.getClientRects().length) returnFocus.focus();
+    else if (state.activeWorkspaceTabId && focusedSurface()) focusedSurface()?.focus();
+    else document.querySelector<HTMLElement>('[data-action="command-search"]')?.focus();
+  }
+  returnFocus = null;
 }
 
 export function togglePalette(): void {

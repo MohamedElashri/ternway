@@ -12,6 +12,7 @@ export const remoteOperationLabels: Record<string, string> = {
   connect_server: "Connecting securely to your server…",
   get_server_capabilities: "Checking available server tools…",
   get_dashboard: "Updating the overview…",
+  refresh_remote_host: "Reading host details…",
   get_processes: "Reading the process list…",
   signal_process: "Applying the process action…",
   get_services: "Reading system services…",
@@ -46,6 +47,8 @@ export const remoteOperationLabels: Record<string, string> = {
   create_user: "Creating the Linux user…",
   account_action: "Updating the account…",
   reset_user_password: "Resetting the password…",
+  discover_proxmox: "Listing Proxmox guests…",
+  discover_kubernetes: "Listing Kubernetes resources…",
   get_compose_projects: "Loading Compose projects…",
   compose_action: "Running the Compose operation…",
   get_firewall: "Reading firewall rules…",
@@ -55,7 +58,10 @@ export const remoteOperationLabels: Record<string, string> = {
   get_security_snapshot: "Checking updates and security status…",
   run_quick_action: "Running the server action…",
   run_saved_command: "Running the saved command…",
+  run_saved_script: "Running the saved script…",
   start_tunnel: "Starting the SSH tunnel…",
+  open_desktop_shortcut: "Opening the remote desktop tunnel…",
+  open_service_shortcut: "Opening the service tunnel…",
 };
 
 /** Structured error payloads produced by the backend's `AppError`. */

@@ -1,4 +1,5 @@
-import { themePreset, DEFAULT_THEME_ID, findTheme } from "./theme-presets.ts";
+import { themePreset, DEFAULT_THEME_ID, parseCustomTheme, themeMode, type CustomThemes } from "./theme-presets.ts";
+import { ANSI_NAMES } from "./theme-colors.ts";
 import { DEFAULT_INTERFACE_FONT, findInterfaceFont, type InterfaceFont } from "./interface-font.ts";
 import { INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_SCALE_LEVELS, INTERFACE_TEXT_SIZES } from "./interface-preferences.ts";
 // Interprets Ghostty-format config entries (read and include-resolved by src-tauri/src/config.rs).
@@ -22,6 +23,7 @@ export interface TerminalConfig {
   appTheme: string | null;
   appThemeLight: string | null;
   appThemeDark: string | null;
+  customThemes: CustomThemes;
   interfaceDensity: typeof INTERFACE_DENSITIES[number];
   interfaceFont: InterfaceFont;
   interfaceMotion: typeof INTERFACE_MOTION[number];
@@ -108,6 +110,7 @@ export const DEFAULT_CONFIG: TerminalConfig = {
   appTheme: null,
   appThemeLight: null,
   appThemeDark: null,
+  customThemes: {},
   interfaceDensity: "default",
   interfaceFont: DEFAULT_INTERFACE_FONT,
   interfaceMotion: "system",
@@ -226,13 +229,22 @@ export function parseConfig(entries: ConfigEntry[]): ParsedConfig {
     if (applyColor(config.colors, key, value, errors, where)) continue;
     switch (key) {
       case "app-theme":
-        if (!value || value === "system" || findTheme(value)) config.appTheme = value || null; else invalid();
+        if (!value || value === "system" || themeMode(value)) config.appTheme = value || null; else invalid();
         break;
       case "app-theme-light":
       case "app-theme-dark": {
         const mode = key === "app-theme-light" ? "light" : "dark";
-        if (value && findTheme(value)?.mode !== mode) { invalid(); break; }
+        if (value && themeMode(value) !== mode) { invalid(); break; }
         config[mode === "light" ? "appThemeLight" : "appThemeDark"] = value || null;
+        break;
+      }
+      case "app-custom-theme-light":
+      case "app-custom-theme-dark": {
+        const mode = key === "app-custom-theme-light" ? "light" : "dark";
+        if (!value) { delete config.customThemes[mode]; break; }
+        const theme = parseCustomTheme(value, mode);
+        if (theme) config.customThemes[mode] = theme;
+        else invalid();
         break;
       }
       case "interface-density": {
@@ -448,9 +460,6 @@ export function themeName(value: string, dark: boolean): string {
 
 /** GitHub Dark is the initial fallback; the selected workspace preset is layered at runtime. */
 export const DEFAULT_THEME: TerminalTheme = { ...themePreset(DEFAULT_THEME_ID).terminal };
-
-const ANSI_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
-  "brightBlack", "brightRed", "brightGreen", "brightYellow", "brightBlue", "brightMagenta", "brightCyan", "brightWhite"] as const;
 
 export interface TerminalTheme {
   background?: string; foreground?: string; cursor?: string; cursorAccent?: string;

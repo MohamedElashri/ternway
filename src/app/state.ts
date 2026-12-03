@@ -1,4 +1,8 @@
+import { DEFAULT_LIBRARY_ID, type LibrarySelection } from "../types";
+import type { DirectoryHistory } from "./directory-history";
 import type { SettingsPage } from "./settings-pages";
+import type { AppearancePage, CustomThemeEditor } from "./appearance-view";
+import type { ScriptRun } from "./saved-scripts";
 
 import { restoredTheme, themePreset } from "./theme-presets";
 import { type UnlistenFn } from "@tauri-apps/api/event";
@@ -8,6 +12,7 @@ import type { AccountSnapshot, AppStateSnapshot, AuthorizedKey, CommandResult, C
 import { DEFAULT_CONFIG, type TerminalConfig, type TerminalTheme } from "./config";
 import { legacyInterfaceScale, type ThemeMode } from "./interface-preferences";
 import { LINUX_DEFAULTS, MACOS_DEFAULTS, parseKeybindings, type Keybinding } from "./keybindings";
+import type { ShortcutDialog } from "./service-shortcuts-view";
 import { TerminalSurface } from "./terminal-surface";
 import type { ActiveOperation, AdministrationTab, ContainerPlatformTab, DashboardState, DiskTab, DockerSection, HostKeyMismatch, HostKeyUnknown, LogTarget, LogViewerState, MasterPasswordPromptMode, ModalKind, TerminalGroup, View, WorkspaceTab } from "./types";
 
@@ -30,6 +35,7 @@ export const activeDock = (): TerminalDock | undefined =>
 export const dockShown = (): boolean => Boolean(activeDock()?.open) && state.activeView !== "terminal" && Boolean(state.activeServerId);
 export const appWindow = getCurrentWindow();
 export const appWebview = getCurrentWebview();
+
 export const platform = /mac/i.test(navigator.platform || navigator.userAgent) ? "macos" : /win/i.test(navigator.platform || navigator.userAgent) ? "windows" : "linux";
 
 export { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS } from "./interface-preferences";
@@ -55,6 +61,7 @@ const storedAppearance = restoredTheme(localStorage);
 export class AppState {
   interfaceScale = legacyInterfaceScale(localStorage);
   snapshot: AppStateSnapshot = { identities: [], version: 1, servers: [], sshKeys: [], sshConfigEntries: [] };
+  librarySelection: LibrarySelection = { activeId: DEFAULT_LIBRARY_ID, profiles: [{ id: DEFAULT_LIBRARY_ID, name: "Default" }] };
   localWorkspaceOpen = true;
   activeServerId: string | null = null;
   activeWorkspaceTabId: string | null = null;
@@ -62,16 +69,22 @@ export class AppState {
   sidebarCopyPlacement: { sourceId: string; copyId: string } | null = null;
   activeView: View = "terminal";
   serverQuery = "";
+  connectionFilter: "all" | "active" | "favorites" = "all";
   folderMenuPath: string | null = null;
   themeId = storedAppearance.id;
   pendingThemeMode?: ThemeMode;
   themePickerMode?: "light" | "dark";
+  appearancePage: AppearancePage = "themes";
+  customThemeEditor?: CustomThemeEditor;
   darkMode = storedAppearance.mode === "dark";
   loading = true;
   errorMessage = "";
   modal: ModalKind = null;
+  hostDetails: { serverId: string; busy?: "details" | "publicIp"; error?: string } | null = null;
   transferQueueOpen = false;
   editingServer: ServerProfile | null = null;
+  newServerFolder = "";
+  defaultsFolderPath = "";
   renamingWorkspaceTabId: string | null = null;
   credentialStatus: CredentialStatus = { configured: false, unlocked: false };
   sshPasswordPrompt: { serverId: string; message: string } | null = null;
@@ -129,8 +142,10 @@ export class AppState {
   securitySnapshot: SecuritySnapshot | null = null;
   savedCommands: SavedCommand[] = [];
   editingCommand: SavedCommand | null = null;
+  scriptRun: ScriptRun | null = null;
   tunnels: TunnelConfig[] = [];
   tunnelStatuses: TunnelStatus[] = [];
+  shortcutDialog: ShortcutDialog | null = null;
   editingTunnel: TunnelConfig | null = null;
   commandResults: CommandResult[] = [];
   shouldScrollToCommandResults = false;
@@ -167,6 +182,7 @@ export const serverTabViews = new Map<string, View>();
 export const connectedServerIds = new Set<string>();
 export const dashboardSnapshots = new Map<string, DashboardState>();
 export const activeTerminalTabByWorkspace = new Map<string, string>();
+export const directoryHistories = new Map<string, DirectoryHistory>();
 export const terminalSurfaces = new Map<string, TerminalSurface>();
 export const terminalInputChains = new Map<string, Promise<void>>();
 export const viewScrollPositions = new Map<string, { top: number; table?: { top: number; left: number; path?: string } }>();

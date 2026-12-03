@@ -1,4 +1,7 @@
+import { renderDirectoryMenu } from "../directory-bookmarks";
+import { renderCommandResults } from "../command-results";
 import { renderTerminalTab } from "../tab-view";
+import { renderTabActions } from "../tab-menu";
 import { renderTerminalControls } from "../terminal-controls";
 import { icon } from "../../icons";
 import type { ProcessInfo, RemoteFile, ServiceInfo } from "../../types";
@@ -7,7 +10,7 @@ import { groupTitle } from "../terminal";
 import type { TerminalGroup } from "../types";
 import { escapeHtml, formatBytes, formatDate, formatDuration, meter } from "../format";
 import { renderViewLoading } from "../render";
-import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGroups, isLocalWorkspace, quickMode, state } from "../state";
+import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGroups, directoryHistories, isLocalWorkspace, quickMode, state } from "../state";
 import type { DashboardCardName } from "../types";
 import { renderUnsupported } from "./admin";
 import { workspaceMenu, workspaceMenuItem } from "../workspace-menu";
@@ -60,10 +63,7 @@ export function renderTerminal(): string {
   return `<section class="terminal-workspace terminal-workspace-remote" aria-label="Remote terminal"><div class="terminal-session-bar">${renderTabStrip()}${controls}</div>${current ? `<div class="terminal-surface" data-terminal-surface="${current.id}"></div>` : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>${linked ? "Open an OpenSSH session." : "Open a terminal."}</h2><p>${linked ? "Your SSH configuration is read each time you connect." : "Connect to start an interactive shell."}</p><button class="button button-primary" data-action="new-terminal">${icon("terminalSmall")} Open terminal</button></div>`}</section>`;
 }
 
-/**
- * The tabs of the current workspace, like Ghostty's and iTerm2's tab bar: click to switch, middle
- * click or × to close, double click to rename, drag to reorder (see terminal-tabs.ts).
- */
+/** The current workspace's terminal tabs and tab actions. */
 export function renderTabStrip(controls = ""): string {
   const groups = activeTerminalGroups();
   const activeGroup = activeTerminalGroup();
@@ -72,7 +72,7 @@ export function renderTabStrip(controls = ""): string {
     const active = group === activeGroup;
     return renderTerminalTab({ id: group.id, paneId: group.focusedId, label: title, active, status: leaves(group.root).every(id => state.terminalTabs.find(tab => tab.id === id)?.phase === "dormant") ? "saved" : groupExited(group) ? "closed" : "online", details: paneCount(group) });
   }).join("");
-  return `<div class="tab-strip"><div class="terminal-tab-list" role="tablist" aria-label="Terminal tabs">${tabs}</div><div class="tab-strip-tools"><button class="term-tab-new" data-action="new-terminal" title="New tab" aria-label="New tab">${icon("plus")}</button>${controls ? `<span class="tab-strip-controls">${controls}</span>` : ""}</div></div>`;
+  return `<div class="tab-strip"><div class="terminal-tab-list" role="tablist" aria-label="Terminal tabs" data-tab-scroll>${tabs}</div><div class="tab-strip-tools"><button class="term-tab-new" data-action="new-terminal" title="New tab" aria-label="New tab">${icon("plus")}</button>${renderTabActions("terminal", groups.length > 0)}${controls ? `<span class="tab-strip-controls">${controls}</span>` : ""}</div></div>`;
 }
 
 export const groupExited = (group: TerminalGroup): boolean =>
@@ -126,10 +126,15 @@ export function renderFiles(): string {
   const upload = workspaceMenu("Upload files or folders", "upload",
     workspaceMenuItem("Upload files…", "file", 'data-action="upload-file"') +
     workspaceMenuItem("Upload folder…", "folder", 'data-action="upload-folder"'), "Upload", "button button-primary");
+  const history = directoryHistories.get(state.activeWorkspaceTabId ?? "");
   return `<section class="files-workspace" aria-label="Files">
     <div class="files-toolbar">
-      <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
-      <div class="files-toolbar-actions"><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
+      <div class="file-path-controls">
+        <button type="button" class="icon-button" data-action="file-back" aria-label="Back one directory" title="Back"${history?.target(-1) ? "" : " disabled"}>${icon("back")}</button>
+        <button type="button" class="icon-button" data-action="file-forward" aria-label="Forward one directory" title="Forward"${history?.target(1) ? "" : " disabled"}>${icon("chevron")}</button>
+        <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
+      </div>
+      <div class="files-toolbar-actions">${state.activeServerId ? renderDirectoryMenu(state.activeServerId, state.remotePath) : ""}<button type="button" class="button button-quiet" data-action="run-file-script">${icon("play")} Run script</button><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
     </div>
     <div class="panel table-panel file-table-panel" data-file-drop>
       <div class="file-table-search"><span>${icon("search")}</span><input data-field="file-search" aria-label="Filter files" value="${escapeHtml(state.remoteFileSearch)}" placeholder="Filter files…"/>
@@ -139,7 +144,7 @@ export function renderFiles(): string {
       <div class="table-scroll tool-table-scroll" data-table-path="${escapeHtml(state.remotePath)}" role="region" aria-label="Files" tabindex="0"><table aria-label="Remote files"><thead><tr><th>Name</th><th class="table-number">Size</th><th>Modified</th><th>Permissions</th><th class="table-number">Owner</th><th aria-label="Actions"></th></tr></thead>
         <tbody>${rows}<tr data-file-empty ${count ? "hidden" : ""}><td colspan="6"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty."}</div></td></tr></tbody></table></div>
       ${state.filesHaveMore ? renderCollectionFooter(true, state.remoteFiles.length, "files") : `<div class="collection-footer"><span data-file-count>${fileCount(count)}</span><span class="files-drop-hint">Drop files or folders here to upload</span></div>`}
-    </div></section>`;
+    </div>${renderCommandResults()}</section>`;
 }
 
 function fileCount(count: number): string { return `${count} ${count === 1 ? "item" : "items"}`; }
@@ -164,6 +169,7 @@ export function renderFileActions(file: RemoteFile): string {
   const path = escapeHtml(file.path);
   return workspaceMenuItem("Download", "download", `data-file-download="${path}"`) +
     (isDir ? "" : workspaceMenuItem("Edit", "edit", `data-file-edit="${path}"`) + workspaceMenuItem("Open in local editor", "terminalSmall", `data-file-edit-local="${path}"`)) +
+    workspaceMenuItem("Run script…", "play", `data-action="run-file-script" data-script-path="${path}"`) +
     workspaceMenuItem("Change permissions", "settings", `data-file-chmod="${path}"`) +
     workspaceMenuItem("Change owner", "shield", `data-file-chown="${path}"`) +
     '<div class="workspace-menu-divider"></div>' + workspaceMenuItem("Delete…", "trash", `data-file-delete="${path}"`);

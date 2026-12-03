@@ -20,12 +20,22 @@
 
 Remote features detect what each server supports instead of assuming a distribution or init system.
 
+## Workspace navigation
+
+Click **Ternway** to open workspace home and find local shells, saved layouts,
+favorites, and recent connections. Home keeps open tabs and sessions available.
+The command bar finds hosts, tabs, and commands. Settings and Transfers sit
+beside it. Open workspaces have their own tab strip, and an SSH workspace puts
+its host details and server tools directly below it.
+
 ## Organizing connections
 
 Use **+** at the top of Connections to add a host. The connection form shows fields for the
 selected authentication method. **Save connection** adds the entry to your library.
 **Save & test** opens the SSH workspace after saving. The connection’s **…** menu has
 actions for editing, duplicating, opening a second workspace and moving the entry to a folder.
+Use **Active** to see connected hosts and **Starred** to see favorites. Search narrows the
+selected filter.
 
 Drag connections to change their order or drop them onto a folder heading to move them.
 Drag folder headings to reorder folders at the same level. The default folder stays first.
@@ -38,6 +48,35 @@ its connections and its subfolders’ connections back to the default folder.
 
 Empty folders are kept. Existing groups appear as folders automatically. Names, membership and
 ordering are saved across restarts, shared between windows and included in library backups.
+
+### Folder defaults
+
+Click a folder’s name and choose **Defaults…** to set an SSH username, SSH agent
+identity, jump host, or connection label and accent. Each subfolder can override
+individual settings from its parent. Choose **Direct connection** to clear an
+inherited jump host for a subtree. The permanent **Default** folder applies its
+settings to connections without a named folder.
+
+Choose **Add connection** from the folder menu to start with its defaults. In the
+connection editor, open **Folder, tags and notes** and use **Follow folder defaults**
+to choose which settings to inherit. Clear a checkbox to enter a connection-specific
+value. Existing connections keep their settings until you enable inheritance.
+Username defaults apply to password and private-key connections. SSH agent identities
+supply their own username. OpenSSH-linked connections can inherit the label and accent.
+Changes to inherited SSH routing disconnect affected sessions.
+
+### Separate connection libraries
+
+Open the Connections menu and choose **Connection libraries…**, then **New library**.
+Give it a name such as Work, Personal, or Lab. Each library has its own connections,
+folder defaults, SSH identities, encrypted credential vault, Git sync preferences,
+saved workspaces, and transfer queue. Existing data stays in the original **Default**
+library. You can rename any library.
+
+Choose **Switch** beside a library to save the current window layouts and restart
+Ternway in the selected library. The vault in the selected library has its own
+master password. SSH host trust still uses your operating system user’s known-hosts
+file. Library backups export the active library.
 
 ## Importing and refreshing SSH connections
 
@@ -63,6 +102,33 @@ default. **Copy settings into Ternway** creates a managed copy of supported host
 port and key settings. Existing imports retain their original connection type when updated;
 copying a changed file does not create a second linked connection for the same import.
 
+## Host details
+
+Open **Host details** from a connection’s menu in the library or the information button in
+its workspace header. Ternway stores the last observed hostname, OS, kernel, architecture,
+CPU cores, memory, and IPv4 and IPv6 addresses. The panel groups internal, public, and
+Tailscale addresses and lets you copy them. The library shows a short summary and can be
+searched by detected hostname, OS, or IP address.
+
+Ternway collects details over SSH after a successful connection. The saved observation stays
+available offline. Use **Refresh details** to update it immediately. For OpenSSH profiles,
+refreshing uses an authenticated terminal with connection sharing enabled.
+
+**Check public IP** makes an HTTPS request from the remote host to [ipify](https://www.ipify.org/).
+Use it to see the outbound address of a host behind NAT or a VPN. Ternway records it separately
+from the host’s reported addresses. Automatic collection does not contact ipify.
+
+## Importing Tailscale devices
+
+In the **Connections** menu, choose **Import Tailscale devices**. Ternway reads the peer list
+from the local Tailscale client after you sign in and connect. Select devices, choose a folder,
+and optionally enter a remote SSH username. The import prefers MagicDNS names when enabled
+and uses a Tailscale IP address otherwise. Connections that already use a device’s name or
+address stay as they are.
+
+Imported devices open through OpenSSH with the authentication configured for that target.
+Use **Refresh devices** after making changes in the active tailnet.
+
 ## Workspaces and tabs
 
 Ternway starts in your local shell. Choosing a saved host opens its workspace in **Terminal**.
@@ -79,13 +145,66 @@ workspace until you choose **New terminal**. The **×** on the **Local** workspa
 local tabs and splits, with confirmation when jobs are running. Reopen it using the **+** menu in the workspace bar or **Local shells** in command search. Saved layouts remember
 when Local is closed.
 
-Workspace and terminal tabs use the same spacing and close controls. Use **←/→**, **Home** and
-**End** when a tab has keyboard focus to navigate, **Delete** to close it, or **F2** to rename a
-remote workspace or terminal tab. Double-clicking its title also opens rename. Drag tabs to
-reorder them; Local stays first among workspaces.
+Right-click a workspace or terminal tab, or press **Shift+F10** while it has keyboard focus,
+to open its actions. You can close that tab, the other tabs, tabs to its left or right, or
+all tabs in that strip. The arrow button beside **+** opens actions for the active tab and lists open tabs.
+Closing terminal tabs only affects their workspace. Closing a workspace tab also closes its
+terminal tabs.
+
+Use **←/→**, **Home** and **End** to navigate the focused tab strip. Press **Delete** or
+middle-click to close a tab. Press **F2** or double-click the title to rename a remote workspace
+or terminal tab. Drag tabs to reorder them. Local stays first among workspaces.
 
 The terminal uses **native libghostty-vt**, with Rust managing PTYs and SSH. Ghostty-style
 configuration and keybindings are supported.
+
+## Git library sync
+
+Open **Git library sync** from the Connections menu. Enter a private Git repository
+URL and one folder path per line. Each path includes its subfolders. **Include the
+default folder** selects ungrouped connections. Git uses the local Git client's
+configured authentication. Sync writes to the dedicated `ternway-library` branch.
+
+Choose **Review changes** and resolve each difference before applying it. Ternway
+shares names, SSH endpoints, folders, tags, and favorites. A difference that would
+change the SSH route of an existing local connection can be skipped or resolved by
+publishing the local route. Credentials and notes stay on each device. Managed
+connections imported from Git start with password prompting. Linked aliases use the
+receiving machine's default OpenSSH config. Bastion routes and profiles linked to an
+alternate OpenSSH config are excluded. Connections that inherit SSH routing or authentication
+stay local. Deleting a profile locally leaves its Git
+record available to import again.
+
+## Proxmox and Kubernetes inventory
+
+Expand **Discover resources** on a managed SSH connection. **Discover Proxmox guests**
+reads the cluster's VMs and LXC guests through `pvesh`. The SSH user needs permission
+to list those resources. **Discover Kubernetes** uses `kubectl` and the kubeconfig
+available to that SSH user. Choose a context and namespace to list pods. If access to
+the namespace list is restricted, type a namespace and press Tab to load it.
+
+## Services and remote desktops
+
+Choose **Service and desktop shortcuts** on a saved SSH connection. Save an HTTP,
+HTTPS, RDP or VNC endpoint as seen from that host. For a service listening on the SSH
+host itself, use `127.0.0.1` and its remote port. **Open** binds a temporary loopback
+port and forwards it over the SSH connection. **Stop tunnel** closes it. Disconnecting
+the host or quitting Ternway also closes its service tunnels.
+
+Linux opens desktop sessions with Remmina and its RDP or VNC plugin. macOS opens VNC
+in Screen Sharing and RDP in the app associated with `.rdp` files, such as Windows App.
+Enter desktop credentials in the client. A shared, authenticated terminal is required
+before opening shortcuts on linked OpenSSH connections.
+
+## Desktop launch shortcuts
+
+Use **Create desktop shortcut** from a connection's menu to open its terminal from
+Finder or your Linux desktop. The Files toolbar can save a shortcut to its current
+directory. Saved workspaces and individual service shortcuts offer the same action.
+Ternway saves a `.command` file on macOS and a `.desktop` launcher on Linux.
+On Linux, approve launching the file if your desktop asks you to trust it. On macOS,
+Finder opens the launcher through Terminal. Switch to the shortcut’s connection library
+before opening it.
 
 ## Keybindings
 
@@ -128,6 +247,19 @@ Bindings can be changed with `keybind =` lines in the config.
 Use **Reconnect** in the remote terminal bar to open a fresh session in the focused pane,
 including when the current connection is still running. The tab and split layout stay in place;
 previous commands are not replayed. The button is disabled while a session is opening.
+
+## Service shortcuts
+
+Open a connection's **Service shortcuts** menu to save a web service such as Grafana or a local
+development dashboard. Enter the host and TCP port as seen by the SSH server, then choose HTTP or
+HTTPS and a browser path such as `/dashboard`. You can also save a shortcut from a listening
+TCP port in **Network** or a published TCP port in **Containers**.
+
+**Open** starts or reuses a loopback SSH tunnel and opens the service in your browser. The
+shortcut list shows whether its tunnel is running and lets you stop it or edit the shortcut. Each
+saved connection keeps its own shortcuts, and library backups include them.
+For OpenSSH profiles, authenticate in the shared terminal before opening a service. HTTPS uses
+the browser's normal certificate checks for the loopback address.
 
 ## Terminals beside server views
 
@@ -189,6 +321,33 @@ SFTP the shell starts as usual.
 
 Set `shell-integration = none` to turn it off. Shells already integrated for Ghostty, iTerm2 or
 VS Code emit the same sequences and work too.
+
+## Navigating remote files
+
+In **Files**, use the back and forward buttons to revisit directories in the current workspace.
+**Directories → Go to path** opens an absolute remote path. Bookmark a directory to revisit it
+from any workspace for the same host. Bookmarks persist across restarts and are included in
+library backups. Use the same menu to rename or remove them.
+
+**Directories → Open in VS Code Remote** opens the current directory using VS Code's Remote - SSH
+extension and its own SSH authentication. Install the extension and the local `code` command.
+Use an OpenSSH alias from the default SSH config for a custom port or jump host.
+
+## Reusable scripts
+
+In **Commands**, choose **Save command** to save a command or shell script for the
+current connection or for every server. Add optional parameter labels, one per line.
+The run dialog shows the target and asks for those values each time. The script runs
+in `sh` and receives the values as positional arguments `$1`, `$2`, and so on.
+Plain saved commands remain available to insert into a terminal from the command palette.
+
+Enable **Accept remote paths from Files** to use the script in the remote file browser.
+Choose **Run script** in **Files**, select up to 64 visible files or folders, and run it
+on the shown connection. **Run script** in an item’s menu preselects that path. The
+selected paths follow any parameter values in the argument list. For a script with
+no parameter labels, `printf '%s\n' "$@"` prints each selected path. Files and Commands
+show the output and exit status after the run. Ternway does not save the supplied
+values or path selections.
 
 ## Editing remote files locally
 
@@ -309,7 +468,7 @@ Appearance, Terminal, Connections, Security, Updates and About pages.
 Choose a page in the navigation; only that page is shown. Arrow keys, Home and End also switch
 pages when the navigation has focus. The page scrolls independently while navigation and Done stay visible.
 
-Use **Settings → Appearance → Interface font** to change text throughout the app. **System default**
+Use **Settings → Appearance → Interface → Interface font** to change text throughout the app. **System default**
 follows your desktop's UI font. Use **Browse installed fonts** to search and select a family
 installed on this device. Configure shell text separately under **Settings → Terminal → Text**.
 
@@ -318,10 +477,14 @@ window. **Interface density** adjusts spacing in the connection library, Files, 
 toolbars. **Interface motion** follows the system by default and offers Reduce motion and
 Full motion overrides.
 
-Set **Theme mode** to **Follow system** to choose separate light and dark presets and switch
-with your system appearance. In manual mode, choose one preset. The light/dark shortcut makes a
-manual choice and remembers your last manual theme in each mode. Explicit terminal config and
-profile colors keep priority. See [theme details](docs/THEMES.md).
+In **Settings → Appearance → Themes**, preview any of the 30 built-in themes or create one
+custom palette in each of the Light and Dark galleries. A custom palette can change workspace
+and terminal colors. Save it, then select its swatch to use it.
+
+Set **Theme mode** to **Follow system** to choose separate light and dark palettes and switch
+with your system appearance. The light/dark shortcut makes a manual choice and remembers your
+last manual theme in each mode. Explicit terminal config and profile colors keep priority.
+See [theme details](docs/THEMES.md).
 
 Use **Edit connection → Connection appearance** to add a label such as Production or an accent
 color. Both appear in the connection library and on workspace tabs. You can search the library
@@ -329,8 +492,8 @@ by label. Duplicating a connection and exporting a library backup preserve its a
 
 ## Sidebar layout
 
-Use **Hide connections** at the bottom of the library to give the workspace more room.
-The compact rail keeps search, new connection, saved workspaces and Settings available.
+Use **Collapse connections** at the bottom of the library to give the workspace more room.
+The compact rail keeps connection search, new connections, and saved workspaces available.
 A narrow window uses the compact rail automatically. Expand it to see the library over
 the workspace. Escape dismisses it. Your desktop width and collapse preference are
 restored when the window widens.
