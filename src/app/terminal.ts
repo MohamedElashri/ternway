@@ -354,9 +354,18 @@ async function openTerminal(placement: Placement, command?: string, title?: stri
     } catch (error) {
       if (error instanceof OperationCancelledError || errorText(error).toLowerCase().includes("operation cancelled")) {
         tab.phase = "cancelled";
+        tab.connecting = false;
+        tab.closed = true;
         await invoke("close_terminal", { sessionId: id }).catch(() => undefined);
-        if (!await finishRemoteEdit(tab)) { tab.closed = true; render(); return; }
-  disposeTerminalSurfaces([tab]);
+        if (!state.terminalTabs.includes(tab)) return;
+        if (!await finishRemoteEdit(tab)) { render(); return; }
+        if (placement.kind === "replace") {
+          tab.phase = "disconnected";
+          tab.sessionId = undefined;
+          surface.notice("Reconnect cancelled. Select Reconnect to try again.");
+        } else {
+          disposeTerminalSurfaces([tab]);
+        }
         render();
         return;
       }
