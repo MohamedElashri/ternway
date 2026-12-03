@@ -515,6 +515,7 @@ mod tests {
                             Err(error) => panic!("Fixture HTTP listener: {error}"),
                         }
                     };
+                    peer.set_nonblocking(false).unwrap();
                     peer.set_read_timeout(Some(TIMEOUT)).unwrap();
                     peer.set_write_timeout(Some(TIMEOUT)).unwrap();
                     let mut request =
