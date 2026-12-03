@@ -149,6 +149,33 @@ fn managed_tools_loopback() {
     )
     .unwrap();
     assert!(!fixture.directory.join("files/test-files").exists());
+    let large = fixture.directory.join("files").join("large-directory");
+    std::fs::create_dir(&large).unwrap();
+    const ENTRIES: usize = 1_200;
+    const PAGE: usize = 137;
+    for index in 0..ENTRIES {
+        std::fs::File::create(large.join(format!("entry {index:04} λ.txt"))).unwrap();
+    }
+    std::fs::File::create(large.join(".hidden")).unwrap();
+    let mut names = std::collections::BTreeSet::new();
+    let start = std::time::Instant::now();
+    for offset in (0..ENTRIES).step_by(PAGE) {
+        let request = RemotePathRequest {
+            path: "/large-directory".into(),
+            show_hidden: false,
+            offset,
+            limit: PAGE,
+        };
+        let page = list_files(&store, &profile.id, &request, None).unwrap();
+        assert_eq!(page.items.len(), (ENTRIES - offset).min(PAGE));
+        assert_eq!(page.has_more, offset + PAGE < ENTRIES);
+        for item in page.items {
+            assert!(names.insert(item.name), "A file was returned on two SFTP pages");
+        }
+    }
+    assert_eq!(names.len(), ENTRIES);
+    assert!(!names.contains(".hidden"));
+    eprintln!("Paged through {ENTRIES} real SFTP entries in {:?}", start.elapsed());
     crate::ssh::disconnect_server(&profile.id).unwrap();
     assert!(!fixture.directory.join("vault").exists());
 }
