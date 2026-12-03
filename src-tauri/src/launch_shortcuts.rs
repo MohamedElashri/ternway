@@ -33,6 +33,13 @@ pub enum LaunchTarget {
     },
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LaunchRequest {
+    library_id: uuid::Uuid,
+    target: LaunchTarget,
+}
+
 fn valid(target: &LaunchTarget) -> bool {
     let id = |value: &str| {
         !value.is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
@@ -53,18 +60,26 @@ fn valid(target: &LaunchTarget) -> bool {
     }
 }
 
-fn from_args(args: &[String]) -> Option<LaunchTarget> {
+fn from_args(args: &[String]) -> Option<LaunchRequest> {
     let token = args.windows(2).find(|pair| pair[0] == FLAG)?.get(1)?;
     if token.len() > 32_768 {
         return None;
     }
     let bytes = URL_SAFE_NO_PAD.decode(token).ok()?;
-    let target: LaunchTarget = serde_json::from_slice(&bytes).ok()?;
-    valid(&target).then_some(target)
+    let request = serde_json::from_slice::<LaunchRequest>(&bytes)
+        .or_else(|_| {
+            serde_json::from_slice::<LaunchTarget>(&bytes).map(|target| LaunchRequest {
+                // Existing desktop shortcuts were created before named libraries.
+                library_id: uuid::Uuid::nil(),
+                target,
+            })
+        })
+        .ok()?;
+    valid(&request.target).then_some(request)
 }
 
 #[derive(Default)]
-pub struct LaunchQueue(Mutex<VecDeque<(String, LaunchTarget)>>);
+pub struct LaunchQueue(Mutex<VecDeque<(String, LaunchRequest)>>);
 
 pub fn receive(app: &AppHandle, args: &[String]) -> bool {
     let Some(target) = from_args(args) else {
@@ -91,7 +106,7 @@ pub fn receive(app: &AppHandle, args: &[String]) -> bool {
 pub fn take_launch_shortcuts(
     window: WebviewWindow,
     state: tauri::State<'_, LaunchQueue>,
-) -> Vec<LaunchTarget> {
+) -> Vec<LaunchRequest> {
     let Ok(mut queue) = state.0.lock() else {
         return Vec::new();
     };
@@ -156,6 +171,7 @@ fn contents(executable: &str, name: &str, token: &str, macos: bool) -> String {
 
 #[tauri::command(async)]
 pub fn create_launch_shortcut(
+    libraries: tauri::State<'_, crate::library_profiles::LibraryProfiles>,
     target: LaunchTarget,
     name: String,
     path: String,
@@ -182,8 +198,12 @@ pub fn create_launch_shortcut(
         .to_str()
         .filter(|path| !path.chars().any(char::is_control))
         .ok_or("Ternway's executable path cannot be put in a shortcut")?;
+    let request = LaunchRequest {
+        library_id: libraries.active_id(),
+        target,
+    };
     let token =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&target).map_err(|error| error.to_string())?);
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&request).map_err(|error| error.to_string())?);
     let content = contents(executable, name.trim(), &token, macos);
     let mut file = std::fs::OpenOptions::new()
         .create_new(true)
@@ -212,9 +232,12 @@ mod tests {
             from_args(&args(
                 br#"{"kind":"directory","serverId":"host","path":"/path with spaces"}"#
             )),
-            Some(LaunchTarget::Directory {
-                server_id: "host".into(),
-                path: "/path with spaces".into()
+            Some(LaunchRequest {
+                library_id: uuid::Uuid::nil(),
+                target: LaunchTarget::Directory {
+                    server_id: "host".into(),
+                    path: "/path with spaces".into(),
+                },
             })
         );
         assert!(from_args(&args(
@@ -225,6 +248,14 @@ mod tests {
             br#"{"kind":"host","serverId":"host","command":"unexpected"}"#
         ))
         .is_none());
+        let request = LaunchRequest {
+            library_id: uuid::Uuid::new_v4(),
+            target: LaunchTarget::Host {
+                server_id: "host".into(),
+            },
+        };
+        let encoded = serde_json::to_vec(&request).unwrap();
+        assert_eq!(from_args(&args(&encoded)), Some(request));
         assert!(desktop_exec("/path with % and $").contains("%%"));
         assert_eq!(shell_word("a'b"), "'a'\\''b'");
     }

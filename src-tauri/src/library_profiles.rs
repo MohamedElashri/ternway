@@ -120,6 +120,10 @@ impl LibraryProfiles {
         Ok(path)
     }
 
+    pub fn active_id(&self) -> Uuid {
+        self.active_id
+    }
+
     pub fn active_path(&self) -> PathBuf {
         self.directory(self.active_id)
     }

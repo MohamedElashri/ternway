@@ -642,6 +642,22 @@ impl Store {
         }
     }
 
+    pub fn clear_route_observations(&self, server_ids: &[String]) -> Result<(), String> {
+        if server_ids.is_empty() {
+            return Ok(());
+        }
+        let mut connection = self.connection.lock().map_err(|error| error.to_string())?;
+        let transaction = connection.transaction().map_err(|error| error.to_string())?;
+        {
+            let mut statement = transaction.prepare("DELETE FROM remote_host_details WHERE server_id=?1")
+                .map_err(|error| error.to_string())?;
+            for id in server_ids {
+                statement.execute([id]).map_err(|error| error.to_string())?;
+            }
+        }
+        transaction.commit().map_err(|error| error.to_string())
+    }
+
     pub fn rename_server(&self, id: &str, name: &str) -> Result<ServerProfile, String> {
         let name = required(name, "server name")?;
         let now = Utc::now().to_rfc3339();

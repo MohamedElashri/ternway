@@ -9,6 +9,8 @@ import { showToast } from "./toasts";
 import { openSavedWorkspace } from "./workspace-library";
 import { selectServer, setView } from "./workspace";
 
+type LaunchRequest = { libraryId: string; target: LaunchTarget };
+
 type LaunchTarget =
   | { kind: "host"; serverId: string }
   | { kind: "directory"; serverId: string; path: string }
@@ -67,10 +69,13 @@ export async function openPendingShortcuts(): Promise<void> {
   draining = true;
   try {
     for (;;) {
-      const targets = await invoke<LaunchTarget[]>("take_launch_shortcuts");
-      if (!targets.length) return;
-      for (const target of targets) {
-        try { await openTarget(target); }
+      const requests = await invoke<LaunchRequest[]>("take_launch_shortcuts");
+      if (!requests.length) return;
+      for (const { libraryId, target } of requests) {
+        try {
+          if (libraryId !== state.librarySelection.activeId) throw new Error("This shortcut belongs to a different connection library. Switch libraries and open it again.");
+          await openTarget(target);
+        }
         catch (error) { showToast(errorText(error), "info"); }
       }
     }

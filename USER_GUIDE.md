@@ -203,7 +203,8 @@ Finder or your Linux desktop. The Files toolbar can save a shortcut to its curre
 directory. Saved workspaces and individual service shortcuts offer the same action.
 Ternway saves a `.command` file on macOS and a `.desktop` launcher on Linux.
 On Linux, approve launching the file if your desktop asks you to trust it. On macOS,
-Finder opens the launcher through Terminal. Launchers refer to saved items by ID.
+Finder opens the launcher through Terminal. Switch to the shortcut’s connection library
+before opening it.
 
 ## Keybindings
 

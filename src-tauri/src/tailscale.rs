@@ -325,6 +325,7 @@ fn import_peers(
             password: None,
             key_passphrase: None,
             sudo_password: None,
+            folder_inheritance: Default::default(),
         };
         match store.save_server_locked(&draft) {
             Ok(_) => {

@@ -369,10 +369,9 @@ pub fn finish_route_change(
             }
         }
     }
-    crate::close_server_activity(
-        state,
-        &affected.into_iter().map(str::to_owned).collect::<Vec<_>>(),
-    )
+    let affected = affected.into_iter().map(str::to_owned).collect::<Vec<_>>();
+    state.store.clear_route_observations(&affected)?;
+    crate::close_server_activity(state, &affected)
 }
 
 #[tauri::command(async)]
