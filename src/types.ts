@@ -1,3 +1,9 @@
+export const DEFAULT_LIBRARY_ID = "00000000-0000-0000-0000-000000000000";
+export interface LibrarySelection {
+  activeId: string;
+  profiles: { id: string; name: string }[];
+}
+
 export type AuthMethod = "password" | "privateKey" | "sshAgent" | "openSsh";
 
 export interface ConnectionAppearance {

@@ -28,6 +28,7 @@ mod connection_library;
 mod connection_folders;
 mod connection_sidebar;
 mod library_backup;
+mod library_profiles;
 mod remote_fs;
 mod sftp_wire;
 mod remote_integration;
@@ -1410,7 +1411,7 @@ fn load_session(app: AppHandle, window: tauri::WebviewWindow) -> Result<Option<S
 }
 
 fn workspace_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_local_data_dir().map(|p| p.join("workspaces")).map_err(|e| e.to_string())
+    Ok(library_profiles::data_path(app).join("workspaces"))
 }
 #[tauri::command(async)]
 fn list_workspaces(app: AppHandle) -> Result<layout_files::WorkspaceList, AppError> { Ok(layout_files::list(&workspace_directory(&app)?)?) }
@@ -1931,7 +1932,10 @@ pub fn run() {
                     let _ = window.emit_to(window.label(), event_name, ());
                 }
             });
-            let data_dir = app.path().app_local_data_dir()?;
+            let profiles = library_profiles::LibraryProfiles::open(app.path().app_local_data_dir()?)
+                .map_err(std::io::Error::other)?;
+            let data_dir = profiles.active_path();
+            app.manage(profiles);
             if let Err(error) = local_pty::install_shell_integration(&data_dir) {
                 eprintln!("ternway shell integration unavailable: {error}");
             }
@@ -1971,6 +1975,9 @@ pub fn run() {
             change_master_password,
             reset_credentials,
             get_state,
+            library_profiles::get_library_profiles,
+            library_profiles::save_library_profile,
+            library_profiles::switch_library_profile,
             connection_sidebar::get_connection_library,
             connection_library::import_connection,
             connection_library::inspect_import_source,

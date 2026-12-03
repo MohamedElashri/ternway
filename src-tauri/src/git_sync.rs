@@ -11,7 +11,7 @@ use std::{
     process::Command,
     time::Duration,
 };
-use tauri::{AppHandle, Emitter, Manager, State, Url};
+use tauri::{AppHandle, Emitter, State, Url};
 use uuid::Uuid;
 
 const BRANCH: &str = "refs/heads/ternway-library";
@@ -552,10 +552,7 @@ fn apply(
 }
 
 fn repo(app: &AppHandle) -> Result<Repo, AppError> {
-    let data = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|error| error.to_string())?;
+    let data = crate::library_profiles::data_path(app);
     Ok(Repo::create(&data.join("git-sync"))?)
 }
 

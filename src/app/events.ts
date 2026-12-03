@@ -1,3 +1,4 @@
+import { editLibraryProfile, showLibraryProfiles, switchLibraryProfile } from "./library-profiles";
 import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } from "./git-library";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
@@ -312,6 +313,14 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "library-profiles": await showLibraryProfiles().catch(setError); break;
+    case "add-library-profile": await editLibraryProfile(); break;
+    case "rename-library-profile":
+      if (target.dataset.profileId) await editLibraryProfile(target.dataset.profileId);
+      break;
+    case "switch-library-profile":
+      if (target.dataset.profileId) await switchLibraryProfile(target.dataset.profileId);
+      break;
     case "git-library": showGitLibrary(); break;
     case "return-git-library": returnGitLibrary(); break;
     case "folder-actions": {

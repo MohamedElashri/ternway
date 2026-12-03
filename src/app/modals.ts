@@ -1,3 +1,4 @@
+import { libraryProfilesContent } from "./library-profiles";
 import { gitLibraryContent } from "./git-library";
 import { renderSshImportForm } from "./ssh-import";
 import { renderConfigEditor } from "./config-editor";
@@ -54,6 +55,7 @@ export function finishAppDialog(value: boolean): void {
 }
 
 export function renderModal(): string {
+  if (state.modal === "library-profiles") return renderModalShell("Connection libraries", "", libraryProfilesContent(), "modal-library-profiles");
   if (state.modal === "git-library") return renderModalShell("Git library sync", "", gitLibraryContent(), "modal-git-library");
   if (state.modal === "library-tools") return renderModalShell("Connection library", "Organize, back up and recover your connections.", libraryToolsContent(), "modal-settings modal-library");
   if (state.modal === "workspaces") return renderModalShell("Workspaces", "Saved connections and terminal layouts for each project.", workspaceLibraryContent(), "modal-workspaces");

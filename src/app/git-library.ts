@@ -1,3 +1,4 @@
+import { DEFAULT_LIBRARY_ID } from "../types";
 import { invoke } from "@tauri-apps/api/core";
 import { errorText } from "./command-client";
 import { escapeHtml } from "./format";
@@ -15,14 +16,17 @@ let settings: Settings = { remote: "", folders: [] };
 let preview: Preview | null = null;
 let busy = false;
 let error = "";
-const key = "ternway-git-library-settings";
+function storageKey(): string {
+  const { activeId } = state.librarySelection;
+  return activeId === DEFAULT_LIBRARY_ID ? "ternway-git-library-settings" : `ternway-git-library-settings:${activeId}`;
+}
 
 export function showGitLibrary(): void {
   if (busy) return;
   preview = null;
   error = "";
   try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null") as Settings | null;
+    const saved = JSON.parse(localStorage.getItem(storageKey()) ?? "null") as Settings | null;
     if (typeof saved?.remote === "string" && Array.isArray(saved.folders) && saved.folders.every(folder => typeof folder === "string")) settings = saved;
   } catch { /* The form can recover from invalid saved settings. */ }
   state.modal = "git-library";
@@ -106,7 +110,7 @@ export async function reviewGitLibrary(form: HTMLFormElement): Promise<void> {
   render();
   try {
     preview = await invoke<Preview>("preview_git_library", { settings });
-    try { localStorage.setItem(key, JSON.stringify(settings)); } catch { /* Preview remains usable. */ }
+    try { localStorage.setItem(storageKey(), JSON.stringify(settings)); } catch { /* Preview remains usable. */ }
   } catch (failure) { error = errorText(failure); }
   finally { busy = false; if (state.modal === "git-library") render(); }
 }

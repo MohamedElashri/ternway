@@ -39,6 +39,19 @@ its connections and its subfolders’ connections back to the default folder.
 Empty folders are kept. Existing groups appear as folders automatically. Names, membership and
 ordering are saved across restarts, shared between windows and included in library backups.
 
+### Separate connection libraries
+
+Open the Connections menu and choose **Connection libraries…**, then **New library**.
+Give it a name such as Work, Personal, or Lab. Each library has its own connections,
+SSH identities, encrypted credential vault, Git sync preferences,
+saved workspaces, and transfer queue. Existing data stays in the original **Default**
+library. You can rename any library.
+
+Choose **Switch** beside a library to save the current window layouts and restart
+Ternway in the selected library. The vault in the selected library has its own
+master password. SSH host trust still uses your operating system user’s known-hosts
+file. Library backups export the active library.
+
 ## Importing and refreshing SSH connections
 
 Open **…** beside **Connections**, choose **Import SSH config**, and select a file (usually

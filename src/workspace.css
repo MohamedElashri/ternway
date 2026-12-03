@@ -585,3 +585,9 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
 .git-profile strong, .git-profile small, .git-sync-review td > small { display: block; overflow-wrap: anywhere; }
 .git-profile small, .git-sync-review td > small { color: var(--muted); }
 .git-sync-fields { display: grid; min-width: 0; gap: 12px; border: 0; padding: 0; margin: 0; }
+
+.modal-library-profiles { width: min(560px, 100%); }
+.library-profile-list { display: grid; gap: .5rem; }
+.library-profile-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--line); border-radius: 8px; padding: .65rem .75rem; }
+.library-profile-row strong { min-width: 0; overflow-wrap: anywhere; }
+.library-profile-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); background: transparent; border: 0; cursor: pointer; }

@@ -1,3 +1,4 @@
+import { DEFAULT_LIBRARY_ID, type LibrarySelection } from "../types";
 import type { SettingsPage } from "./settings-pages";
 
 import { restoredTheme, themePreset } from "./theme-presets";
@@ -55,6 +56,7 @@ const storedAppearance = restoredTheme(localStorage);
 export class AppState {
   interfaceScale = legacyInterfaceScale(localStorage);
   snapshot: AppStateSnapshot = { identities: [], version: 1, servers: [], sshKeys: [], sshConfigEntries: [] };
+  librarySelection: LibrarySelection = { activeId: DEFAULT_LIBRARY_ID, profiles: [{ id: DEFAULT_LIBRARY_ID, name: "Default" }] };
   localWorkspaceOpen = true;
   activeServerId: string | null = null;
   activeWorkspaceTabId: string | null = null;

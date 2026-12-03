@@ -9,7 +9,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 const TABLES: &[(&str,&str)] = &[
     ("identities","id,name,username,provider,reference"),
@@ -317,10 +317,7 @@ pub fn restore_library_backup(
     if crate::remote_edit::has_active(&edits) {
         return Err("Close active remote-file editors before restoring the library; unsaved copies remain recoverable".to_string().into());
     }
-    let recovery = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
+    let recovery = crate::library_profiles::data_path(&app)
         .join("backups")
         .join(format!("before-restore-{}.json", uuid::Uuid::new_v4()));
     queue.restore_library(|| {
