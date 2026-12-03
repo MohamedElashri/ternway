@@ -89,3 +89,33 @@ test("failed discovery leaves refresh available and distinguishes an empty tailn
   assert.equal(f.status.getAttribute("role"), "status");
   f.dom.window.close();
 });
+
+test("large inventory filters and selects without losing the previous review", async context => {
+  const subject = fixture();
+  try {
+    subject.effects.read = async () => Array.from({ length: 512 }, (_, index) => {
+      const suffix = String(index).padStart(3, "0");
+      return {
+        id: `device-${suffix}`, name: `Host ${suffix}`, host: `host-${suffix}.example.invalid`,
+        addresses: [`100.64.${Math.floor(index / 256)}.${index % 256}`], os: "Linux",
+        online: index % 2 === 0, savedAs: index === 420 ? "Existing 420" : null,
+      };
+    });
+    const started = performance.now();
+    await subject.controller.load(subject.form);
+    assert.equal(subject.checkboxes().length, 512);
+    for (const prefix of ["Host 42", "Host 51"]) {
+      subject.input("query").value = prefix;
+      subject.controller.update(subject.form);
+      subject.controller.select(subject.form, true);
+    }
+    await subject.controller.load(subject.form);
+    assert.deepEqual(subject.checkboxes().filter(input => input.checked).map(input => input.value), [
+      ...Array.from({ length: 9 }, (_, index) => `device-${421 + index}`), "device-510", "device-511",
+    ]);
+    assert.equal(subject.form.querySelectorAll("[data-tail-device]:not([hidden])").length, 2);
+    context.diagnostic(`Rendered and reloaded 512 peers with filter and selection in ${Math.round(performance.now() - started)} ms`);
+  } finally {
+    subject.dom.window.close();
+  }
+});

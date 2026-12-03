@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
@@ -93,6 +93,10 @@ fn program() -> Option<PathBuf> {
 fn inventory() -> Result<Vec<TailscalePeer>, String> {
     let program = program()
         .ok_or("Tailscale CLI was not found. Install Tailscale and sign in to import devices.")?;
+    inventory_from(&program)
+}
+
+fn inventory_from(program: &Path) -> Result<Vec<TailscalePeer>, String> {
     let mut command = Command::new(program);
     command.args(["status", "--json"]);
     let output = child_process::run(command, None, STATUS_LIMIT, STATUS_TIMEOUT, None)
@@ -504,5 +508,156 @@ mod tests {
         assert_eq!(unchanged.group_name.as_deref(), Some("Home lab/Tailscale"));
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    use super::*;
+    use serde_json::json;
+    use std::{fs, thread, time::Instant};
+
+    struct Library(PathBuf);
+
+    impl Library {
+        fn new() -> Self {
+            let path =
+                std::env::temp_dir().join(format!("ternway-tailnet-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn store(&self) -> Store {
+            Store::open(&self.0.join("library.sqlite"), &self.0.join("vault")).unwrap()
+        }
+    }
+
+    impl Drop for Library {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn select(peers: &[TailscalePeer]) -> Vec<TailscaleSelection> {
+        peers
+            .iter()
+            .map(|peer| TailscaleSelection {
+                id: peer.id.clone(),
+                host: peer.host.clone(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn large_cli_inventory_deduplicates_concurrent_imports() {
+        const DEVICES: usize = 512;
+        const IMPORTERS: usize = 4;
+        let library = Library::new();
+        let executable = library.0.join("tailscale");
+        fs::write(
+            &executable,
+            "#!/bin/sh\n[ \"$#\" = 2 ] && [ \"$1\" = status ] && [ \"$2\" = --json ] || exit 2\nexec /bin/cat \"$0.json\"\n",
+        )
+        .unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+        let peers: BTreeMap<_, _> = (0..DEVICES)
+            .map(|index| {
+                (
+                    format!("nodekey:{index}"),
+                    json!({
+                        "ID": format!("peer-{index}"),
+                        "HostName": format!("QA {index:04}"),
+                        "DNSName": format!("host-{index}.example.invalid."),
+                        "TailscaleIPs": [format!("100.64.{}.{}", index / 256, index % 256)],
+                        "Online": index % 2 == 0,
+                        "OS": "linux"
+                    }),
+                )
+            })
+            .collect();
+        fs::write(
+            executable.with_extension("json"),
+            json!({
+                "BackendState": "Running",
+                "CurrentTailnet": { "MagicDNSEnabled": true },
+                "Peer": peers
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let start = Instant::now();
+        let preview = inventory_from(&executable).unwrap();
+        let discovery_elapsed = start.elapsed();
+        assert_eq!(preview.len(), DEVICES);
+        assert!(preview[0].host.ends_with(".example.invalid"));
+        let store = library.store();
+        let import_start = Instant::now();
+        let counts = thread::scope(|scope| {
+            let workers: Vec<_> = (0..IMPORTERS)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let outcome = import_peers(
+                            &store,
+                            inventory_from(&executable).unwrap(),
+                            select(&preview),
+                            "qa",
+                            Some("QA / Devices"),
+                        )
+                        .unwrap();
+                        assert!(outcome.error.is_none());
+                        assert_eq!(outcome.added.len() + outcome.skipped.len(), DEVICES);
+                        outcome.added.len()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|worker| worker.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(counts.iter().sum::<usize>(), DEVICES);
+        let saved = store.list_servers().unwrap();
+        assert_eq!(saved.len(), DEVICES);
+        assert!(saved
+            .iter()
+            .all(|server| server.group_name.as_deref() == Some("QA/Devices")));
+        eprintln!(
+            "{DEVICES} CLI peers in {discovery_elapsed:?}; {IMPORTERS} concurrent imports in {:?}",
+            import_start.elapsed()
+        );
+
+        fs::write(
+            executable.with_extension("json"),
+            r#"{"BackendState":"NeedsLogin","Peer":null}"#,
+        )
+        .unwrap();
+        assert!(inventory_from(&executable)
+            .err()
+            .unwrap()
+            .contains("Sign in"));
+        assert_eq!(store.list_servers().unwrap().len(), DEVICES);
+    }
+
+    #[test]
+    #[ignore = "Requires a signed-in local Tailscale client with at least one peer"]
+    fn signed_in_tailscale_imports_into_disposable_library() {
+        let peers = inventory().expect("Read the signed-in client's peer inventory");
+        assert!(!peers.is_empty(), "Expected an available peer");
+        let preview = select(&peers[..1]);
+        let library = Library::new();
+        let store = library.store();
+        let result = import_peers(
+            &store,
+            inventory().unwrap(),
+            preview,
+            "",
+            Some("Disposable QA"),
+        )
+        .unwrap();
+        assert!(result.error.is_none());
+        assert_eq!(result.added.len(), 1);
+        assert_eq!(store.list_servers().unwrap().len(), 1);
+        eprintln!("Live Tailscale CLI preview and one disposable import passed");
     }
 }
