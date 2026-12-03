@@ -43,6 +43,7 @@ mod update_support;
 mod window_geometry;
 mod terminal_window;
 mod ghostty;
+mod git_sync;
 mod desktop_clipboard;
 
 use log_stream::LogSessions;
@@ -1975,6 +1976,8 @@ pub fn run() {
             connection_library::inspect_import_source,
             connection_library::bulk_connection_metadata,
             library_backup::export_library_backup,
+            git_sync::preview_git_library,
+            git_sync::sync_git_library,
             library_backup::preview_library_backup,
             library_backup::restore_library_backup,
             save_server,

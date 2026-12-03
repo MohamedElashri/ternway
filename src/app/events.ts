@@ -1,3 +1,4 @@
+import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } from "./git-library";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
@@ -311,6 +312,8 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "git-library": showGitLibrary(); break;
+    case "return-git-library": returnGitLibrary(); break;
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;
@@ -703,6 +706,8 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "firewall") await submitFirewallForm(form, event.submitter as HTMLButtonElement | null);
   else if (kind === "command") await saveCommandForm(form);
   else if (kind === "tunnel") await saveTunnelForm(form);
+  else if (kind === "preview-git-library") await reviewGitLibrary(form);
+  else if (kind === "apply-git-library") await applyGitLibrary(form);
   else if (kind === "workspace-tab-rename") saveWorkspaceTabRenameForm(form);
 }
 

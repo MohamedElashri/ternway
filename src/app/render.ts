@@ -274,6 +274,7 @@ export function renderServerGroups(servers: ServerProfile[]): string {
 export function renderServerRail(): string {
   const servers = filteredServers();
   const libraryMenu = workspaceMenu("Connection library actions", "more",
+    workspaceMenuItem("Git library sync", "refresh", 'data-action="git-library"') +
     workspaceMenuItem("Import SSH config", "download", 'data-action="import-ssh-config"') +
     workspaceMenuItem("New folder", "folder", 'data-action="create-connection-folder"') +
     workspaceMenuItem("Manage library", "settings", 'data-action="library-tools"'), "", "icon-button library-icon");

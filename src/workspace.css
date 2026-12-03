@@ -578,3 +578,10 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
   .workspace-host > .workspace-host-icon { display: none; }
 }
 .operation-banner { top: auto; bottom: 18px; z-index: 90; }
+
+.modal-git-library { width: min(840px, 100%); }
+.git-sync-review { max-height: min(55vh, 500px); }
+.git-sync-review td { vertical-align: top; }
+.git-profile strong, .git-profile small, .git-sync-review td > small { display: block; overflow-wrap: anywhere; }
+.git-profile small, .git-sync-review td > small { color: var(--muted); }
+.git-sync-fields { display: grid; min-width: 0; gap: 12px; border: 0; padding: 0; margin: 0; }

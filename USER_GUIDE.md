@@ -87,6 +87,22 @@ reorder them; Local stays first among workspaces.
 The terminal uses **native libghostty-vt**, with Rust managing PTYs and SSH. Ghostty-style
 configuration and keybindings are supported.
 
+## Git library sync
+
+Open **Git library sync** from the Connections menu. Enter a private Git repository
+URL and one folder path per line. Each path includes its subfolders. **Include the
+default folder** selects ungrouped connections. Git uses the local Git client's
+configured authentication. Sync writes to the dedicated `ternway-library` branch.
+
+Choose **Review changes** and resolve each difference before applying it. Ternway
+shares names, SSH endpoints, folders, tags, and favorites. A difference that would
+change the SSH route of an existing local connection can be skipped or resolved by
+publishing the local route. Credentials and notes stay on each device. Managed
+connections imported from Git start with password prompting. Linked aliases use the
+receiving machine's default OpenSSH config. Bastion routes and profiles linked to an
+alternate OpenSSH config are excluded. Deleting a profile locally leaves its Git
+record available to import again.
+
 ## Keybindings
 
 Ghostty's defaults on Linux and iTerm2's on macOS. Every other key goes to the shell.
