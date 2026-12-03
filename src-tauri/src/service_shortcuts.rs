@@ -424,13 +424,13 @@ mod tests {
 
     #[test]
     #[ignore = "Requires TERNWAY_SSH_TEST_PYTHON and an isolated TERNWAY_QA_KNOWN_HOSTS file"]
-    fn authenticated_service_shortcut_forwards_http() {
+    fn managed_tools_loopback_service_shortcut_survives_parallel_requests_and_restarts() {
         use crate::ssh_test_fixture::SshFixture;
         use std::{
             io::{Read, Write},
             net::TcpStream,
             thread,
-            time::Duration,
+            time::{Duration, Instant},
         };
 
         assert!(std::env::var_os("TERNWAY_QA_KNOWN_HOSTS").is_some());
@@ -465,37 +465,84 @@ mod tests {
         store
             .set_ssh_password(&server_id, " fixture SSH password ", false)
             .unwrap();
-        let url = Url::parse(&open(&store, &server_id, &saved.id, None).unwrap()).unwrap();
+        const CYCLES: usize = 4;
+        const CLIENTS: usize = 8;
+        const TIMEOUT: Duration = Duration::from_secs(8);
+        let mut elapsed = Vec::new();
+        for cycle in 0..CYCLES {
+            let opened = open(&store, &server_id, &saved.id, None).unwrap();
+            assert_eq!(open(&store, &server_id, &saved.id, None).unwrap(), opened);
+            let url = Url::parse(&opened).unwrap();
+            assert_eq!(url.host_str(), Some("127.0.0.1"));
+            assert_eq!(url.path(), "/dashboard");
+            assert_eq!(url.query(), Some("refresh=10"));
+            let port = url.port().unwrap();
 
-        const REQUEST: &[u8] = b"GET /dashboard?refresh=10 HTTP/1.0\r\n\r\n";
-        const RESPONSE: &[u8] = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nOK";
-        let server = thread::spawn(move || {
-            let (mut client, _) = http.accept().unwrap();
-            client
-                .set_read_timeout(Some(Duration::from_secs(8)))
-                .unwrap();
-            let mut request = vec![0; REQUEST.len()];
-            client.read_exact(&mut request).unwrap();
-            assert_eq!(request, REQUEST);
-            client.write_all(RESPONSE).unwrap();
-        });
-        let mut client =
-            TcpStream::connect((url.host_str().unwrap(), url.port().unwrap())).unwrap();
-        client
-            .set_read_timeout(Some(Duration::from_secs(8)))
-            .unwrap();
-        let request = format!(
-            "GET {}?{} HTTP/1.0\r\n\r\n",
-            url.path(),
-            url.query().unwrap()
-        );
-        client.write_all(request.as_bytes()).unwrap();
-        let mut response = vec![0; RESPONSE.len()];
-        client.read_exact(&mut response).unwrap();
-        assert_eq!(response, RESPONSE);
-        drop(client);
-        server.join().unwrap();
-        tunnels::stop(&saved.runtime_id()).unwrap();
+            thread::scope(|scope| {
+                let clients: Vec<_> = (0..CLIENTS)
+                    .map(|index| {
+                        scope.spawn(move || {
+                            let started = Instant::now();
+                            let mut client = TcpStream::connect_timeout(
+                                &([127, 0, 0, 1], port).into(), TIMEOUT,
+                            ).unwrap();
+                            client.set_read_timeout(Some(TIMEOUT)).unwrap();
+                            client.set_write_timeout(Some(TIMEOUT)).unwrap();
+                            let request = format!(
+                                "GET /dashboard?refresh=10&request={cycle}-{index} HTTP/1.0\r\n\r\n",
+                            );
+                            client.write_all(request.as_bytes()).unwrap();
+                            let header = format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", request.len());
+                            let mut response = vec![0; header.len() + request.len()];
+                            client.read_exact(&mut response).unwrap();
+                            assert_eq!(response, format!("{header}{request}").as_bytes());
+                            started.elapsed()
+                        })
+                    })
+                    .collect();
+                http.set_nonblocking(true).unwrap();
+                for _ in 0..CLIENTS {
+                    let started = Instant::now();
+                    let mut peer = loop {
+                        match http.accept() {
+                            Ok((peer, _)) => break peer,
+                            Err(error)
+                                if error.kind() == std::io::ErrorKind::WouldBlock
+                                    && started.elapsed() < TIMEOUT =>
+                            {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                            Err(error) => panic!("Fixture HTTP listener: {error}"),
+                        }
+                    };
+                    peer.set_read_timeout(Some(TIMEOUT)).unwrap();
+                    peer.set_write_timeout(Some(TIMEOUT)).unwrap();
+                    let mut request =
+                        vec![
+                            0;
+                            format!("GET /dashboard?refresh=10&request={cycle}-0 HTTP/1.0\r\n\r\n")
+                                .len()
+                        ];
+                    peer.read_exact(&mut request).unwrap();
+                    assert!(request.starts_with(b"GET /dashboard?refresh=10&request="));
+                    write!(
+                        peer,
+                        "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n",
+                        request.len()
+                    )
+                    .unwrap();
+                    peer.write_all(&request).unwrap();
+                }
+                elapsed.extend(clients.into_iter().map(|client| client.join().unwrap()));
+            });
+            assert!(tunnels::statuses(&[saved.runtime_id()])[0].running);
+            tunnels::stop(&saved.runtime_id()).unwrap();
+            assert!(!tunnels::statuses(&[saved.runtime_id()])[0].running);
+            assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
+        }
+        elapsed.sort_unstable();
+        let p95 = elapsed[(elapsed.len() * 95).div_ceil(100) - 1];
+        eprintln!("{} forwarded HTTP requests, p95 {p95:?}", elapsed.len());
         ssh::disconnect_server(&server_id).unwrap();
     }
 }
