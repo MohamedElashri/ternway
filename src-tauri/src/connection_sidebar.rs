@@ -13,6 +13,7 @@ pub struct ConnectionLibrary {
     servers: Vec<crate::models::ServerProfile>,
     connection_order: Vec<String>,
     connection_folders: Vec<String>,
+    connection_folder_defaults: crate::folder_defaults::DefaultsByFolder,
     connection_folder_order: Vec<String>,
     default_connection_folder: String,
     identities: Vec<crate::identities::Identity>,
@@ -25,6 +26,7 @@ pub fn get_connection_library(state: State<'_, AppState>) -> Result<ConnectionLi
         servers: state.store.list_servers()?,
         connection_order: state.store.connection_order()?,
         connection_folders: state.store.connection_folders()?,
+        connection_folder_defaults: state.store.connection_folder_defaults()?,
         connection_folder_order: state.store.connection_folder_order()?,
         default_connection_folder: state.store.default_connection_folder()?,
         identities: state.store.list_identities()?,
@@ -161,6 +163,7 @@ impl Store {
             )
             .map_err(|_| "A connection no longer exists; nothing was changed".to_string())?;
         }
+        crate::folder_defaults::validate_routes(&tx)?;
         tx.commit().map_err(|e| e.to_string())
     }
 }
@@ -173,11 +176,11 @@ pub fn reorganize_connection(
     group_name: String,
     server_ids: Vec<String>,
 ) -> Result<(), AppError> {
-    state
-        .store
-        .reorganize_connection(&server_id, &group_name, &server_ids)?;
+    let before = crate::folder_defaults::capture_routes(&state.store)?;
+    state.store.reorganize_connection(&server_id, &group_name, &server_ids)?;
+    let result = crate::folder_defaults::finish_route_change(&state, before);
     let _ = app.emit("library-changed", ());
-    Ok(())
+    result
 }
 
 #[tauri::command(async)]

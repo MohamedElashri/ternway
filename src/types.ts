@@ -1,8 +1,28 @@
+export const DEFAULT_LIBRARY_ID = "00000000-0000-0000-0000-000000000000";
+export interface LibrarySelection {
+  activeId: string;
+  profiles: { id: string; name: string }[];
+}
+
 export type AuthMethod = "password" | "privateKey" | "sshAgent" | "openSsh";
 
 export interface ConnectionAppearance {
   label: string | null;
   accent: string | null;
+}
+
+export interface FolderDefaults {
+  username?: string | null;
+  identityId?: string | null;
+  jumpHostId?: string | null;
+  appearance?: ConnectionAppearance | null;
+}
+
+export interface FolderInheritance {
+  username: boolean;
+  identity: boolean;
+  bastion: boolean;
+  appearance: boolean;
 }
 
 export interface ServerProfile {
@@ -18,6 +38,7 @@ export interface ServerProfile {
   keyPath?: string;
   jumpHostId?: string;
   groupName?: string;
+  folderInheritance?: FolderInheritance;
   tags: string[];
   appearance?: ConnectionAppearance | null;
   notes: string;
@@ -64,6 +85,7 @@ export interface AppStateSnapshot {
   servers: ServerProfile[];
   connectionOrder?: string[];
   connectionFolders?: string[];
+  connectionFolderDefaults?: Record<string, FolderDefaults>;
   connectionFolderOrder?: string[];
   defaultConnectionFolder?: string;
   sshKeys: SshKey[];

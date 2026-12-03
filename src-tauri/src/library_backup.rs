@@ -9,7 +9,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 const TABLES: &[(&str,&str)] = &[
     ("identities","id,name,username,provider,reference"),
@@ -17,6 +17,8 @@ const TABLES: &[(&str,&str)] = &[
     ("server_notes","server_id,notes,updated_at"),
     ("connection_appearance","server_id,label,accent"),
     ("connection_folders","path"),
+    ("connection_folder_defaults","path,defaults_json"),
+    ("connection_folder_inheritance","server_id,flags_json"),
     ("connection_order","server_id,position"),
     ("connection_folder_order","path,position"),
     ("library_preferences","name,value"),
@@ -69,6 +71,8 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_folder_order".into()).or_default();
     backup.tables.entry("library_preferences".into()).or_default();
     backup.tables.entry("connection_appearance".into()).or_default();
+    backup.tables.entry("connection_folder_defaults".into()).or_default();
+    backup.tables.entry("connection_folder_inheritance".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -124,7 +128,7 @@ fn dump(db: &Connection, vault: Option<Vec<u8>>) -> Result<Backup, String> {
     })
 }
 fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
-    db.execute_batch("PRAGMA defer_foreign_keys=ON; DELETE FROM servers; DELETE FROM identities; DELETE FROM saved_commands; DELETE FROM tunnels; DELETE FROM connection_folder_order; DELETE FROM connection_folders; DELETE FROM library_preferences;").map_err(|e|e.to_string())?;
+    db.execute_batch("PRAGMA defer_foreign_keys=ON; DELETE FROM servers; DELETE FROM identities; DELETE FROM saved_commands; DELETE FROM tunnels; DELETE FROM connection_folder_order; DELETE FROM connection_folder_defaults; DELETE FROM connection_folders; DELETE FROM library_preferences;").map_err(|e|e.to_string())?;
     for (table, columns) in TABLES {
         let params = (1..=columns.split(',').count())
             .map(|n| format!("?{n}"))
@@ -151,6 +155,8 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
     for row in &backup.tables["connection_folders"] {
         crate::connection_folders::normalize_path(row[0].as_str().ok_or("Invalid folder path")?)?;
     }
+    crate::folder_defaults::validate_references(db)?;
+    crate::folder_defaults::validate_routes(db)?;
     for row in &backup.tables["connection_appearance"] {
         let option = |value: &serde_json::Value| {
             if value.is_null() {
@@ -317,10 +323,7 @@ pub fn restore_library_backup(
     if crate::remote_edit::has_active(&edits) {
         return Err("Close active remote-file editors before restoring the library; unsaved copies remain recoverable".to_string().into());
     }
-    let recovery = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
+    let recovery = crate::library_profiles::data_path(&app)
         .join("backups")
         .join(format!("before-restore-{}.json", uuid::Uuid::new_v4()));
     queue.restore_library(|| {

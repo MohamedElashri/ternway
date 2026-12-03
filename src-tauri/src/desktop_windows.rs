@@ -14,6 +14,18 @@ use tauri::{
 enum ShutdownIntent {
     Quit,
     Restart,
+    SwitchLibrary(uuid::Uuid),
+}
+
+impl ShutdownIntent {
+    fn restarts(self) -> bool { self != Self::Quit }
+
+    fn commit(self, app: &AppHandle) -> Result<(), String> {
+        if let Self::SwitchLibrary(id) = self {
+            app.state::<crate::library_profiles::LibraryProfiles>().activate(id)?;
+        }
+        Ok(())
+    }
 }
 
 type ShutdownRequest = (String, VecDeque<String>, ShutdownIntent);
@@ -36,10 +48,7 @@ pub(crate) fn regular(label: &str) -> bool {
             .is_some_and(|id| crate::layout_files::identifier(id).is_ok())
 }
 fn manifest(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    app.path()
-        .app_local_data_dir()
-        .map(|p| p.join("windows.json"))
-        .map_err(|e| e.to_string())
+    Ok(crate::library_profiles::data_path(app).join("windows.json"))
 }
 fn persist(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<DesktopWindows>();
@@ -74,7 +83,7 @@ pub(crate) fn session_path(app: &AppHandle, label: &str) -> Result<std::path::Pa
     if !regular(label) {
         return Err("Only regular windows have saved layouts".into());
     }
-    let root = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    let root = crate::library_profiles::data_path(app);
     Ok(if label == "main" {
         root.join("session.json")
     } else {
@@ -285,13 +294,17 @@ pub(crate) fn request_restart(
     request_shutdown(app, ShutdownIntent::Restart, Some(send))?;
     Ok(receive)
 }
+pub(crate) fn request_library_switch(app: &AppHandle, id: uuid::Uuid) -> Result<(), String> {
+    request_shutdown(app, ShutdownIntent::SwitchLibrary(id), None)
+}
+
 fn finish_shutdown(app: &AppHandle, intent: ShutdownIntent) {
     app.state::<DesktopWindows>()
         .allow_exit
         .store(true, Ordering::SeqCst);
     match intent {
         ShutdownIntent::Quit => app.exit(0),
-        ShutdownIntent::Restart => app.request_restart(),
+        ShutdownIntent::Restart | ShutdownIntent::SwitchLibrary(_) => app.request_restart(),
     }
 }
 fn notify_reply(app: &AppHandle, token: &str, result: Result<(), String>) {
@@ -333,6 +346,7 @@ fn request_shutdown(
         }
     }
     if labels.is_empty() {
+        intent.commit(app)?;
         if let Some(reply) = reply {
             let _ = reply.send(Ok(()));
         }
@@ -397,7 +411,7 @@ fn emit_next_quit(app: &AppHandle, token: &str) -> Result<(), String> {
             if let Err(error) = window.emit_to(
                 window.label(),
                 "prepare-quit",
-                serde_json::json!({"token":token,"windowLabel":label,"restart":intent==ShutdownIntent::Restart}),
+                serde_json::json!({"token":token,"windowLabel":label,"restart":intent.restarts()}),
             ) {
                 *app.state::<DesktopWindows>()
                     .quit
@@ -420,7 +434,7 @@ pub(crate) fn pending_quit(app: &AppHandle, label: &str) -> Option<serde_json::V
         .ok()
         .and_then(|request| {
             request.as_ref().and_then(|(token, pending, intent)| {
-                (pending.front().is_some_and(|next| next == label)).then(|| serde_json::json!({"token":token,"restart":intent==&ShutdownIntent::Restart}))
+                (pending.front().is_some_and(|next| next == label)).then(|| serde_json::json!({"token":token,"restart":intent.restarts()}))
             })
         })
 }
@@ -466,6 +480,11 @@ pub(crate) fn acknowledge_quit(
         acknowledge(&mut request, label, token, ready)
     };
     if let Some(intent) = complete {
+        if let Err(error) = intent.commit(app) {
+            notify_reply(app, token, Err(error.clone()));
+            let _ = app.emit("shutdown-aborted", serde_json::json!({"token":token,"message":error}));
+            return Ok(());
+        }
         notify_reply(app, token, Ok(()));
         finish_shutdown(app, intent);
     } else if ready {
