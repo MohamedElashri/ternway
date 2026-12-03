@@ -455,6 +455,16 @@ export interface FirewallSnapshot { provider?: string; enabled: boolean; rules: 
 export interface AuthorizedKey { id: string; kind: string; fingerprint: string; comment: string; key: string; }
 export interface SecuritySnapshot { updates: number; securityUpdates: number; rebootRequired: boolean; lastPackageUpdate?: string; kernelVersion: string; containerVersion?: string; containerUpdateAvailable: boolean; packageUpdatesAvailable: boolean; }
 export interface SavedCommand { id: string; serverId?: string; name: string; command: string; }
+export interface ServiceShortcut {
+  id: string;
+  serverId: string;
+  name: string;
+  targetHost: string;
+  targetPort: number;
+  scheme: "http" | "https" | "rdp" | "vnc";
+  path: string;
+}
+export interface ServiceShortcutEntry extends ServiceShortcut { running: boolean; error?: string; }
 export interface TunnelConfig { id: string; serverId: string; name: string; kind: "local" | "remote" | "socks"; bindHost: string; bindPort: number; targetHost: string; targetPort: number; }
 export interface TunnelStatus { id: string; running: boolean; error?: string; }
 export interface CommandResult { serverId: string; serverName: string; stdout: string; stderr: string; exitCode: number; error?: string; }

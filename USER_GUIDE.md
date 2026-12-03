@@ -172,6 +172,28 @@ to list those resources. **Discover Kubernetes** uses `kubectl` and the kubeconf
 available to that SSH user. Choose a context and namespace to list pods. If access to
 the namespace list is restricted, type a namespace and press Tab to load it.
 
+## Services and remote desktops
+
+Choose **Service and desktop shortcuts** on a saved SSH connection. Save an HTTP,
+HTTPS, RDP or VNC endpoint as seen from that host. For a service listening on the SSH
+host itself, use `127.0.0.1` and its remote port. **Open** binds a temporary loopback
+port and forwards it over the SSH connection. **Stop tunnel** closes it. Disconnecting
+the host or quitting Ternway also closes its service tunnels.
+
+Linux opens desktop sessions with Remmina and its RDP or VNC plugin. macOS opens VNC
+in Screen Sharing and RDP in the app associated with `.rdp` files, such as Windows App.
+Enter desktop credentials in the client. A shared, authenticated terminal is required
+before opening shortcuts on linked OpenSSH connections.
+
+## Desktop launch shortcuts
+
+Use **Create desktop shortcut** from a connection's menu to open its terminal from
+Finder or your Linux desktop. The Files toolbar can save a shortcut to its current
+directory. Saved workspaces and individual service shortcuts offer the same action.
+Ternway saves a `.command` file on macOS and a `.desktop` launcher on Linux.
+On Linux, approve launching the file if your desktop asks you to trust it. On macOS,
+Finder opens the launcher through Terminal. Launchers refer to saved items by ID.
+
 ## Keybindings
 
 Ghostty's defaults on Linux and iTerm2's on macOS. Every other key goes to the shell.
@@ -213,6 +235,19 @@ Bindings can be changed with `keybind =` lines in the config.
 Use **Reconnect** in the remote terminal bar to open a fresh session in the focused pane,
 including when the current connection is still running. The tab and split layout stay in place;
 previous commands are not replayed. The button is disabled while a session is opening.
+
+## Service shortcuts
+
+Open a connection's **Service shortcuts** menu to save a web service such as Grafana or a local
+development dashboard. Enter the host and TCP port as seen by the SSH server, then choose HTTP or
+HTTPS and a browser path such as `/dashboard`. You can also save a shortcut from a listening
+TCP port in **Network** or a published TCP port in **Containers**.
+
+**Open** starts or reuses a loopback SSH tunnel and opens the service in your browser. The
+shortcut list shows whether its tunnel is running and lets you stop it or edit the shortcut. Each
+saved connection keeps its own shortcuts, and library backups include them.
+For OpenSSH profiles, authenticate in the shared terminal before opening a service. HTTPS uses
+the browser's normal certificate checks for the loopback address.
 
 ## Terminals beside server views
 

@@ -127,7 +127,7 @@ export function renderFiles(): string {
   return `<section class="files-workspace" aria-label="Files">
     <div class="files-toolbar">
       <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
-      <div class="files-toolbar-actions"><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
+      <div class="files-toolbar-actions"><button class="icon-button" data-action="save-directory-launch" aria-label="Create desktop shortcut for this directory" title="Create desktop shortcut">${icon("plus")}</button><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
     </div>
     <div class="panel table-panel file-table-panel" data-file-drop>
       <div class="file-table-search"><span>${icon("search")}</span><input data-field="file-search" aria-label="Filter files" value="${escapeHtml(state.remoteFileSearch)}" placeholder="Filter files…"/>

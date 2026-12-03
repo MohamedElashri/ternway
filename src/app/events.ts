@@ -1,6 +1,8 @@
 import { searchConnections } from "./sidebar-layout";
 import { editLibraryProfile, showLibraryProfiles, switchLibraryProfile } from "./library-profiles";
 import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } from "./git-library";
+import { saveLaunchShortcut } from "./launch-shortcuts";
+import { backToServiceShortcuts, editServiceShortcut, newServiceShortcut, preserveServiceShortcutDraft, runServiceShortcut, saveServiceShortcutForm, showServiceShortcuts } from "./actions/service-shortcuts";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
 import { discoverInfrastructure, openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
@@ -380,6 +382,26 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "host-resource-compose-logs":
       await openHostResource(action, target.dataset);
       break;
+    case "save-host-launch": {
+      const server = state.snapshot.servers.find(item => item.id === target.dataset.launchId);
+      if (server) await saveLaunchShortcut({ kind: "host", serverId: server.id }, server.name);
+      break;
+    }
+    case "save-directory-launch": {
+      const server = state.snapshot.servers.find(item => item.id === state.activeServerId);
+      if (server) await saveLaunchShortcut({ kind: "directory", serverId: server.id, path: state.remotePath }, `${server.name} Files`);
+      break;
+    }
+    case "save-workspace-launch":
+      if (target.dataset.workspaceId && target.dataset.launchName) await saveLaunchShortcut(
+        { kind: "workspace", workspaceId: target.dataset.workspaceId }, target.dataset.launchName,
+      );
+      break;
+    case "save-service-launch": {
+      const item = state.shortcutDialog?.items?.find(entry => entry.id === target.dataset.shortcutId);
+      if (item) await saveLaunchShortcut({ kind: "service", serverId: item.serverId, shortcutId: item.id }, item.name);
+      break;
+    }
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;
@@ -666,6 +688,17 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "add-authorized-key": await addAuthorizedKey(); break;
     case "new-command": state.editingCommand = null; state.modal = "command"; render(); break;
     case "new-tunnel": state.editingTunnel = null; state.modal = "tunnel"; render(); break;
+    case "service-shortcuts": {
+      const serverId = target.dataset.shortcutServerId ?? state.activeServerId;
+      if (serverId) showServiceShortcuts(serverId);
+      break;
+    }
+    case "new-service-shortcut": newServiceShortcut(target.dataset.shortcutAddress, target.dataset.shortcutName); break;
+    case "cancel-service-shortcut": backToServiceShortcuts(); break;
+    case "edit-service-shortcut": editServiceShortcut(target.dataset.shortcutId ?? ""); break;
+    case "open-service-shortcut": await runServiceShortcut("open", target.dataset.shortcutId ?? ""); break;
+    case "stop-service-shortcut": await runServiceShortcut("stop", target.dataset.shortcutId ?? ""); break;
+    case "delete-service-shortcut": await runServiceShortcut("delete", target.dataset.shortcutId ?? ""); break;
     case "show-help": await message("The Local tab is a shell on this machine. Open a saved host from Connections for an SSH shell. Files, Overview, Logs and Tools are in the host’s workspace.", { title: "How Ternway works" }); break;
   }
 }
@@ -677,6 +710,7 @@ export function handleInput(event: Event): void {
   if (form && (input.name === "groupName" || input.closest("[data-inherit-row]"))) {
     syncFolderInheritance(form, input as HTMLInputElement);
   }
+  preserveServiceShortcutDraft(input);
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -766,6 +800,7 @@ export function handleChange(event: Event): void {
     void discoverInfrastructure(input.dataset.resourceHost, "kubernetes", { context, namespace });
     return;
   }
+  preserveServiceShortcutDraft(input);
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -882,6 +917,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "tunnel") await saveTunnelForm(form);
   else if (kind === "preview-git-library") await reviewGitLibrary(form);
   else if (kind === "apply-git-library") await applyGitLibrary(form);
+  else if (kind === "service-shortcut") await saveServiceShortcutForm(form);
   else if (kind === "workspace-tab-rename") saveWorkspaceTabRenameForm(form);
 }
 

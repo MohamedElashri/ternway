@@ -1,5 +1,6 @@
 import { libraryProfilesContent } from "./library-profiles";
 import { gitLibraryContent } from "./git-library";
+import { renderShortcutDialogBody } from "./service-shortcuts-view";
 import { renderSshImportForm } from "./ssh-import";
 import { renderConfigEditor } from "./config-editor";
 import { renderSettingsPages, type SettingsPageContent } from "./settings-pages";
@@ -85,6 +86,13 @@ export function renderModal(): string {
   if (state.modal === "package-details") return renderPackageDetailsModal();
   if (state.modal === "command") return renderCommandModal();
   if (state.modal === "tunnel") return renderTunnelModal();
+  if (state.modal === "service-shortcuts") {
+    const dialog = state.shortcutDialog;
+    if (!dialog) return "";
+    const server = state.snapshot.servers.find(item => item.id === dialog.serverId);
+    return renderModalShell("Service and desktop shortcuts", escapeHtml(server?.name),
+      renderShortcutDialogBody(dialog), "modal-service-shortcuts");
+  }
   return renderInspectModal();
 }
 

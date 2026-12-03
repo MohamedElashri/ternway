@@ -16,6 +16,7 @@ mod infrastructure;
 mod local_pty;
 mod desktop_windows;
 mod layout_files;
+mod launch_shortcuts;
 mod log_stream;
 mod models;
 mod openssh;
@@ -39,6 +40,7 @@ mod ssh;
 mod ssh_config;
 #[cfg(test)]
 mod ssh_test_fixture;
+mod service_shortcuts;
 mod storage;
 mod terminal;
 mod tier3;
@@ -436,8 +438,8 @@ fn affected_server_ids(
 
 fn close_server_activity(state: &AppState, server_ids: &[String]) -> Result<(), AppError> {
     for server_id in server_ids {
-        for tunnel in state.store.list_tunnels(server_id)? {
-            tunnels::stop(&tunnel.id)?;
+        for id in state.store.tunnel_ids(Some(server_id))? {
+            tunnels::stop(&id)?;
         }
         log_stream::close_server(&state.log_streams, server_id);
         terminal::close_server(&state.terminals, server_id);
@@ -1367,8 +1369,8 @@ fn shared_ssh_ready(state: State<'_, AppState>, server_id: String) -> Result<boo
 fn disconnect_server(state: State<'_, AppState>, server_id: String) -> Result<(), AppError> {
     // Explicit disconnect also closes independent forwarding sessions for this profile.
     // Tunnel definitions remain saved and can be started again later.
-    for tunnel in state.store.list_tunnels(&server_id)? {
-        tunnels::stop(&tunnel.id)?;
+    for id in state.store.tunnel_ids(Some(&server_id))? {
+        tunnels::stop(&id)?;
     }
     log_stream::close_server(&state.log_streams, &server_id);
     terminal::close_server(&state.terminals, &server_id);
@@ -1862,6 +1864,9 @@ pub fn run() {
     tauri::Builder::default()
         // First, so a second launch reaches the running app instead of starting another.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if launch_shortcuts::receive(app, &argv) {
+                return;
+            }
             if argv.iter().any(|argument| argument == quick::TOGGLE_FLAG) {
                 quick::toggle(app);
             } else if let Some(window) = desktop_windows::focused(app) {
@@ -1876,6 +1881,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(launch_shortcuts::LaunchQueue::default())
         .manage(config::ConfigWatcher::default())
         .manage(ghostty::EngineService::default())
         .manage(remote_edit::RemoteEdits::default())
@@ -1974,6 +1980,7 @@ pub fn run() {
                     window.show()?;
                 }
             }
+            launch_shortcuts::receive(app.handle(), &std::env::args().collect::<Vec<_>>());
             if quick_only {
                 match config::load(app.handle(), &app.state::<config::ConfigWatcher>()) {
                     Ok(config) => quick::configure(quick::QuickConfig::from_entries(&config.entries)),
@@ -2000,6 +2007,8 @@ pub fn run() {
             library_profiles::get_library_profiles,
             library_profiles::save_library_profile,
             library_profiles::switch_library_profile,
+            launch_shortcuts::create_launch_shortcut,
+            launch_shortcuts::take_launch_shortcuts,
             connection_sidebar::get_connection_library,
             connection_library::import_connection,
             connection_library::inspect_import_source,
@@ -2069,6 +2078,12 @@ pub fn run() {
             save_saved_command,
             delete_saved_command,
             run_saved_command,
+            service_shortcuts::get_service_shortcuts,
+            service_shortcuts::save_service_shortcut,
+            service_shortcuts::open_service_shortcut,
+            service_shortcuts::open_desktop_shortcut,
+            service_shortcuts::stop_service_shortcut,
+            service_shortcuts::delete_service_shortcut,
             get_tunnels,
             save_tunnel,
             delete_tunnel,

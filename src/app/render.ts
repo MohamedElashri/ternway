@@ -438,6 +438,8 @@ function serverActions(server: ServerProfile, active = false): string {
         server.authMethod === "openSsh" ? "Select a managed SSH connection to use container tools" : undefined);
   return (active ? "" : workspaceMenuItem("Host details", "info", `data-action="remote-host-details" data-remote-host-id="${id}"`)) +
     action("Edit connection", "edit", "edit") + action("Open another workspace", "plus", "new-tab") + discovery +
+    workspaceMenuItem("Service and desktop shortcuts", "network", `data-action="service-shortcuts" data-shortcut-server-id="${id}"`) +
+    workspaceMenuItem("Create desktop shortcut…", "plus", `data-action="save-host-launch" data-launch-id="${id}"`) +
     action("Duplicate connection", "copy", "duplicate") +
     workspaceMenuItem("Move to folder", "folder", `data-action="move-connection-folder" data-connection-id="${id}"`) +
     (active && (rowConnected(server) || activeTerminalTabs().some(tab => !tab.closed))

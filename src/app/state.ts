@@ -10,6 +10,7 @@ import type { AccountSnapshot, AppStateSnapshot, AuthorizedKey, CommandResult, C
 import { DEFAULT_CONFIG, type TerminalConfig, type TerminalTheme } from "./config";
 import { legacyInterfaceScale, type ThemeMode } from "./interface-preferences";
 import { LINUX_DEFAULTS, MACOS_DEFAULTS, parseKeybindings, type Keybinding } from "./keybindings";
+import type { ShortcutDialog } from "./service-shortcuts-view";
 import { TerminalSurface } from "./terminal-surface";
 import type { ActiveOperation, AdministrationTab, ContainerPlatformTab, DashboardState, DiskTab, DockerSection, HostKeyMismatch, HostKeyUnknown, LogTarget, LogViewerState, MasterPasswordPromptMode, ModalKind, TerminalGroup, View, WorkspaceTab } from "./types";
 
@@ -32,6 +33,7 @@ export const activeDock = (): TerminalDock | undefined =>
 export const dockShown = (): boolean => Boolean(activeDock()?.open) && state.activeView !== "terminal" && Boolean(state.activeServerId);
 export const appWindow = getCurrentWindow();
 export const appWebview = getCurrentWebview();
+
 export const platform = /mac/i.test(navigator.platform || navigator.userAgent) ? "macos" : /win/i.test(navigator.platform || navigator.userAgent) ? "windows" : "linux";
 
 export { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS } from "./interface-preferences";
@@ -140,6 +142,7 @@ export class AppState {
   editingCommand: SavedCommand | null = null;
   tunnels: TunnelConfig[] = [];
   tunnelStatuses: TunnelStatus[] = [];
+  shortcutDialog: ShortcutDialog | null = null;
   editingTunnel: TunnelConfig | null = null;
   commandResults: CommandResult[] = [];
   shouldScrollToCommandResults = false;
