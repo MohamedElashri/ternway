@@ -195,6 +195,13 @@ try:
         size = wait(lambda: read("return {width:window.innerWidth,height:window.innerHeight};"), "startup window geometry")
         assert 1100 <= size['width'] <= 1440 and 700 <= size['height'] <= 900, size
     wait(lambda: element('.ghostty-input'), 'initial local shell')
+    pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
+    click('[data-action=workspace-home]')
+    wait(lambda: shown('.workspace-home'), 'workspace home')
+    assert read("return document.querySelector('.workspace-tab-local').getAttribute('tabindex')==='0';")
+    click('.workspace-home [data-action=open-local]')
+    wait(lambda: read("return document.querySelector('.term-tab.active')?.dataset.terminalTab===arguments[0];", pane), 'return to the same local pane')
+    check('workspace home opens and resumes an existing terminal without replacing it')
     check_startup_size()
     assert not invoke('plugin:window|is_fullscreen', label='main')
     assert all(entry['key'] not in ('window-width', 'window-height', 'fullscreen', 'window-decoration') for entry in invoke('load_config')['entries'])
@@ -368,6 +375,7 @@ try:
     """)
     click('[data-settings-page="appearance"]')
     assert read("const modal=document.querySelector('.modal-settings'), nav=document.querySelector('.settings-nav'), footer=document.querySelector('.settings-footer');return modal.scrollHeight<=modal.clientHeight+1 && nav.getBoundingClientRect().top>=0 && footer.getBoundingClientRect().bottom<=window.innerHeight;")
+    assert read("const items=[...document.querySelectorAll('.settings-nav-item')]; return items.every((item,i)=>i===0||item.getBoundingClientRect().top>=items[i-1].getBoundingClientRect().bottom);"), 'compact Settings navigation keeps each destination on a separate row'
     screenshot('settings-pages-narrow.png')
     request('POST', f'/session/{session}/window/rect', {'width':1400, 'height':900})
     screenshot('settings-pages.png')
@@ -609,14 +617,15 @@ try:
         const row = document.querySelector('.server-item[data-connection-accent]');
         const label = row.querySelector('.connection-label');
         const status = row.querySelector('.connection-dot');
-        return getComputedStyle(row, '::before').width === '2px' && getComputedStyle(label).borderLeftWidth === '0px'
+        return getComputedStyle(row).boxShadow.includes('inset') && !!label.getClientRects().length
           && status.nextElementSibling.classList.contains('server-item-actions') && getComputedStyle(status).position === 'static';
     """), 'the connection row separates its environment marker and status'
     if not shown('[data-field="server-search"]'):
         click('[data-sidebar-search]')
     type_into('[data-field="server-search"]', 'staging')
     wait(lambda: read("return [...document.querySelectorAll('.server-item')].map(row => row.querySelector('.connection-label')?.textContent).join()==='Staging';"), 'connection library matches the appearance label')
-    type_into('[data-field="server-search"]', '')
+    click('[data-action="clear-connection-search"]')
+    wait(lambda: read("return document.querySelector('[data-field=server-search]').value==='';"), 'clearing search')
     check('saved connection labels and accents appear in the library and workspace tab, and search matches the label')
     select_server_view('logs')
     wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
@@ -632,9 +641,9 @@ try:
         def measured():
             return read("const work=[...document.querySelectorAll('.workspace-tab')].map(el=>{const r=el.getBoundingClientRect();return {height:r.height,top:r.top};});const terms=[...document.querySelectorAll('.term-tab')].map(el=>el.getBoundingClientRect().height);const visible=[...document.querySelectorAll('.workspace-tabs .workspace-tab.active,.terminal-tab-list .term-tab.active')].every(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});return {work,terms,visible,nested:document.querySelectorAll('button button').length};")
         geometry = wait(lambda: (value if (value:=measured())['visible'] else None), 'selected tab and close control stay visible after resize')
-        assert geometry['work'] and all(abs(tab['height']-34)<1 for tab in geometry['work']), geometry
+        assert geometry['work'] and all(abs(tab['height']-39)<1 for tab in geometry['work']), geometry
         assert max(tab['top'] for tab in geometry['work'])-min(tab['top'] for tab in geometry['work'])<1, geometry
-        assert all(abs(height-34)<1 for height in geometry['terms']), geometry
+        assert all(abs(height-31)<1 for height in geometry['terms']), geometry
         assert geometry['nested']==0, geometry
     check_tab_alignment()
     workspace_point=read("const rect=document.querySelector('.workspace-tab.active:not(.workspace-tab-local)').getBoundingClientRect();return {x:rect.left+60,y:rect.top+rect.height/2};")
@@ -675,14 +684,16 @@ try:
         assert read("""
             const workspace = document.querySelector('.workspace-tab.active');
             const session = document.querySelector('.term-tab.active');
-            return getComputedStyle(workspace, '::after').height === '2px'
-                && getComputedStyle(session).backgroundColor === getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).backgroundColor
-                && Math.abs(session.getBoundingClientRect().bottom - session.closest('.terminal-session-bar').getBoundingClientRect().bottom) < 1;
-        """), 'workspace underline and session surface distinguish the two tab bars'
+            const strip = session.closest('.terminal-session-bar').getBoundingClientRect();
+            const tab = session.getBoundingClientRect();
+            return getComputedStyle(workspace).borderTopWidth === '2px'
+                && getComputedStyle(session).backgroundColor !== getComputedStyle(session.closest('.terminal-session-bar')).backgroundColor
+                && tab.top >= strip.top && tab.bottom <= strip.bottom;
+        """), 'workspace accent and session surface distinguish the two tab bars'
     assert read("""
         const header = document.querySelector('.workspace-host');
         return header.getBoundingClientRect().height <= 46
-            && !header.querySelector('p').getClientRects().length
+            && !!header.querySelector('.workspace-endpoint').getClientRects().length
             && !!header.querySelector('.workspace-connection-status').getClientRects().length;
     """), 'compact server header fits on one line'
     click('[aria-label="Connection actions"]')

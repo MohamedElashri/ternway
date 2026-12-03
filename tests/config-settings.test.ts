@@ -7,12 +7,13 @@ import { DEFAULT_CONFIG, parseConfig } from "../src/app/config.ts";
 import { applyInterfaceFont, currentInterfaceFont, findInterfaceFont, renderInterfaceFontSelect } from "../src/app/interface-font.ts";
 
 const entries = (updates: { key: string; values: string[] }[]) => updates.flatMap(update => update.values.map((value, i) => ({ key: update.key, value, file: "test", line: i + 1 })));
-test("all interpreted options have GUI controls, with only structural includes handled separately", () => {
+test("interpreted options have GUI controls in the config form or custom theme editor", () => {
   const source = readFileSync(new URL("../src/app/config.ts", import.meta.url), "utf8");
   const ignored = new Set(["quick-terminal-screen", "quick-terminal-animation-duration", "quick-terminal-space-behavior", "shell-integration-features"]);
   const keys = [...source.matchAll(/case "([a-z-]+)"/g)].map(match => match[1]).filter(key => !ignored.has(key));
   const defined = new Set(CONFIG_SETTINGS.map(field => field.key));
-  for (const key of keys) assert.ok(defined.has(key), `Missing GUI setting: ${key}`);
+  const customThemeKeys = new Set(["app-custom-theme-light", "app-custom-theme-dark"]);
+  for (const key of keys) assert.ok(defined.has(key) || customThemeKeys.has(key), `Missing GUI setting: ${key}`);
   for (const key of ["background", "foreground", "cursor-color", "cursor-text", "selection-background", "selection-foreground", "palette"]) assert.ok(defined.has(key));
   assert.equal(defined.size, CONFIG_SETTINGS.length, "No duplicate controls");
 });

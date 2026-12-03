@@ -55,6 +55,13 @@ __TERNWAY_OVERVIEW_V1__network
 
 def feature_output(command, script):
     """Representative read-only tool responses; never execute an incoming command."""
+    if b"__TERNWAY_HOST_DETAILS_V1__" in script:
+        return (b"__TERNWAY_HOST_DETAILS_V1__\nhostname\tfixture-linux\nos\tUbuntu fixture\n"
+                b"kernel\tfixture-kernel\narchitecture\tx86_64\ncores\t2\nmemory\t1048576000\n"
+                b"address\teth0\t192.168.10.20/24\naddress\ttailscale0\t100.77.66.55/32\n"
+                b"address\teth0\t2001:4860::1234/64\n")
+    if command.endswith(b" https://api64.ipify.org"):
+        return b"45.33.32.156\n"
     if b"__TERNWAY_OVERVIEW_V1__" in script:
         return OVERVIEW
     if command.startswith(b"printf 'distro\\t'; os_release="):

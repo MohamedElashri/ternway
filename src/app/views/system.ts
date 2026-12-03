@@ -1,4 +1,5 @@
 import { renderTerminalTab } from "../tab-view";
+import { renderTabActions } from "../tab-menu";
 import { renderTerminalControls } from "../terminal-controls";
 import { icon } from "../../icons";
 import type { ProcessInfo, RemoteFile, ServiceInfo } from "../../types";
@@ -60,10 +61,7 @@ export function renderTerminal(): string {
   return `<section class="terminal-workspace terminal-workspace-remote" aria-label="Remote terminal"><div class="terminal-session-bar">${renderTabStrip()}${controls}</div>${current ? `<div class="terminal-surface" data-terminal-surface="${current.id}"></div>` : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>${linked ? "Open an OpenSSH session." : "Open a terminal."}</h2><p>${linked ? "Your SSH configuration is read each time you connect." : "Connect to start an interactive shell."}</p><button class="button button-primary" data-action="new-terminal">${icon("terminalSmall")} Open terminal</button></div>`}</section>`;
 }
 
-/**
- * The tabs of the current workspace, like Ghostty's and iTerm2's tab bar: click to switch, middle
- * click or × to close, double click to rename, drag to reorder (see terminal-tabs.ts).
- */
+/** The current workspace's terminal tabs and tab actions. */
 export function renderTabStrip(controls = ""): string {
   const groups = activeTerminalGroups();
   const activeGroup = activeTerminalGroup();
@@ -72,7 +70,7 @@ export function renderTabStrip(controls = ""): string {
     const active = group === activeGroup;
     return renderTerminalTab({ id: group.id, paneId: group.focusedId, label: title, active, status: leaves(group.root).every(id => state.terminalTabs.find(tab => tab.id === id)?.phase === "dormant") ? "saved" : groupExited(group) ? "closed" : "online", details: paneCount(group) });
   }).join("");
-  return `<div class="tab-strip"><div class="terminal-tab-list" role="tablist" aria-label="Terminal tabs">${tabs}</div><div class="tab-strip-tools"><button class="term-tab-new" data-action="new-terminal" title="New tab" aria-label="New tab">${icon("plus")}</button>${controls ? `<span class="tab-strip-controls">${controls}</span>` : ""}</div></div>`;
+  return `<div class="tab-strip"><div class="terminal-tab-list" role="tablist" aria-label="Terminal tabs" data-tab-scroll>${tabs}</div><div class="tab-strip-tools"><button class="term-tab-new" data-action="new-terminal" title="New tab" aria-label="New tab">${icon("plus")}</button>${renderTabActions("terminal", groups.length > 0)}${controls ? `<span class="tab-strip-controls">${controls}</span>` : ""}</div></div>`;
 }
 
 export const groupExited = (group: TerminalGroup): boolean =>

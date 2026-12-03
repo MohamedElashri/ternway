@@ -1,4 +1,5 @@
 import { showToast } from "../toasts";
+import { discoverHostDetails } from "../host-details";
 import { enqueueTransfer } from "../transfer-queue";
 import { openRemoteEditor } from "../terminal";
 import { open, save } from "@tauri-apps/plugin-dialog";
@@ -33,6 +34,7 @@ export async function loadDashboard(serverId: string, version: number): Promise<
 
   try {
     const cards = await invokeDashboard(serverId);
+    discoverHostDetails(serverId);
     if (!viewRequestIsCurrent(serverId, "dashboard", version) || state.dashboard !== targetDashboard) return;
     for (const card of cards) applyDashboardCard(card);
   } catch (error) {

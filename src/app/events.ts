@@ -1,11 +1,16 @@
+import { searchConnections } from "./sidebar-layout";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
-import { showThemePickerMode } from "./theme-picker";
+import { previewTheme, showThemePickerMode } from "./theme-picker";
+import { APPEARANCE_PAGES } from "./appearance-view";
+import { openHostDetails, refreshHostDetails } from "./host-details";
+import { HEX_COLOR } from "./theme-colors";
+import { CUSTOM_THEME_IDS, customThemeColors, customThemePreset, DEFAULT_THEME_ID, findTheme, LIGHT_THEME_ID, type CustomThemeColor } from "./theme-presets";
 
-import { selectAppearanceTheme, setAppearancePreference, setInterfaceFont, toggleColorTheme } from "./appearance";
+import { saveCustomTheme, selectAppearanceTheme, setAppearancePreference, setInterfaceFont, toggleColorTheme } from "./appearance";
 import type { AppearanceField } from "./interface-preferences";
 import { moveInstalledFontFocus, toggleInstalledFonts, updateInstalledFontList } from "./installed-font-picker";
 import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLibraryBackup, retryEditRecovery } from "./library-tools";
@@ -39,7 +44,7 @@ import { dismissToast, setInterfaceScale, stepInterfaceScale } from "./toasts";
 import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, LogSource, LogTarget, LogViewerState, View } from "./types";
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
 import { filterFileRows } from "./views/system";
-import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, loadActiveView, loadAdministrationTab, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView } from "./workspace";
+import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, loadActiveView, loadAdministrationTab, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showWorkspaceHome } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -311,6 +316,32 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "remote-host-details": if (target.dataset.remoteHostId) openHostDetails(target.dataset.remoteHostId); break;
+    case "refresh-host-details": await refreshHostDetails(); break;
+    case "check-host-public-ip": await refreshHostDetails(true); break;
+    case "copy-host-address": if (target.dataset.address) await copyText(target.dataset.address); break;
+    case "workspace-home": await showWorkspaceHome(); break;
+    case "find-connection":
+      state.connectionFilter = "all";
+      renderConnectionSidebar();
+      searchConnections(root);
+      break;
+    case "filter-connections": {
+      const filter = target.dataset.connectionFilter;
+      if (filter !== "all" && filter !== "active" && filter !== "favorites") break;
+      state.connectionFilter = filter;
+      state.folderMenuPath = null;
+      renderConnectionSidebar(undefined, false);
+      const list = root.querySelector(".server-list");
+      if (list) list.scrollTop = 0;
+      break;
+    }
+    case "clear-connection-search":
+      state.serverQuery = "";
+      root.querySelectorAll<HTMLInputElement>('[data-field="server-search"]').forEach(input => { input.value = ""; });
+      renderConnectionSidebar();
+      searchConnections(root);
+      break;
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;
@@ -397,10 +428,20 @@ export async function runAction(action: string, target: HTMLElement = document.c
       const page = target.dataset.settingsPage;
       if (!isSettingsPage(page)) break;
       state.settingsPage = page;
+      if (page !== "appearance") state.customThemeEditor = undefined;
       renderSettingsDialog();
       if (page === "about") {
         try { await loadAboutMetadata(); if (state.modal === "security" && state.settingsPage === page) renderSettingsDialog(); } catch (error) { setError(error); }
       }
+      break;
+    }
+    case "appearance-page": {
+      const page = APPEARANCE_PAGES.find(([id]) => id === target.dataset.appearancePage)?.[0];
+      if (!page || page === state.appearancePage) break;
+      state.appearancePage = page;
+      state.customThemeEditor = undefined;
+      renderSettingsDialog(true);
+      root.querySelector<HTMLButtonElement>(`[data-appearance-page="${page}"]`)?.focus({ preventScroll: true });
       break;
     }
     case "library-tools": await openLibraryTools(); break;
@@ -424,6 +465,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
       state.credentialSettingsError = "";
       state.credentialSettingsNotice = "";
       state.themePickerMode = undefined;
+      state.customThemeEditor = undefined;
       state.modal = "security";
       renderSettingsDialog();
       break;
@@ -499,11 +541,27 @@ export async function runAction(action: string, target: HTMLElement = document.c
       const mode = target.dataset.themePickerMode;
       if (picker && (mode === "light" || mode === "dark")) {
         state.themePickerMode = mode;
-        showThemePickerMode(picker, mode);
+        showThemePickerMode(picker, mode, state.terminalConfig.config.customThemes);
         target.focus({ preventScroll: true });
       }
       break;
     }
+    case "edit-custom-theme": {
+      const mode = target.dataset.themeMode;
+      if (mode !== "light" && mode !== "dark") break;
+      const custom = state.terminalConfig.config.customThemes[mode];
+      const selected = target.closest(".theme-picker")?.querySelector<HTMLElement>('.theme-options:not([hidden]) [aria-pressed="true"]');
+      const base = findTheme(selected?.dataset.themeId);
+      const draft = custom ? structuredClone(custom) : {
+        base: base?.mode === mode ? base.id : mode === "light" ? LIGHT_THEME_ID : DEFAULT_THEME_ID,
+        colors: {},
+      };
+      state.customThemeEditor = { mode, draft };
+      renderSettingsDialog(true);
+      root.querySelector<HTMLElement>("[data-theme-editor-heading]")?.focus({ preventScroll: true });
+      break;
+    }
+    case "cancel-custom-theme": closeCustomThemeEditor(); break;
     case "theme": await toggleColorTheme(); break;
     case "browse-interface-fonts": await toggleInstalledFonts(target); break;
     case "choose-interface-font": {
@@ -563,6 +621,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
 
 export function handleInput(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -605,6 +664,33 @@ export function handleInput(event: Event): void {
   }
 }
 
+function updateCustomThemeColor(input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void {
+  const editor = state.customThemeEditor;
+  const preview = input.closest("form")?.querySelector<HTMLElement>("[data-theme-preview]");
+  if (!editor || editor.saving || !preview || !HEX_COLOR.test(input.value)) return;
+  editor.draft.colors[input.dataset.themeColor as CustomThemeColor] = input.value.toLowerCase();
+  previewTheme(preview, customThemePreset(editor.mode, editor.draft));
+}
+
+function resetCustomThemeBase(select: HTMLSelectElement): void {
+  const editor = state.customThemeEditor;
+  const form = select.closest("form");
+  if (!editor || editor.saving || !form || findTheme(select.value)?.mode !== editor.mode) return;
+  editor.draft = { base: select.value, colors: {} };
+  const colors = customThemeColors(editor.draft);
+  for (const input of form.querySelectorAll<HTMLInputElement>("[data-theme-color]")) {
+    input.value = colors[input.dataset.themeColor as CustomThemeColor];
+  }
+  previewTheme(form.querySelector<HTMLElement>("[data-theme-preview]")!, customThemePreset(editor.mode, editor.draft));
+}
+
+function closeCustomThemeEditor(savedId?: string): void {
+  state.customThemeEditor = undefined;
+  renderSettingsDialog(true);
+  const target = savedId ? `[data-theme-id="${savedId}"]` : '[data-action="edit-custom-theme"]';
+  root.querySelector<HTMLButtonElement>(target)?.focus();
+}
+
 async function saveInterfaceFont(id: string): Promise<void> {
   try { await setInterfaceFont(id); }
   catch (error) { showToast(`Could not save the interface font: ${errorText(error)}`, "info"); }
@@ -612,6 +698,8 @@ async function saveInterfaceFont(id: string): Promise<void> {
 
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
+  if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
+  if (input.hasAttribute("data-theme-base")) { resetCustomThemeBase(input as HTMLSelectElement); return; }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -670,6 +758,28 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   const form = event.target as HTMLFormElement;
   const kind = form.dataset.form;
   if (kind === "config-settings") await saveConfigForm(form);
+  else if (kind === "custom-theme") {
+    const editor = state.customThemeEditor;
+    if (!editor || editor.saving) return;
+    editor.saving = true;
+    const fields = form.querySelector<HTMLFieldSetElement>("[data-theme-editor-fields]")!;
+    const save = form.querySelector<HTMLButtonElement>('[type="submit"]')!;
+    fields.disabled = save.disabled = true;
+    try {
+      await saveCustomTheme(editor.mode, editor.draft);
+      if (state.customThemeEditor === editor && state.modal === "security") closeCustomThemeEditor(CUSTOM_THEME_IDS[editor.mode]);
+    } catch (error) {
+      editor.saving = false;
+      if (state.customThemeEditor === editor) {
+        const current = root.querySelector<HTMLFormElement>('form[data-form="custom-theme"]');
+        if (current) {
+          current.querySelector<HTMLFieldSetElement>("[data-theme-editor-fields]")!.disabled = false;
+          current.querySelector<HTMLButtonElement>('[type="submit"]')!.disabled = false;
+        }
+      }
+      showToast(`Could not save the custom theme: ${errorText(error)}`, "info");
+    }
+  }
   else if (kind === "ssh-import") await sshImport.submit(form);
   else if (kind === "bulk-connections") { try { await applyBulkConnections(form); } catch (error) { setError(error); } }
   else if (kind === "identity") {
@@ -707,9 +817,9 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
 }
 
 export function handleKeydown(event: KeyboardEvent): void {
-  const themeTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-theme-picker-mode]");
+  const themeTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-theme-picker-mode], [data-appearance-page]");
   if (themeTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-    const tabs = [...themeTab.parentElement!.querySelectorAll<HTMLButtonElement>("[data-theme-picker-mode]")];
+    const tabs = [...themeTab.parentElement!.querySelectorAll<HTMLButtonElement>("[role=tab]")];
     const next = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs.at(-1) : tabs.find(tab => tab !== themeTab);
     event.preventDefault();
     event.stopPropagation();

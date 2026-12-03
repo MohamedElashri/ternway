@@ -24,14 +24,6 @@ export function renderLoadingView(): string {
   return `<main class="boot-screen" aria-busy="true"><div class="boot-card"><div class="brand-mark" aria-hidden="true"></div><h1>Opening Ternway…</h1><div class="loading-line" aria-hidden="true"><span></span></div></div></main>`;
 }
 
-export function renderWelcomeView(): string {
-  return `<div class="welcome-page"><div class="brand-mark" aria-hidden="true"></div><h1>Open a terminal</h1><p class="welcome-copy">Start a local shell or add a connection to a remote machine.</p><div class="welcome-actions"><button class="button button-primary" data-action="open-local">${icon("terminalSmall")} Open local shell</button><button class="button button-quiet" data-action="add-server">${icon("plus")} New connection</button></div></div>`;
-}
-
-export function renderEmptyWorkspaceView(): string {
-  return renderWelcomeView();
-}
-
 export function renderErrorView(error: string): string {
   return `<div class="error-state"><div class="error-icon">${icon("info")}</div><div><strong>Ternway couldn't complete that request</strong><p>${escapeHtml(error)}</p><button class="button button-quiet" data-action="retry">${icon("refresh")} Refresh this view</button></div></div>`;
 }

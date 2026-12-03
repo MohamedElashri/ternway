@@ -23,6 +23,7 @@ mod providers;
 mod pty_output;
 mod quick;
 mod remote_edit;
+mod remote_host;
 mod transfer_queue;
 mod connection_library;
 mod connection_folders;
@@ -877,6 +878,22 @@ fn get_server_capabilities(
         operation_id.as_deref(),
         |client, _| ssh::detect_capabilities(client),
     )?)
+}
+
+#[tauri::command(async)]
+fn refresh_remote_host(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server_id: String,
+    if_stale: bool,
+    public_ip: bool,
+    operation_id: Option<String>,
+) -> Result<Option<remote_host::HostInfo>, AppError> {
+    let info = remote_host::refresh(&state.store, &server_id, if_stale, public_ip, operation_id.as_deref())?;
+    if info.is_some() {
+        let _ = app.emit("library-changed", ());
+    }
+    Ok(info)
 }
 
 #[tauri::command(async)]
@@ -2003,6 +2020,7 @@ pub fn run() {
             replace_host_key,
             accept_host_key,
             get_dashboard,
+            refresh_remote_host,
             get_server_capabilities,
             get_disk_snapshot,
             get_disk_varlog,

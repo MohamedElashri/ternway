@@ -1,5 +1,5 @@
 import type { TerminalConfig } from "./config.ts";
-import { DEFAULT_THEME_ID, LIGHT_THEME_ID } from "./theme-presets.ts";
+import { DEFAULT_THEME_ID, LIGHT_THEME_ID, themePreset } from "./theme-presets.ts";
 import { syncThemePicker } from "./theme-picker.ts";
 import { syncCustomSelect } from "./select-controls.ts";
 
@@ -30,7 +30,7 @@ export function preferredSystemTheme(config: TerminalConfig, dark: boolean): str
 
 export function selectedAppearanceThemes(config: TerminalConfig, activeTheme: string, followsSystem = config.appTheme === "system"): string[] {
   return followsSystem
-    ? [preferredSystemTheme(config, false), preferredSystemTheme(config, true)]
+    ? [false, true].map(dark => themePreset(preferredSystemTheme(config, dark), config.customThemes).id)
     : [activeTheme];
 }
 
@@ -66,5 +66,5 @@ export function syncAppearanceControls(root: HTMLElement, config: TerminalConfig
   }
   const followsSystem = selection["theme-mode"] === "system";
   const picker = root.querySelector<HTMLElement>(".theme-picker");
-  if (picker) syncThemePicker(picker, selectedAppearanceThemes(config, activeTheme, followsSystem), followsSystem);
+  if (picker) syncThemePicker(picker, selectedAppearanceThemes(config, activeTheme, followsSystem), followsSystem, config.customThemes);
 }

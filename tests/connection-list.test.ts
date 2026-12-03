@@ -5,6 +5,7 @@ import type { ServerProfile } from "../src/types.ts";
 import { escapeHtml } from "../src/app/format.ts";
 import { renderConnectionFolders } from "../src/app/connection-folders.ts";
 import { ConnectionList, ConnectionSearch, connectionFolderToggled } from "../src/app/connection-list.ts";
+import { hostDetailsSummary, renderRemoteHostContent } from "../src/app/host-details-view.ts";
 
 const server = (id: string, groupName?: string): ServerProfile => ({ id, name: `Host ${id}`, host: `${id}.example.test`, groupName, favorite: false, tags: [], notes: "" }) as ServerProfile;
 const revision = (s: ServerProfile) => JSON.stringify([s.name, s.host, s.favorite]);
@@ -18,6 +19,37 @@ function fixture(servers: ServerProfile[], paths: string[] = [], collapsed = new
   const update = (matching = servers, searching = false, all = servers) => controller.update(all, matching, { ...presentation, searching }, render, revision);
   return { dom, list, controller, render, update, presentation, renders: () => renders };
 }
+
+test("saved host observations are searchable and keep address types distinct in the details panel", () => {
+  const profile: ServerProfile = {
+    ...server("known"), host: "2001:4860::1234", username: "qa", port: 2222, authMethod: "privateKey",
+    hostInfo: {
+      hostname: "build-machine", os: "Linux <escaped>", kernel: "6.1", architecture: "x86_64", cpuCores: 4, memoryBytes: 2147483648,
+      observedAt: "2026-03-01T10:00:00Z",
+      publicEgress: { address: "45.33.32.156", checkedAt: "2026-03-01T10:00:00Z" },
+      addresses: [
+        { address: "100.77.66.55", interface: "tailscale0", kind: "tailscale" },
+        { address: "192.168.10.20", interface: "eth0", kind: "internal" },
+        { address: "2001:4860::1234", interface: "eth0", kind: "public" },
+      ],
+    },
+  };
+  const library = [profile, server("legacy")];
+  const search = new ConnectionSearch();
+  for (const query of ["build-machine", "Linux", "100.77.66.55", "192.168.10.20", "45.33.32.156"]) {
+    assert.deepEqual(search.filter(library, undefined, query), [profile]);
+  }
+  assert.equal(hostDetailsSummary(profile), "Linux <escaped> · 100.77.66.55");
+  assert.equal(hostDetailsSummary(library[1]), "");
+  const dom = new JSDOM(renderRemoteHostContent(profile));
+  const document = dom.window.document;
+  assert.ok(document.body.textContent?.includes("qa@[2001:4860::1234]:2222"));
+  assert.equal(document.querySelector("escaped"), null);
+  assert.deepEqual([...document.querySelectorAll(".host-address-group h4")].map(node => node.textContent),
+    ["Tailscale", "Internal addresses", "Public addresses", "Public egress IP"]);
+  assert.equal(document.querySelectorAll('[data-action="copy-host-address"]').length, 4);
+  dom.window.close();
+});
 
 test("filtering reuses row nodes and action controls, restores omitted rows, and skips identical match sets", () => {
   const servers = Array.from({ length: 1000 }, (_, i) => server(String(i), "Work"));

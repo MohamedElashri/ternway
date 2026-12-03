@@ -1,4 +1,5 @@
 import type { SettingsPage } from "./settings-pages";
+import type { AppearancePage, CustomThemeEditor } from "./appearance-view";
 
 import { restoredTheme, themePreset } from "./theme-presets";
 import { type UnlistenFn } from "@tauri-apps/api/event";
@@ -62,14 +63,18 @@ export class AppState {
   sidebarCopyPlacement: { sourceId: string; copyId: string } | null = null;
   activeView: View = "terminal";
   serverQuery = "";
+  connectionFilter: "all" | "active" | "favorites" = "all";
   folderMenuPath: string | null = null;
   themeId = storedAppearance.id;
   pendingThemeMode?: ThemeMode;
   themePickerMode?: "light" | "dark";
+  appearancePage: AppearancePage = "themes";
+  customThemeEditor?: CustomThemeEditor;
   darkMode = storedAppearance.mode === "dark";
   loading = true;
   errorMessage = "";
   modal: ModalKind = null;
+  hostDetails: { serverId: string; busy?: "details" | "publicIp"; error?: string } | null = null;
   transferQueueOpen = false;
   editingServer: ServerProfile | null = null;
   renamingWorkspaceTabId: string | null = null;

@@ -5,6 +5,24 @@ export interface ConnectionAppearance {
   accent: string | null;
 }
 
+export interface HostAddress {
+  address: string;
+  interface: string | null;
+  kind: "public" | "internal" | "tailscale";
+}
+
+export interface RemoteHostInfo {
+  observedAt: string;
+  hostname: string | null;
+  os: string | null;
+  kernel: string | null;
+  architecture: string | null;
+  cpuCores: number | null;
+  memoryBytes: number | null;
+  addresses: HostAddress[];
+  publicEgress: { address: string; checkedAt: string } | null;
+}
+
 export interface ServerProfile {
   id: string;
   name: string;
@@ -25,6 +43,7 @@ export interface ServerProfile {
   createdAt: string;
   updatedAt: string;
   lastConnectedAt?: string;
+  hostInfo?: RemoteHostInfo;
 }
 
 export interface ServerSaveResult {

@@ -1,4 +1,5 @@
-import { findTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset, THEME_STORAGE_KEY } from "./theme-presets";
+import { findTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset, THEME_STORAGE_KEY, type CustomTheme } from "./theme-presets";
+import type { ColorMode } from "./theme-colors";
 import { state, root } from "./state";
 import { render } from "./render";
 import { loadTerminalConfig, persistWorkspaceSetting } from "./terminal-config";
@@ -34,7 +35,7 @@ let committedTheme = state.themeId;
 const requestedThemes: Partial<Record<"dark" | "light", string>> = {};
 
 export async function setColorTheme(id: string, persist = true, focusPicker = false): Promise<void> {
-  const preset = findTheme(id);
+  const preset = findTheme(id, state.terminalConfig.config.customThemes);
   if (!preset) return;
   const version = ++themeChangeVersion;
   if (!pendingThemeWrites) committedTheme = state.themeId;
@@ -50,7 +51,7 @@ export async function setColorTheme(id: string, persist = true, focusPicker = fa
       committedTheme = preset.id;
     } catch (error) {
       if (version === themeChangeVersion) {
-        const previous = themePreset(committedTheme);
+        const previous = themePreset(committedTheme, state.terminalConfig.config.customThemes);
         state.themeId = previous.id;
         state.darkMode = previous.mode === "dark";
         delete requestedThemes[preset.mode];
@@ -67,12 +68,13 @@ export async function setColorTheme(id: string, persist = true, focusPicker = fa
   await loadTerminalConfig();
 }
 export async function toggleColorTheme(): Promise<void> {
-  const current = themePreset(state.themeId);
+  const customThemes = state.terminalConfig.config.customThemes;
+  const current = themePreset(state.themeId, customThemes);
   requestedThemes[current.mode] = current.id;
   const opposite = current.mode === "dark" ? "light" : "dark";
   let remembered: string | null = requestedThemes[opposite] ?? null;
   try { remembered ??= localStorage.getItem(`ternway-last-${opposite}-theme`); } catch { /* optional */ }
-  await setColorTheme(oppositeTheme(current, remembered).id);
+  await setColorTheme(oppositeTheme(current, remembered, customThemes).id);
 }
 
 async function saveAppearancePreference(key: string, value: string): Promise<void> {
@@ -102,11 +104,15 @@ export async function setAppearancePreference(field: AppearanceField, value: str
 }
 
 export async function selectAppearanceTheme(id: string): Promise<void> {
-  const preset = findTheme(id);
+  const preset = findTheme(id, state.terminalConfig.config.customThemes);
   if (!preset) return;
   const followsSystem = state.pendingThemeMode ? state.pendingThemeMode === "system" : state.terminalConfig.config.appTheme === "system";
   if (followsSystem) await saveAppearancePreference(`app-theme-${preset.mode}`, preset.id);
   else await setColorTheme(preset.id, true, true);
+}
+
+export async function saveCustomTheme(mode: ColorMode, theme: CustomTheme): Promise<void> {
+  await saveAppearancePreference(`app-custom-theme-${mode}`, JSON.stringify(theme));
 }
 
 export function refreshSystemTheme(): void {
@@ -120,7 +126,7 @@ export function watchAppearance(): void {
   motion.addEventListener("change", event => applyInterfaceMotion(document.documentElement, event.matches));
   window.addEventListener("storage", event => {
     if (state.terminalConfig.config.appTheme !== "system" && (event.key === THEME_STORAGE_KEY || event.key === null)) {
-      const preset = restoredTheme(localStorage);
+      const preset = restoredTheme(localStorage, state.terminalConfig.config.customThemes);
       if (state.themeId !== preset.id) void setColorTheme(preset.id, false);
     }
   });

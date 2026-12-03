@@ -12,6 +12,7 @@ export const remoteOperationLabels: Record<string, string> = {
   connect_server: "Connecting securely to your server…",
   get_server_capabilities: "Checking available server tools…",
   get_dashboard: "Updating the overview…",
+  refresh_remote_host: "Reading host details…",
   get_processes: "Reading the process list…",
   signal_process: "Applying the process action…",
   get_services: "Reading system services…",

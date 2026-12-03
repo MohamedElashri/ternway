@@ -3,6 +3,8 @@ import { reconnectSession } from "./terminal-reconnect";
 import { shutdownFrozen } from "./shutdown-freeze";
 import { ClipboardHistory } from "./clipboard-history";
 import { confirmTerminalClose } from "./terminal-close";
+import { remainingTab } from "./tab-order";
+import { discoverHostDetails } from "./host-details";
 import { parseSavedLayout, type SavedPane, type SavedSession } from "./saved-layout";
 export type { SavedPane, SavedSession } from "./saved-layout";
 import { freshSessionRequest } from "./connection-lifecycle";
@@ -28,6 +30,7 @@ import { showToast } from "./toasts";
 import { loadTerminalConfig, profileConfig, profileForServer, terminalAppearance } from "./terminal-config";
 import type { TerminalGroup } from "./types";
 
+const closingPanes = new Set<string>();
 
 /** The surface of the focused pane, if any. */
 export const focusedSurface = (): TerminalSurface | undefined => state.activeTerminalTabId ? terminalSurfaces.get(state.activeTerminalTabId) : undefined;
@@ -101,6 +104,7 @@ export function createTerminalSurface(tab: TerminalTab): TerminalSurface {
     onClosed: (message) => {
       if (!state.terminalTabs.includes(tab) || tab.closed) return;
       tab.closed = true; tab.connecting = false; tab.phase = "disconnected";
+      if (closingPanes.has(tab.id)) return;
       // A shell exiting does not close the cached SSH connection used by remote
       // tools. Connection health, rather than pane count, owns that status.
       finishRemoteEdit(tab);
@@ -343,6 +347,7 @@ async function openTerminal(placement: Placement, command?: string, title?: stri
       if (!local && !tab.closed && server?.authMethod !== "openSsh") connectedServerIds.add(serverId);
       tab.sessionId = started.sessionId; tab.connecting = false;
       if (!tab.closed) tab.phase = server?.authMethod === "openSsh" ? server.openSsh?.shareConnection === false ? "interactive" : "authenticating" : "ready";
+      if (!local && tab.phase === "ready") discoverHostDetails(serverId);
       // The terminal may have been fitted to its real size while the session was opening.
       if (surface.cols !== cols || surface.rows !== rows) void invoke("terminal_resize", { request: { sessionId: tab.sessionId, cols: surface.cols, rows: surface.rows } }).catch(() => undefined);
       render();
@@ -373,26 +378,63 @@ async function openTerminal(placement: Placement, command?: string, title?: stri
   await startSession();
 }
 
+/** Close the confirmed panes together, keeping a failed remote edit available for retry. */
+export async function closeTerminalPanes(tabs: readonly TerminalTab[]): Promise<void> {
+  const pending = tabs.filter(tab => state.terminalTabs.includes(tab) && !closingPanes.has(tab.id));
+  for (const tab of pending) closingPanes.add(tab.id);
+  const completed: TerminalTab[] = [];
+  try {
+    for (const tab of pending) {
+      if (tab.connecting && (!state.activeOperation || state.activeOperation.serverId === tab.serverId)) cancelCurrentOperation();
+      if (tab.sessionId && !tab.closed) await invoke("close_terminal", { sessionId: tab.sessionId }).catch(() => undefined);
+      if (await finishRemoteEdit(tab)) completed.push(tab);
+      else tab.closed = true;
+    }
+    const selected = activeTerminalGroup();
+    const order = activeTerminalGroups().map(group => group.id);
+    disposeTerminalSurfaces(completed);
+    if (selected) {
+      const groups = activeTerminalGroups();
+      const next = remainingTab(order, selected.id, new Set(groups.map(group => group.id)));
+      state.activeTerminalTabId = groups.find(group => group.id === next)?.focusedId ?? null;
+    }
+    if (state.activeWorkspaceTabId) {
+      if (state.activeTerminalTabId) activeTerminalTabByWorkspace.set(state.activeWorkspaceTabId, state.activeTerminalTabId);
+      else activeTerminalTabByWorkspace.delete(state.activeWorkspaceTabId);
+    }
+  } finally {
+    for (const tab of pending) closingPanes.delete(tab.id);
+  }
+}
+
 /** Closes one pane, including the last local shell. A new shell needs an explicit action. */
-export async function closeTerminal(tabId: string, confirmed = false): Promise<void> {
+export async function closeTerminal(tabId: string): Promise<void> {
   const tab = state.terminalTabs.find((item) => item.id === tabId);
-  if (!tab) return;
-  if (!confirmed && !await confirmTerminalClose([tab], "Close terminal pane")) return;
-  if (tab.connecting && (!state.activeOperation || state.activeOperation.serverId === tab.serverId)) cancelCurrentOperation();
-  if (tab.sessionId && !tab.closed) await invoke("close_terminal", { sessionId: tab.sessionId }).catch(() => undefined);
-  if (!await finishRemoteEdit(tab)) { tab.closed = true; render(); return; }
-  disposeTerminalSurfaces([tab]);
-  if (state.activeWorkspaceTabId && state.activeTerminalTabId) activeTerminalTabByWorkspace.set(state.activeWorkspaceTabId, state.activeTerminalTabId);
+  if (!tab || closingPanes.has(tabId) || !await confirmTerminalClose([tab], "Close terminal pane")) return;
+  await closeTerminalPanes([tab]);
   render();
 }
 
 /** Closes a whole tab with all of its panes. */
-export async function closeTerminalGroup(groupId: string): Promise<void> {
-  const group = state.terminalGroups.find((item) => item.id === groupId);
-  if (!group) return;
-  const tabs = state.terminalTabs.filter(tab => leaves(group.root).includes(tab.id));
-  if (!await confirmTerminalClose(tabs, "Close terminal tab")) return;
-  for (const id of leaves(group.root)) await closeTerminal(id, true);
+export function closeTerminalGroup(groupId: string): Promise<void> {
+  return closeTerminalGroups([groupId]);
+}
+
+let closingTerminalGroups = false;
+export async function closeTerminalGroups(groupIds: readonly string[], title = "Close terminal tab"): Promise<void> {
+  if (closingTerminalGroups || !groupIds.length) return;
+  const ids = new Set(groupIds);
+  const groups = new Set(activeTerminalGroups().filter(group => ids.has(group.id)).map(group => group.id));
+  const tabs = state.terminalTabs.filter(tab => groups.has(tab.groupId) && !closingPanes.has(tab.id));
+  if (!tabs.length) return;
+  closingTerminalGroups = true;
+  try {
+    if (!await confirmTerminalClose(tabs, title)) return;
+    await closeTerminalPanes(tabs);
+    render();
+  } finally {
+    closingTerminalGroups = false;
+  }
 }
 
 export function clearActiveTerminal(): void {

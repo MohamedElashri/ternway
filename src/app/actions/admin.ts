@@ -177,6 +177,8 @@ export function closeModal(): void {
     return;
   }
   state.modal = null;
+  state.customThemeEditor = undefined;
+  state.hostDetails = null;
   state.composeScaleProject = null;
   state.renamingWorkspaceTabId = null;
   state.serviceDetails = null;

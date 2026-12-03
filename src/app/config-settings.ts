@@ -1,6 +1,6 @@
 import { parseConfig, type ConfigEntry, type TerminalConfig } from "./config.ts";
 import { escapeHtml } from "./format.ts";
-import { THEME_PRESETS } from "./theme-presets.ts";
+import { CUSTOM_THEME_IDS, THEME_PRESETS } from "./theme-presets.ts";
 import { INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_TEXT_SIZES } from "./interface-preferences.ts";
 
 export interface SettingDefinition {
@@ -98,6 +98,15 @@ export function settingValue(definition: SettingDefinition, config: TerminalConf
 }
 
 export interface ConfigUpdate { key: string; values: string[] }
+
+function settingOptions(definition: SettingDefinition, config: TerminalConfig): readonly string[] | undefined {
+  if (!definition.options || !/^app-theme(?:-light|-dark)?$/.test(definition.key)) return definition.options;
+  const custom = (["light", "dark"] as const)
+    .filter(mode => config.customThemes[mode] && (definition.key === "app-theme" || definition.key === `app-theme-${mode}`))
+    .map(mode => CUSTOM_THEME_IDS[mode]);
+  return [...definition.options, ...custom];
+}
+
 export function updatesFromFields(fields: Iterable<[string, string]>, baseline: TerminalConfig): ConfigUpdate[] {
   const updates: ConfigUpdate[] = [];
   for (const [key, raw] of fields) {
@@ -106,7 +115,8 @@ export function updatesFromFields(fields: Iterable<[string, string]>, baseline: 
     if (/[\r\u0000]/.test(raw) || (!definition.repeated && raw.includes("\n"))) throw new Error(`Invalid line break in ${definition.label}.`);
     const values = definition.repeated ? raw.split("\n").filter(value => value.trim()) : [raw];
     if (definition.kind === "number" && raw && (!Number.isFinite(Number(raw)) || Number(raw) < definition.min! || Number(raw) > definition.max!)) throw new Error(`${definition.label} must be between ${definition.min} and ${definition.max}.`);
-    if (definition.options && !definition.options.includes(raw)) throw new Error(`Choose a valid value for ${definition.label}.`);
+    const options = settingOptions(definition, baseline);
+    if (options && !options.includes(raw)) throw new Error(`Choose a valid value for ${definition.label}.`);
     const parsed = parseConfig(values.map((value, i) => ({ key, value, file: "Settings", line: i + 1 })));
     if (parsed.errors.length) throw new Error(parsed.errors.join("\n"));
     // Reset repeated values inherited from included files or the base profile.
@@ -125,7 +135,8 @@ export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<
     const name = `config:${field.key}`;
     const global = profile && MAIN_ONLY_SETTINGS.has(field.key);
     const attrs = `name="${name}" data-config-key="${field.key}" spellcheck="false" ${global ? "disabled" : ""}`;
-    const options = field.options && !field.options.includes(value) ? [value, ...field.options] : field.options;
+    const available = settingOptions(field, config);
+    const options = available && !available.includes(value) ? [value, ...available] : available;
     const control = field.kind === "lines" ? `<textarea ${attrs} rows="3">${escapeHtml(value)}</textarea>`
       : options ? `<select ${attrs}>${options.map(option => `<option value="${escapeHtml(option)}" ${option === value ? "selected" : ""}>${escapeHtml(option || "Default / inherit")}</option>`).join("")}</select>`
       : `<input ${attrs} type="${field.kind === "number" ? "number" : "text"}" value="${escapeHtml(value)}" ${field.kind === "number" ? `min="${field.min}" max="${field.max}" step="${field.step}"` : ""} ${field.kind === "color" ? 'placeholder="#rrggbb or empty for theme"' : ""}/>`;

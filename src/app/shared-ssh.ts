@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { connectedServerIds, LOCAL_SERVER_ID, state, terminalSurfaces } from "./state";
 import { render } from "./render";
 import { healthBatches, phaseAfterHealth } from "./connection-lifecycle";
+import { discoverHostDetails } from "./host-details";
 
 interface Health { sessions: Record<string, boolean>; connections: Record<string, boolean> }
 
@@ -33,6 +34,7 @@ export function watchSharedSsh(): void {
         const phase = phaseAfterHealth(tab.phase ?? "ready", health.sessions[tab.sessionId!] === true, profile?.authMethod === "openSsh", profile?.openSsh?.shareConnection !== false, health.connections[tab.serverId] === true);
         if (phase !== tab.phase) {
           tab.phase = phase; changed = true;
+          if (phase === "ready" && profile?.authMethod === "openSsh") discoverHostDetails(tab.serverId);
           if (phase === "disconnected") {
             tab.closed = true;
             void invoke("close_terminal", { sessionId: tab.sessionId }).catch(() => undefined);

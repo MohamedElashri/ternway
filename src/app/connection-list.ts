@@ -12,7 +12,12 @@ export class ConnectionSearch {
     if (this.library !== servers || this.order !== order) {
       this.library = servers;
       this.order = order;
-      this.records = orderedConnections(servers, order).map(server => ({ server, text: `${server.name} ${server.host} ${server.groupName ?? ""} ${server.appearance?.label ?? ""} ${server.tags.join(" ")} ${server.notes}`.toLowerCase() }));
+      this.records = orderedConnections(servers, order).map(server => {
+        const info = server.hostInfo;
+        const text = [server.name, server.host, server.groupName, server.appearance?.label, ...server.tags, server.notes,
+          info?.hostname, info?.os, info?.publicEgress?.address, ...(info?.addresses.map(item => item.address) ?? [])];
+        return { server, text: text.join(" ").toLowerCase() };
+      });
     }
     const needle = query.trim().toLowerCase();
     return this.records.filter(record => record.text.includes(needle)).map(record => record.server);
@@ -23,6 +28,7 @@ interface ListPresentation extends FolderPresentation {
   paths: string[];
   collapsed: Set<string>;
   searching: boolean;
+  emptyMessage?: string;
 }
 
 /** Reconcile only changed children. Surviving rows keep their focus and event state. */
@@ -76,7 +82,7 @@ export class ConnectionList {
     const model = JSON.stringify([
       matching.map(server => [server.id, server.groupName, revisions.get(server.id)]),
       presentation.paths, [...presentation.collapsed].sort(), presentation.searching,
-      presentation.defaultName, presentation.order, presentation.menuFolder,
+      presentation.defaultName, presentation.order, presentation.menuFolder, presentation.emptyMessage,
     ]);
     const toggled = [...this.folders.values()].some(folder => this.list.contains(folder) && folder.open !== (folder.dataset.connectionOpen === "true"));
     if (model === this.lastModel && !toggled) return;
@@ -135,7 +141,7 @@ export class ConnectionList {
     const children: HTMLElement[] = [];
     if (!presentation.searching || tree.servers.length) children.push(folder(tree, true));
     children.push(...tree.children.map(child => folder(child)));
-    if (!children.length) children.push(empty(this.list, "No matching connections"));
+    if (!children.length) children.push(empty(this.list, presentation.emptyMessage ?? "No matching connections"));
     reconcile(this.list, children);
     this.lastModel = model;
   }

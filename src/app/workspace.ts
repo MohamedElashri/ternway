@@ -1,4 +1,5 @@
 import { confirmTerminalClose } from "./terminal-close";
+import { remainingTab } from "./tab-order";
 import { closeConnectionsOverlay } from "./sidebar-layout";
 import { invoke } from "@tauri-apps/api/core";
 import type { AccountSnapshot, AppStateSnapshot, AuthorizedKey, CommandResult, ComposeProject, CronJob, DiskExplorerSnapshot, FirewallSnapshot, PackagePage, Page, PortInfo, ProcessInfo, SavedCommand, SecuritySnapshot, ServerCapabilities, ServiceInfo, TunnelConfig, TunnelStatus } from "../types";
@@ -8,8 +9,8 @@ import { loadDashboard, loadDockerSection, loadFiles } from "./actions/remote";
 import { errorText, OperationCancelledError } from "./command-client";
 import { render } from "./render";
 import { cancelCurrentOperation, invokeCommand, setError } from "./session";
-import { activeServer, activeCapabilities, activeTerminalTabByWorkspace, activeTerminalTabs, activeWorkspaceTab, connectedServerIds, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, createLogViewer, dashboardSnapshots, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, root, serverTabViews, SERVICE_PAGE_SIZE, state } from "./state";
-import { disposeTerminalSurfaces, openNewTerminal } from "./terminal";
+import { activeServer, activeCapabilities, activeTerminalTabByWorkspace, activeTerminalTabs, activeWorkspaceTab, connectedServerIds, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, createLogViewer, dashboardSnapshots, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, root, serverTabViews, SERVICE_PAGE_SIZE, state, terminalDocks } from "./state";
+import { closeTerminalPanes, disposeTerminalSurfaces, openNewTerminal } from "./terminal";
 import type { View } from "./types";
 
 export function clearRefreshTimer(): void {
@@ -97,8 +98,28 @@ async function leaveActiveWorkspace(): Promise<void> {
   ]);
 }
 
+/** Show the workspace launcher while keeping shells, SSH connections, and layouts open. */
+export async function showWorkspaceHome(): Promise<void> {
+  const selection = ++workspaceSelection;
+  if (state.activeWorkspaceTabId) await leaveActiveWorkspace();
+  if (selection !== workspaceSelection) return;
+  clearRefreshTimer();
+  state.navigationVersion += 1;
+  state.activeWorkspaceTabId = null;
+  state.activeServerId = null;
+  state.activeTerminalTabId = null;
+  state.activeView = "terminal";
+  state.connection = null;
+  state.detectedCapabilities = null;
+  state.dashboard = null;
+  state.errorMessage = "";
+  state.viewTransition = null;
+  render();
+  root.querySelector<HTMLButtonElement>('[data-action="workspace-home"]')?.focus({ preventScroll: true });
+}
+
 /** Switches to the local workspace, starting a shell if none is open. */
-export async function selectLocalWorkspace(): Promise<void> {
+export async function selectLocalWorkspace(startShell = true): Promise<void> {
   const selection = ++workspaceSelection;
   state.localWorkspaceOpen = true;
   if (!isLocalWorkspace()) {
@@ -118,12 +139,12 @@ export async function selectLocalWorkspace(): Promise<void> {
   state.activeTerminalTabId = savedTerminalId && activeTerminalTabs().some((tab) => tab.id === savedTerminalId)
     ? savedTerminalId
     : activeTerminalTabs().at(-1)?.id ?? null;
-  if (!activeTerminalTabs().length) await openNewTerminal();
+  if (startShell && !activeTerminalTabs().length) await openNewTerminal();
   else render();
 }
 
-export async function selectWorkspaceTab(workspaceTabId: string): Promise<void> {
-  if (workspaceTabId === LOCAL_WORKSPACE_ID) return selectLocalWorkspace();
+export async function selectWorkspaceTab(workspaceTabId: string, startShell = true): Promise<void> {
+  if (workspaceTabId === LOCAL_WORKSPACE_ID) return selectLocalWorkspace(startShell);
   const selection = ++workspaceSelection;
   if (workspaceTabId === state.activeWorkspaceTabId) return;
   const nextTab = state.openServerTabs.find((tab) => tab.id === workspaceTabId);
@@ -158,7 +179,7 @@ export async function selectWorkspaceTab(workspaceTabId: string): Promise<void> 
   resetPaginationState();
   state.viewTransition = null;
   clearRefreshTimer();
-  await setView(state.activeView);
+  await setView(state.activeView, startShell);
 }
 
 /** Closes SSH terminals for one server, or for every server. Local shells are left open. */
@@ -173,61 +194,70 @@ export async function closeInteractiveSessions(serverId?: string): Promise<void>
   disposeTerminalSurfaces(closingTabs);
 }
 
-export async function closeWorkspaceInteractiveSessions(workspaceTabId: string): Promise<void> {
-  const closingTabs = state.terminalTabs.filter((tab) => tab.workspaceTabId === workspaceTabId);
-  for (const tab of closingTabs) {
-    if (tab.sessionId) await invoke("close_terminal", { sessionId: tab.sessionId }).catch(() => undefined);
-  }
-  state.terminalTabs = state.terminalTabs.filter((tab) => tab.workspaceTabId !== workspaceTabId);
-  activeTerminalTabByWorkspace.delete(workspaceTabId);
-  if (state.activeWorkspaceTabId === workspaceTabId) state.activeTerminalTabId = null;
-  disposeTerminalSurfaces(closingTabs);
+const workspaceOrder = (): string[] => [
+  ...(state.localWorkspaceOpen ? [LOCAL_WORKSPACE_ID] : []),
+  ...state.openServerTabs.map(tab => tab.id),
+];
+
+export function closeWorkspaceTab(workspaceTabId: string): Promise<void> {
+  return closeWorkspaceTabs([workspaceTabId]);
 }
 
-/** Close every local tab and split without creating a replacement shell. */
-export async function closeLocalWorkspace(): Promise<void> {
-  const tabs = state.terminalTabs.filter(tab => tab.workspaceTabId === LOCAL_WORKSPACE_ID);
-  if (!await confirmTerminalClose(tabs, "Close local workspace")) return;
-  if (isLocalWorkspace()) cancelCurrentOperation();
-  await closeWorkspaceInteractiveSessions(LOCAL_WORKSPACE_ID);
-  state.localWorkspaceOpen = false;
-  if (isLocalWorkspace()) {
-    state.activeWorkspaceTabId = null;
-    state.activeServerId = null;
-    state.connection = null;
-    state.detectedCapabilities = null;
-    state.dashboard = null;
-    const next = state.openServerTabs.at(-1);
-    if (next) { await selectWorkspaceTab(next.id); return; }
-  }
-  render();
-}
+let closingWorkspaces = false;
+export async function closeWorkspaceTabs(workspaceTabIds: readonly string[], title?: string): Promise<void> {
+  if (closingWorkspaces || !workspaceTabIds.length) return;
+  const requested = new Set(workspaceTabIds);
+  const known = new Set(workspaceOrder().filter(id => requested.has(id)));
+  if (!known.size) return;
+  const tabs = state.terminalTabs.filter(tab => known.has(tab.workspaceTabId));
+  const prompt = title ?? (known.has(LOCAL_WORKSPACE_ID) ? "Close local workspace" : "Close server workspace");
+  closingWorkspaces = true;
+  try {
+    if (!await confirmTerminalClose(tabs, prompt)) return;
+    if (known.has(state.activeWorkspaceTabId ?? "")) cancelCurrentOperation();
+    await closeTerminalPanes(tabs);
 
-export async function closeWorkspaceTab(workspaceTabId: string): Promise<void> {
-  if (workspaceTabId === LOCAL_WORKSPACE_ID) { await closeLocalWorkspace(); return; }
-  const tabIndex = state.openServerTabs.findIndex((tab) => tab.id === workspaceTabId);
-  if (tabIndex < 0) return;
-  const closingTab = state.openServerTabs[tabIndex];
-  if (!await confirmTerminalClose(state.terminalTabs.filter(tab => tab.workspaceTabId === workspaceTabId), "Close server workspace")) return;
-  if (state.activeWorkspaceTabId === workspaceTabId) cancelCurrentOperation();
-  await closeWorkspaceInteractiveSessions(workspaceTabId);
-  serverTabViews.delete(workspaceTabId);
-  dashboardSnapshots.delete(workspaceTabId);
-  fileLocations.delete(workspaceTabId);
-  state.openServerTabs = state.openServerTabs.filter((tab) => tab.id !== workspaceTabId);
-  if (!state.openServerTabs.some((tab) => tab.serverId === closingTab.serverId)) {
-    await invoke("disconnect_server", { serverId: closingTab.serverId }).catch(() => undefined);
-    connectedServerIds.delete(closingTab.serverId);
+    // A pane that could not finish saving remains in its workspace for retry.
+    const order = workspaceOrder();
+    const removed = new Set(order.filter(id => known.has(id) && !state.terminalTabs.some(tab => tab.workspaceTabId === id)));
+    if (!removed.size) { render(); return; }
+    if (removed.has(state.activeWorkspaceTabId ?? "")) await leaveActiveWorkspace();
+
+    const servers = new Set(state.openServerTabs.filter(tab => removed.has(tab.id)).map(tab => tab.serverId));
+    state.openServerTabs = state.openServerTabs.filter(tab => !removed.has(tab.id));
+    if (removed.has(LOCAL_WORKSPACE_ID)) state.localWorkspaceOpen = false;
+    for (const id of removed) {
+      activeTerminalTabByWorkspace.delete(id);
+      serverTabViews.delete(id);
+      dashboardSnapshots.delete(id);
+      fileLocations.delete(id);
+      terminalDocks.delete(id);
+    }
+    const disconnects = [...servers].filter(id => !state.openServerTabs.some(tab => tab.serverId === id)).map(async serverId => {
+      connectedServerIds.delete(serverId);
+      await invoke("disconnect_server", { serverId }).catch(() => undefined);
+    });
+
+    const active = state.activeWorkspaceTabId;
+    if (active && removed.has(active)) {
+      const next = remainingTab(order, active, new Set(workspaceOrder()));
+      workspaceSelection++;
+      state.navigationVersion++;
+      clearRefreshTimer();
+      state.activeWorkspaceTabId = null;
+      state.activeServerId = null;
+      state.activeTerminalTabId = null;
+      state.connection = null;
+      state.detectedCapabilities = null;
+      state.dashboard = null;
+      state.viewTransition = null;
+      if (next) await selectWorkspaceTab(next, false);
+      else render();
+    } else render();
+    await Promise.all(disconnects);
+  } finally {
+    closingWorkspaces = false;
   }
-  if (state.activeWorkspaceTabId !== workspaceTabId) { render(); return; }
-  const nextTab = state.openServerTabs[Math.min(tabIndex, state.openServerTabs.length - 1)] ?? null;
-  state.activeWorkspaceTabId = null;
-  state.activeServerId = null;
-  state.connection = null;
-  state.detectedCapabilities = null;
-  if (nextTab) await selectWorkspaceTab(nextTab.id);
-  else if (state.localWorkspaceOpen) await selectLocalWorkspace();
-  else render();
 }
 
 let snapshotVersion = 0;
@@ -259,7 +289,7 @@ export async function applySnapshot(snapshot: AppStateSnapshot, loadView = false
   if (loadView && state.activeServerId) await loadActiveView();
 }
 
-export async function setView(view: View): Promise<void> {
+export async function setView(view: View, startShell = true): Promise<void> {
   const serverId = state.activeServerId;
   if (!serverId) return;
   const server = activeServer();
@@ -285,7 +315,7 @@ export async function setView(view: View): Promise<void> {
   state.viewTransition = view === "terminal" || reuseDashboardSnapshot || reuseContainerSnapshot ? null : { serverId, view, version };
   render();
   if (view === "terminal") {
-    if (!activeTerminalTabs().length) await openNewTerminal();
+    if (startShell && !activeTerminalTabs().length) await openNewTerminal();
     return;
   }
   await loadActiveView(!reuseDashboardSnapshot && !reuseContainerSnapshot);

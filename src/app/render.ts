@@ -1,5 +1,8 @@
 import { applySidebarLayout, sidebarSeparator } from "./sidebar-layout";
-import { renderWorkspaceTab } from "./tab-view";
+import { renderWorkspaceTab, restoreTabFocus, tabFocusKey } from "./tab-view";
+import { renderWorkspaceHome } from "./workspace-home";
+import { renderTabActions } from "./tab-menu";
+import { hostDetailsSummary, hostEndpoint } from "./host-details-view";
 import { renderUpdateNotice } from "./update-view";
 import { updates } from "./updater";
 import { ConnectionList, ConnectionSearch } from "./connection-list";
@@ -22,7 +25,7 @@ import { profileRouteLabel, renderAppDialog, renderModal } from "./modals";
 import { enhanceSelects } from "./select-controls";
 import { focusModal, restoreConnectionForm } from "./modal-state";
 import { activeCapabilities, activeDock, activeServer, activeServerIsConnected, activeTerminalGroup, activeTerminalTabs, connectedServerIds, dockShown, hasInteractiveSession, isLocalWorkspace, platform, quickMode, root, sidebarScrollPositions, state, viewScrollPositions } from "./state";
-import { renderEmptyWorkspaceView, renderErrorView, renderInlineErrorView, renderLoadingView, renderTitlebarView, renderWelcomeView } from "./static-views";
+import { renderErrorView, renderInlineErrorView, renderLoadingView, renderTitlebarView } from "./static-views";
 import { groupTitle, mountTerminal } from "./terminal";
 import { renderAppToast, renderTransferToast } from "./toasts";
 import type { View } from "./types";
@@ -63,6 +66,7 @@ export function render(): void {
   root.dispatchEvent(new Event("workspace-menu-reset"));
   tabSizeObserver?.disconnect();
   const previousFocus = document.activeElement;
+  const tabFocus = previousFocus?.matches(":focus-visible") ? tabFocusKey(previousFocus) : undefined;
   const shell = !quickMode && !state.loading ? root.querySelector<HTMLElement>(":scope > .app-shell") : null;
   const settingsFocus = settingsFocusKey(previousFocus);
   const previousConnectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
@@ -79,7 +83,7 @@ export function render(): void {
   });
   if (previousServerList) sidebarScrollPositions.servers = previousServerList.scrollTop;
   const nextLocation = state.activeWorkspaceTabId ? `${state.activeWorkspaceTabId}:${state.activeView}` : "welcome";
-  applyThemeTokens(document.documentElement, themePreset(state.themeId));
+  applyThemeTokens(document.documentElement, themePreset(state.themeId, state.terminalConfig.config.customThemes));
   const mode = state.darkMode ? "dark" : "light";
   if (root.dataset.theme !== mode) root.dataset.theme = mode;
   if (root.dataset.colorTheme !== state.themeId) root.dataset.colorTheme = state.themeId;
@@ -126,6 +130,7 @@ export function render(): void {
   root.querySelectorAll(".workspace-tabs, .terminal-tab-list").forEach(list => tabSizeObserver!.observe(list));
   enhanceSelects(root);
   state.renderedLocation = nextLocation;
+  if (!state.modal && !state.appDialogPrompt) restoreTabFocus(root, tabFocus);
   mountTerminal();
   syncDrawerProgress();
   focusModal(root, previousFocus);
@@ -133,11 +138,11 @@ export function render(): void {
 }
 
 /** Opening Settings or switching pages changes only the dialog. */
-export function renderSettingsDialog(): void {
+export function renderSettingsDialog(resetScroll = false): void {
   root.dispatchEvent(new Event("workspace-menu-reset"));
   const backdrop = root.querySelector(":scope > [data-backdrop]");
   const previousPage = backdrop?.querySelector<HTMLElement>(".settings-content");
-  const scrollTop = previousPage?.dataset.settingsPagePanel === state.settingsPage ? previousPage.scrollTop : 0;
+  const scrollTop = !resetScroll && previousPage?.dataset.settingsPagePanel === state.settingsPage ? previousPage.scrollTop : 0;
   const html = renderModal();
   if (backdrop) backdrop.outerHTML = html;
   else {
@@ -178,12 +183,14 @@ export function renderConnectionSidebar(focus?: string, restoreScroll = true): v
   }
   const scroll = restoreScroll ? list.scrollTop : undefined;
   const servers = filteredServers();
+  syncLibraryControls(servers.length);
   let controller = connectionLists.get(list);
   if (!controller) { controller = new ConnectionList(list); connectionLists.set(list, controller); }
   controller.update(state.snapshot.servers, servers, {
     paths: state.snapshot.connectionFolders ?? noFolderPaths,
     collapsed: collapsedGroups,
-    searching: Boolean(state.serverQuery.trim()),
+    searching: libraryNarrowed(),
+    emptyMessage: libraryEmptyMessage(),
     defaultName: state.snapshot.defaultConnectionFolder,
     order: state.snapshot.connectionFolderOrder,
     menuFolder: state.folderMenuPath,
@@ -219,23 +226,39 @@ function renderQuickShell(): string {
 export function renderShell(includeRail = true): string {
   const server = activeServer();
   return `<div class="app-shell${state.transferQueueOpen ? " queue-open" : ""}">
-    <header class="workspace-header">${renderWordmark()}${renderTabBar()}</header>
+    <header class="workspace-header">${renderWordmark()}${renderGlobalActions()}</header>
     ${includeRail ? renderServerRail() : ""}
     <main class="main-area">
+      ${renderTabBar()}
       <div class="update-notice-host" data-update-notice>${renderUpdateNotice(updates.state)}</div>
       ${server ? renderServerNavigation(server) : ""}
       ${isLocalWorkspace()
         ? `<section class="content-area content-area-local">${state.errorMessage ? `<div class="local-error">${renderInlineError()}</div>` : ""}${renderTerminal()}</section>`
         : dockShown()
           ? `<section class="content-area content-area-docked">${renderDockLayout()}</section>`
-          : `<section class="content-area${server && state.activeView === "terminal" ? " content-area-terminal" : ""}">${server ? renderConnectedContent() : renderEmptyWorkspace()}</section>`}
+          : `<section class="content-area${server ? (state.activeView === "terminal" ? " content-area-terminal" : "") : " content-area-home"}">${server ? renderConnectedContent() : renderEmptyWorkspace()}</section>`}
     </main>
     ${renderTransferDrawer()}
   </div>${renderOperationBanner()}${state.modal ? renderModal() : ""}${state.appDialogPrompt ? renderAppDialog() : ""}${state.transfer && !state.transfer.done && !state.transferQueueOpen ? renderTransferToast() : ""}${state.appToast ? renderAppToast() : ""}`;
 }
 
 function renderWordmark(): string {
-  return `<div class="workspace-brand"><svg viewBox="0 0 256 256" aria-hidden="true"><path d="M32 64H94L128 88L96 112H68Z" fill="var(--accent-strong)"/><path d="M160 64H224L188 104L128 136V186L96 216V122Z" fill="currentColor"/></svg><span>Ternway</span></div>`;
+  return `<button type="button" class="workspace-brand" data-action="workspace-home" aria-label="Workspace home" ${state.activeWorkspaceTabId ? "" : 'aria-current="page"'} title="Workspace home">
+    <span class="workspace-brand-mark" aria-hidden="true">${icon("logo")}</span><span class="workspace-brand-name">Ternway</span>
+  </button>`;
+}
+
+function renderGlobalActions(): string {
+  const shortcut = shortcutLabel(state.keybindings, "toggle_command_palette", platform === "macos");
+  return `<div class="workspace-commandbar">
+    <button type="button" class="workspace-command" data-action="command-search" title="Search commands${shortcut ? ` (${escapeHtml(shortcut)})` : ""}" aria-label="Search commands">
+      ${icon("search")}<span>Search hosts, tabs, and commands</span>${shortcut ? `<kbd>${escapeHtml(shortcut)}</kbd>` : ""}
+    </button>
+    <div class="workspace-global-actions">
+      <button type="button" class="workspace-transfers" data-action="toggle-transfer-queue" aria-controls="transfer-drawer" aria-expanded="${state.transferQueueOpen}" aria-label="Transfers" title="Transfers">${icon("transfer")}<span>Transfers</span>${renderTransferBadge()}</button>
+      <button type="button" class="workspace-global-settings" data-action="credential-settings" aria-label="Settings" title="Settings">${icon("settings")}</button>
+    </div>
+  </div>`;
 }
 
 export function renderOperationBanner(): string {
@@ -246,7 +269,9 @@ export function renderOperationBanner(): string {
 
 const connectionSearch = new ConnectionSearch();
 export function filteredServers(): ServerProfile[] {
-  const servers = connectionSearch.filter(state.snapshot.servers, state.snapshot.connectionOrder, state.serverQuery);
+  const results = connectionSearch.filter(state.snapshot.servers, state.snapshot.connectionOrder, state.serverQuery);
+  const servers = state.connectionFilter === "active" ? results.filter(rowConnected)
+    : state.connectionFilter === "favorites" ? results.filter(server => server.favorite) : results;
   if (state.sidebarCopyPlacement) {
     const sourceIndex = servers.findIndex((server) => server.id === state.sidebarCopyPlacement?.sourceId);
     const copyIndex = servers.findIndex((server) => server.id === state.sidebarCopyPlacement?.copyId);
@@ -267,8 +292,38 @@ export function groupKey(groupName?: string): string {
   return path ? `folder:${path.toLowerCase()}` : "ungrouped";
 }
 
+function libraryNarrowed(): boolean {
+  return state.connectionFilter !== "all" || Boolean(state.serverQuery.trim());
+}
+
+function libraryEmptyMessage(): string {
+  if (state.serverQuery.trim()) return "No connections match your search.";
+  if (state.connectionFilter === "active") return "No active connections.";
+  if (state.connectionFilter === "favorites") return "No starred connections yet.";
+  return "No connections yet.";
+}
+
+const filters = [["all", "All"], ["active", "Active"], ["favorites", "Starred"]] as const;
+
+function libraryCount(count: number): string {
+  return libraryNarrowed() ? `${count} of ${state.snapshot.servers.length} connections` : `${count} ${count === 1 ? "connection" : "connections"}`;
+}
+
+function syncLibraryControls(count: number): void {
+  for (const button of root.querySelectorAll<HTMLButtonElement>("[data-connection-filter]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.connectionFilter === state.connectionFilter));
+  }
+  const countText = root.querySelector("[data-library-count]");
+  const message = libraryCount(count);
+  if (countText && countText.textContent !== message) countText.textContent = message;
+  const clear = root.querySelector<HTMLButtonElement>('[data-action="clear-connection-search"]');
+  if (clear) clear.hidden = !state.serverQuery;
+}
+
 export function renderServerGroups(servers: ServerProfile[]): string {
-  return renderConnectionFolders(servers, state.snapshot.connectionFolders ?? [], collapsedGroups, Boolean(state.serverQuery.trim()), renderServerItem, { defaultName: state.snapshot.defaultConnectionFolder, order: state.snapshot.connectionFolderOrder, menuFolder: state.folderMenuPath });
+  const paths = state.snapshot.connectionFolders ?? [];
+  if (!servers.length && libraryNarrowed()) return `<div class="server-empty">${libraryEmptyMessage()}</div>`;
+  return renderConnectionFolders(servers, paths, collapsedGroups, libraryNarrowed(), renderServerItem, { defaultName: state.snapshot.defaultConnectionFolder, order: state.snapshot.connectionFolderOrder, menuFolder: state.folderMenuPath });
 }
 
 export function renderServerRail(): string {
@@ -285,18 +340,20 @@ export function renderServerRail(): string {
       <button class="icon-button" type="button" data-sidebar-search aria-label="Search connections" title="Search connections">${icon("search")}</button>
       <button class="icon-button" type="button" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>
       <button class="icon-button compact-footer" type="button" data-action="workspace-library" aria-label="Saved workspaces" title="Saved workspaces">${icon("layout")}</button>
-      <button class="icon-button" type="button" data-action="credential-settings" aria-label="Settings" title="Settings">${icon("settings")}</button>
     </div>
     <div class="server-rail-flyout" data-sidebar-expanded>
       <div class="sidebar-section server-section">
-        <div class="library-heading"><h2>Connections</h2><button class="icon-button library-icon" type="button" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>${libraryMenu}</div>
-        <label class="sidebar-search"><span>${icon("search")}</span><input data-field="server-search" value="${escapeHtml(state.serverQuery)}" placeholder="Find a connection…" aria-label="Search connections and notes"/></label>
-        <div class="server-list">${servers.length || !state.serverQuery.trim() ? renderServerGroups(servers) : '<div class="server-empty">No matching connections</div>'}</div>
+        <div class="library-heading">
+          <div class="library-heading-copy"><h2>Connections</h2><span data-library-count role="status">${libraryCount(servers.length)}</span></div>
+          <button type="button" class="icon-button library-icon library-add" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>${libraryMenu}
+        </div>
+        <div class="sidebar-search"><span>${icon("search")}</span><input data-field="server-search" value="${escapeHtml(state.serverQuery)}" placeholder="Find a connection" aria-label="Search connections and notes"/><button type="button" class="icon-button" data-action="clear-connection-search" aria-label="Clear connection search" ${state.serverQuery ? "" : "hidden"}>${icon("close")}</button></div>
+        <div class="library-filters" role="group" aria-label="Filter connections">${filters.map(([id, label]) => `<button type="button" data-action="filter-connections" data-connection-filter="${id}" aria-pressed="${state.connectionFilter === id}">${label}</button>`).join("")}</div>
+        <div class="server-list">${renderServerGroups(servers)}</div>
       </div>
       <div class="server-rail-foot">
         <button class="utility-link" type="button" data-action="workspace-library">${icon("layout")} Saved workspaces</button>
-        <button class="utility-link" type="button" data-action="credential-settings">${icon("settings")} Settings</button>
-        <button class="utility-link sidebar-hide" type="button" data-sidebar-toggle="connections" aria-controls="connections-sidebar">${icon("sidebar")} <span>Hide connections</span></button>
+        <button class="icon-button sidebar-hide" type="button" data-sidebar-toggle="connections" aria-controls="connections-sidebar" title="Collapse connections">${icon("sidebar")}</button>
         <button class="icon-button sidebar-width-reset" type="button" data-sidebar-reset="connections" aria-label="Reset connections width" title="Reset width">${icon("refresh")}</button>
       </div>
     </div>
@@ -328,34 +385,34 @@ function renderServerNavigation(server: ServerProfile): string {
   ).join("")}`).join("");
   const primary = linked ? primaryViews.slice(0, 2) : primaryViews;
   const activeTool = groups.flatMap(([, items]) => [...items]).find(([view]) => view === state.activeView);
-  const host = server.port !== 22 && server.host.includes(":") && !server.host.startsWith("[") ? `[${server.host}]` : server.host;
-  const address = linked ? `OpenSSH · ${server.openSsh?.alias ?? server.host}`
-    : `${server.username}@${host}${server.port === 22 ? "" : `:${server.port}`}`;
+  const address = (linked ? "OpenSSH · " : "") + hostEndpoint(server);
   const hostMenu = workspaceMenu("Connection actions", "more",
     `<div class="workspace-menu-address">${escapeHtml(address)}</div>${serverActions(server, true)}`);
-  return `<div class="workspace-host">
+  return `<div class="workspace-context">
+  <div class="workspace-host"${connectionAccent(server.appearance)}>
     <div class="workspace-host-icon">${icon("server")}</div>
-    <div class="workspace-host-name"><h1 title="${escapeHtml(server.name)}">${escapeHtml(server.name)}</h1><p title="${escapeHtml(address)}">${escapeHtml(address)}</p></div>
-    <div class="workspace-host-actions"><span class="workspace-connection-status" role="status"><i class="connection-dot${connected ? " online" : ""}"></i>${label}</span>${hostMenu}</div>
+    <div class="workspace-host-name"><h1 title="${escapeHtml(server.name)}">${escapeHtml(server.name)}</h1><button type="button" class="workspace-endpoint" data-action="copy-host-address" data-address="${escapeHtml(hostEndpoint(server))}" title="Copy SSH endpoint"><span>${escapeHtml(address)}</span>${icon("copy")}</button></div>
+    <div class="workspace-host-actions"><span class="workspace-connection-status" data-phase="${connected ? "connected" : phase ?? "idle"}" role="status"><i class="connection-dot${connected ? " online" : ""}"></i><span>${label}</span></span><button type="button" class="icon-button workspace-host-details" data-action="remote-host-details" data-remote-host-id="${escapeHtml(server.id)}" aria-label="Host details" title="Host details">${icon("info")}<span>Host details</span></button>${hostMenu}</div>
   </div>
   <nav class="workspace-nav" aria-label="Server views">
-    ${primary.map(([view, name, glyph]) => `<button type="button" class="workspace-nav-link" data-view="${view}"${state.activeView === view ? ' aria-current="page"' : ""}${view === "files" && sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ""}>${icon(glyph)}${name}</button>`).join("")}
-    ${workspaceMenu("Server tools", "settings", tools, activeTool ? activeTool[1] : "Tools", `workspace-nav-link${activeTool ? " active" : ""}`)}
-    ${state.activeView !== "terminal" ? `<button type="button" class="workspace-dock-toggle utility-link" data-action="toggle-dock" aria-pressed="${dockShown()}" title="Show or hide the terminal dock">${icon("split")} <span>Dock terminal</span></button>` : ""}
-  </nav>`;
+    <div class="workspace-primary-views">${primary.map(([view, name, glyph]) => `<button type="button" class="workspace-nav-link" data-view="${view}"${state.activeView === view ? ' aria-current="page"' : ""}${view === "files" && sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ""}>${icon(glyph)}<span>${name}</span></button>`).join("")}</div>
+    ${workspaceMenu("Server tools", "activity", tools, activeTool ? activeTool[1] : "Tools", `workspace-nav-link workspace-tools${activeTool ? " active" : ""}`)}
+    ${state.activeView !== "terminal" ? `<button type="button" class="workspace-dock-toggle utility-link" data-action="toggle-dock" aria-pressed="${dockShown()}" aria-label="Dock terminal" title="Show or hide the terminal dock">${icon("split")} <span>Dock terminal</span></button>` : ""}
+  </nav></div>`;
 }
 
 function rowConnected(server: ServerProfile): boolean {
   return connectedServerIds.has(server.id) || state.terminalTabs.some(tab => tab.serverId === server.id && Boolean(tab.sessionId) && !tab.closed && !tab.connecting && (server.authMethod !== "openSsh" || tab.phase === "ready"));
 }
 function connectionRowRevision(server: ServerProfile): string {
-  return JSON.stringify([server.name, server.host, server.username, server.authMethod, server.openSsh?.alias, server.favorite, server.appearance, server.id === state.activeServerId, rowConnected(server)]);
+  return JSON.stringify([server.name, server.host, server.username, server.authMethod, server.openSsh?.alias, server.favorite, server.appearance, hostDetailsSummary(server), server.id === state.activeServerId, rowConnected(server)]);
 }
 
 function serverActions(server: ServerProfile, active = false): string {
   const id = escapeHtml(server.id);
   const action = (name: string, glyph: string, type: string) => workspaceMenuItem(name, glyph, `data-server-action="${type}" data-server-id="${id}"`);
-  return action("Edit connection", "edit", "edit") + action("Open another workspace", "plus", "new-tab") +
+  return (active ? "" : workspaceMenuItem("Host details", "info", `data-action="remote-host-details" data-remote-host-id="${id}"`)) +
+    action("Edit connection", "edit", "edit") + action("Open another workspace", "plus", "new-tab") +
     action("Duplicate connection", "copy", "duplicate") +
     workspaceMenuItem("Move to folder", "folder", `data-action="move-connection-folder" data-connection-id="${id}"`) +
     (active && (rowConnected(server) || activeTerminalTabs().some(tab => !tab.closed))
@@ -378,36 +435,37 @@ export function renderServerItem(server: ServerProfile): string {
   const connected = rowConnected(server);
   const selected = server.id === state.activeServerId;
   const name = server.appearance?.label ? `${server.name} · ${server.appearance.label}` : server.name;
+  const endpoint = server.authMethod === "openSsh" ? `OpenSSH · ${hostEndpoint(server)}` : server.host;
+  const details = hostDetailsSummary(server);
   return `<div class="server-item ${selected ? "active" : ""}" data-server-id="${escapeHtml(server.id)}"${connectionAccent(server.appearance)} data-connection-revision="${escapeHtml(connectionRowRevision(server))}" role="button" tabindex="0"${selected ? ' aria-current="true"' : ""} aria-label="Open ${escapeHtml(name)} at ${escapeHtml(server.host)} (${connected ? "connected" : "idle"})" title="${escapeHtml(`${name} · ${server.host}`)}">
-    <span class="server-avatar">${icon("server")}</span><span class="server-item-copy"><strong>${server.favorite ? icon("star") : ""}<span class="server-item-name">${escapeHtml(server.name)}</span></strong><span class="server-item-meta">${renderConnectionLabel(server.appearance)}<small>${escapeHtml(server.authMethod === "openSsh" ? `OpenSSH · ${server.openSsh?.alias || server.host}` : server.host)}</small></span></span>
+    <span class="server-avatar">${icon("server")}</span><span class="server-item-copy"><strong>${server.favorite ? icon("star") : ""}<span class="server-item-name">${escapeHtml(server.name)}</span></strong><span class="server-item-meta">${renderConnectionLabel(server.appearance)}<small title="${escapeHtml([endpoint, details].filter(Boolean).join(" · "))}">${escapeHtml(details || endpoint)}</small></span></span>
     <span class="connection-dot ${connected ? "online" : ""}" aria-hidden="true" title="${connected ? "Connected" : "Idle"}"></span><span class="server-item-actions">${workspaceMenu(`Actions for ${server.name}`, "more", null, "", "server-action")}</span>
   </div>`;
 }
 
 export function renderTabBar(): string {
+  const firstRemote = state.localWorkspaceOpen ? undefined : state.openServerTabs[0]?.id;
   const remote = state.openServerTabs.map(tab => {
     const server = state.snapshot.servers.find(server => server.id === tab.serverId);
-    return server ? renderWorkspaceTab({ id: tab.id, label: tab.label || server.name, appearance: server.appearance, active: tab.id === state.activeWorkspaceTabId, status: connectedServerIds.has(server.id) || hasInteractiveSession(server.id) ? "online" : undefined }) : "";
+    return server ? renderWorkspaceTab({ id: tab.id, label: tab.label || server.name, appearance: server.appearance, active: tab.id === state.activeWorkspaceTabId, focusable: !state.activeWorkspaceTabId && tab.id === firstRemote, status: connectedServerIds.has(server.id) || hasInteractiveSession(server.id) ? "online" : undefined }) : "";
   }).join("");
-  const local = state.localWorkspaceOpen ? renderWorkspaceTab({ id: "local", label: "Local", active: isLocalWorkspace(), local: true, status: state.terminalTabs.some(tab => tab.workspaceTabId === "local" && !tab.closed) ? "online" : undefined }) : "";
-  const shortcut = shortcutLabel(state.keybindings, "toggle_command_palette", platform === "macos");
+  const local = state.localWorkspaceOpen ? renderWorkspaceTab({ id: "local", label: "Local", active: isLocalWorkspace(), focusable: !state.activeWorkspaceTabId, local: true, status: state.terminalTabs.some(tab => tab.workspaceTabId === "local" && !tab.closed) ? "online" : undefined }) : "";
   const newWorkspace = workspaceMenu("Open workspace", "plus",
     (!state.localWorkspaceOpen ? workspaceMenuItem("Local shell", "terminal", 'data-action="open-local"') : "") +
     workspaceMenuItem("New SSH connection", "server", 'data-action="add-server"') +
     workspaceMenuItem("Saved workspaces", "layout", 'data-action="workspace-library"') +
     workspaceMenuItem("New window", "square", 'data-action="new-workspace-window"'), "", "workspace-launcher");
-  return `<div class="workspace-tabbar"><div class="workspace-tabs" role="tablist" aria-label="Open workspaces">${local}${remote}</div>${newWorkspace}
-    <div class="workspace-global-actions"><button type="button" class="workspace-command" data-action="command-search" title="Search commands${shortcut ? ` (${escapeHtml(shortcut)})` : ""}" aria-label="Search commands">${icon("search")}<span>Search commands</span>${shortcut ? `<kbd>${escapeHtml(shortcut)}</kbd>` : ""}</button>
-    <button type="button" class="workspace-transfers" data-action="toggle-transfer-queue" aria-controls="transfer-drawer" aria-expanded="${state.transferQueueOpen}" aria-label="Transfers">${icon("transfer")}<span>Transfers</span>${renderTransferBadge()}</button></div>
+  return `<div class="workspace-tabbar"><div class="workspace-tabs" role="tablist" aria-label="Open workspaces" data-tab-scroll>${local}${remote}</div>
+    <div class="workspace-tab-tools">${newWorkspace}${renderTabActions("workspace", Boolean(local || remote))}</div>
   </div>`;
 }
 
-export function renderWelcome(): string {
-  return renderWelcomeView();
+export function renderWelcome(fromEmpty = false): string {
+  return `${fromEmpty && state.errorMessage ? renderInlineError() : ""}${renderWorkspaceHome(state.snapshot.servers, state.localWorkspaceOpen, rowConnected)}`;
 }
 
 export function renderEmptyWorkspace(): string {
-  return renderEmptyWorkspaceView();
+  return renderWelcome(true);
 }
 
 /** The current server view with the server's terminals docked beside it (terminal.ts mounts them). */
@@ -460,7 +518,8 @@ export function renderConnectPrompt(): string {
   const route = bastion
     ? ` The connection routes through ${escapeHtml(profileRouteLabel(bastion))}.`
     : "";
-  return `<div class="connect-prompt"><div class="connect-prompt-art">${icon("terminalSmall")}</div><h2>Connect to ${escapeHtml(server.name)}</h2><p>${escapeHtml(server.host)}${route}</p><button class="button button-primary" data-action="connect">${icon("play")} Connect</button></div>`;
+  const savedDetails = server.hostInfo ? `<button class="button button-quiet" data-action="remote-host-details" data-remote-host-id="${escapeHtml(server.id)}">${icon("info")} View last observed details</button>` : "";
+  return `<div class="connect-prompt"><div class="connect-prompt-art">${icon("terminalSmall")}</div><h2>Connect to ${escapeHtml(server.name)}</h2><p>${escapeHtml(server.host)}${route}</p><button class="button button-primary" data-action="connect">${icon("play")} Connect</button>${savedDetails}</div>`;
 }
 
 export function renderViewBody(): string {

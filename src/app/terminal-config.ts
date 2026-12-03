@@ -117,18 +117,11 @@ async function readTerminalConfig(announce = false): Promise<void> {
   if (version !== configLoadVersion) return;
   applyInterfaceFont(document, config.interfaceFont);
   applyInterfacePreferences(document.documentElement, config);
-  if (config.appTheme || state.terminalConfig.config.appTheme === "system") {
-    const selected = followsSystem
-      ? themePreset(preferredSystemTheme(config, desktopDark ?? window.matchMedia("(prefers-color-scheme: dark)").matches))
-      : config.appTheme ? themePreset(config.appTheme) : restoredTheme(localStorage);
-    state.themeId = selected.id;
-    state.darkMode = selected.mode === "dark";
-    if (!followsSystem) rememberTheme(localStorage, selected);
-    applyThemeTokens(document.documentElement, selected);
-    root.dataset.theme = selected.mode;
-    root.dataset.colorTheme = selected.id;
-  }
-  const preset = themePreset(state.themeId);
+  const preset = followsSystem
+    ? themePreset(preferredSystemTheme(config, desktopDark ?? window.matchMedia("(prefers-color-scheme: dark)").matches), config.customThemes)
+    : config.appTheme ? themePreset(config.appTheme, config.customThemes)
+    : state.terminalConfig.config.appTheme === "system" ? restoredTheme(localStorage, config.customThemes)
+    : themePreset(state.themeId, config.customThemes);
   await waitForInterfaceScaleChanges();
   if (version !== configLoadVersion) return;
   // Once the file controls zoom, deleting its setting must return to the default.
@@ -149,6 +142,12 @@ async function readTerminalConfig(announce = false): Promise<void> {
   }
   if (version !== configLoadVersion) return;
   state.terminalConfig = { path: loaded.path, revision: loaded.revision, includes: loaded.includes, sources: new Map(loaded.profiles.map(profile => [profile.name, { revision: profile.revision, includes: profile.includes }])), ...base, profiles, ignored, errors: [...loaded.errors, ...errors] };
+  state.themeId = preset.id;
+  state.darkMode = preset.mode === "dark";
+  if (config.appTheme && !followsSystem) rememberTheme(localStorage, preset);
+  applyThemeTokens(document.documentElement, preset);
+  root.dataset.theme = preset.mode;
+  root.dataset.colorTheme = preset.id;
   syncAppearanceControls(root, config, state.themeId, state.pendingThemeMode);
   if (!quickMode) configureSidebarLayout(root, config);
   state.keybindings = parseKeybindings(keybindLines(platform === "macos" ? MACOS_DEFAULTS : LINUX_DEFAULTS, config.keybinds));

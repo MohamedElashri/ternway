@@ -81,6 +81,8 @@ pub struct ServerProfile {
     pub created_at: String,
     pub updated_at: String,
     pub last_connected_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_info: Option<crate::remote_host::HostInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]

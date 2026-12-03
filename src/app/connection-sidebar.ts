@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { connectionDrop, folderDrop, orderedFolderPaths } from "./connection-drop";
 import { folderPath } from "./connection-folders";
 import { movedConnectionOrder } from "./connection-order";
-import { renderConnectionSidebar } from "./render";
+import { render, renderConnectionSidebar } from "./render";
 import { setError } from "./session";
 import { root, state } from "./state";
 import { updateWorkspaceTabAppearance } from "./tab-view";
@@ -16,7 +16,14 @@ type LibrarySnapshot = Pick<AppStateSnapshot, "servers" | "connectionOrder" | "c
 const library = new LibraryQueue<LibrarySnapshot>(
   () => invoke<LibrarySnapshot>("get_connection_library"),
   async snapshot => {
+    const hostId = state.modal === "host-details" ? state.hostDetails?.serverId : undefined;
+    const previousHost = hostId && state.snapshot.servers.find(server => server.id === hostId);
     await applySnapshot({ ...state.snapshot, ...snapshot });
+    const currentHost = hostId && snapshot.servers.find(server => server.id === hostId);
+    if (state.modal === "host-details" && hostId && JSON.stringify(previousHost) !== JSON.stringify(currentHost)) {
+      render();
+      return;
+    }
     renderConnectionSidebar();
     if (!state.openServerTabs.length) return;
     const servers = new Map(snapshot.servers.map(server => [server.id, server]));

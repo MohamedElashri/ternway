@@ -20,12 +20,22 @@
 
 Remote features detect what each server supports instead of assuming a distribution or init system.
 
+## Workspace navigation
+
+Click **Ternway** to open workspace home and find local shells, saved layouts,
+favorites, and recent connections. Home keeps open tabs and sessions available.
+The command bar finds hosts, tabs, and commands. Settings and Transfers sit
+beside it. Open workspaces have their own tab strip, and an SSH workspace puts
+its host details and server tools directly below it.
+
 ## Organizing connections
 
 Use **+** at the top of Connections to add a host. The connection form shows fields for the
 selected authentication method. **Save connection** adds the entry to your library.
 **Save & test** opens the SSH workspace after saving. The connection’s **…** menu has
 actions for editing, duplicating, opening a second workspace and moving the entry to a folder.
+Use **Active** to see connected hosts and **Starred** to see favorites. Search narrows the
+selected filter.
 
 Drag connections to change their order or drop them onto a folder heading to move them.
 Drag folder headings to reorder folders at the same level. The default folder stays first.
@@ -63,6 +73,22 @@ default. **Copy settings into Ternway** creates a managed copy of supported host
 port and key settings. Existing imports retain their original connection type when updated;
 copying a changed file does not create a second linked connection for the same import.
 
+## Host details
+
+Open **Host details** from a connection’s menu in the library or the information button in
+its workspace header. Ternway stores the last observed hostname, OS, kernel, architecture,
+CPU cores, memory, and IPv4 and IPv6 addresses. The panel groups internal, public, and
+Tailscale addresses and lets you copy them. The library shows a short summary and can be
+searched by detected hostname, OS, or IP address.
+
+Ternway collects details over SSH after a successful connection. The saved observation stays
+available offline. Use **Refresh details** to update it immediately. For OpenSSH profiles,
+refreshing uses an authenticated terminal with connection sharing enabled.
+
+**Check public IP** makes an HTTPS request from the remote host to [ipify](https://www.ipify.org/).
+Use it to see the outbound address of a host behind NAT or a VPN. Ternway records it separately
+from the host’s reported addresses. Automatic collection does not contact ipify.
+
 ## Workspaces and tabs
 
 Ternway starts in your local shell. Choosing a saved host opens its workspace in **Terminal**.
@@ -79,10 +105,15 @@ workspace until you choose **New terminal**. The **×** on the **Local** workspa
 local tabs and splits, with confirmation when jobs are running. Reopen it using the **+** menu in the workspace bar or **Local shells** in command search. Saved layouts remember
 when Local is closed.
 
-Workspace and terminal tabs use the same spacing and close controls. Use **←/→**, **Home** and
-**End** when a tab has keyboard focus to navigate, **Delete** to close it, or **F2** to rename a
-remote workspace or terminal tab. Double-clicking its title also opens rename. Drag tabs to
-reorder them; Local stays first among workspaces.
+Right-click a workspace or terminal tab, or press **Shift+F10** while it has keyboard focus,
+to open its actions. You can close that tab, the other tabs, tabs to its left or right, or
+all tabs in that strip. The arrow button beside **+** opens actions for the active tab and lists open tabs.
+Closing terminal tabs only affects their workspace. Closing a workspace tab also closes its
+terminal tabs.
+
+Use **←/→**, **Home** and **End** to navigate the focused tab strip. Press **Delete** or
+middle-click to close a tab. Press **F2** or double-click the title to rename a remote workspace
+or terminal tab. Drag tabs to reorder them. Local stays first among workspaces.
 
 The terminal uses **native libghostty-vt**, with Rust managing PTYs and SSH. Ghostty-style
 configuration and keybindings are supported.
@@ -309,7 +340,7 @@ Appearance, Terminal, Connections, Security, Updates and About pages.
 Choose a page in the navigation; only that page is shown. Arrow keys, Home and End also switch
 pages when the navigation has focus. The page scrolls independently while navigation and Done stay visible.
 
-Use **Settings → Appearance → Interface font** to change text throughout the app. **System default**
+Use **Settings → Appearance → Interface → Interface font** to change text throughout the app. **System default**
 follows your desktop's UI font. Use **Browse installed fonts** to search and select a family
 installed on this device. Configure shell text separately under **Settings → Terminal → Text**.
 
@@ -318,10 +349,14 @@ window. **Interface density** adjusts spacing in the connection library, Files, 
 toolbars. **Interface motion** follows the system by default and offers Reduce motion and
 Full motion overrides.
 
-Set **Theme mode** to **Follow system** to choose separate light and dark presets and switch
-with your system appearance. In manual mode, choose one preset. The light/dark shortcut makes a
-manual choice and remembers your last manual theme in each mode. Explicit terminal config and
-profile colors keep priority. See [theme details](docs/THEMES.md).
+In **Settings → Appearance → Themes**, preview any of the 30 built-in themes or create one
+custom palette in each of the Light and Dark galleries. A custom palette can change workspace
+and terminal colors. Save it, then select its swatch to use it.
+
+Set **Theme mode** to **Follow system** to choose separate light and dark palettes and switch
+with your system appearance. The light/dark shortcut makes a manual choice and remembers your
+last manual theme in each mode. Explicit terminal config and profile colors keep priority.
+See [theme details](docs/THEMES.md).
 
 Use **Edit connection → Connection appearance** to add a label such as Production or an accent
 color. Both appear in the connection library and on workspace tabs. You can search the library
@@ -329,8 +364,8 @@ by label. Duplicating a connection and exporting a library backup preserve its a
 
 ## Sidebar layout
 
-Use **Hide connections** at the bottom of the library to give the workspace more room.
-The compact rail keeps search, new connection, saved workspaces and Settings available.
+Use **Collapse connections** at the bottom of the library to give the workspace more room.
+The compact rail keeps connection search, new connections, and saved workspaces available.
 A narrow window uses the compact rail automatically. Expand it to see the library over
 the workspace. Escape dismisses it. Your desktop width and collapse preference are
 restored when the window widens.

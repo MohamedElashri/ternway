@@ -1,10 +1,12 @@
 """Navigation, focus and geometry checks on the actual native settings window."""
 def select_preference(h, field, value):
+    select_appearance_page(h, 'themes' if field == 'theme-mode' else 'interface')
     row = f'.appearance-control:has([data-appearance-field="{field}"])'
     h['click'](f'{row} .custom-select-trigger')
     h['click'](f'{row} [data-value="{value}"]')
 
 def select_theme(h, theme_id):
+    select_appearance_page(h, 'themes')
     card = f'[data-theme-id="{theme_id}"]'
     if not h['shown'](card):
         mode = h['read']("return document.querySelector(arguments[0]).closest('[data-theme-options]').dataset.themeOptions;", card)
@@ -12,10 +14,60 @@ def select_theme(h, theme_id):
     h['click'](card)
 
 
+def select_appearance_page(h, page):
+    tab = f'[data-appearance-page="{page}"]'
+    if not h['shown'](f'{tab}[aria-selected="true"]'):
+        h['click'](tab)
+
+
+def review_custom_theme(h, config_file):
+    h['click']('[data-theme-picker-mode="dark"]')
+    original_config = config_file.read_text()
+    original_theme = h['read']("return document.querySelector('#app').dataset.colorTheme;")
+    try:
+        assert h['read']("""
+            return ['light','dark'].map(mode => document.querySelectorAll(`[data-theme-options=${mode}] .theme-card`).length);
+        """) == [14, 16]
+        h['click']('[data-action="edit-custom-theme"]')
+        h['execute']("""
+            const input = document.querySelector('[data-theme-color="background"]');
+            input.value = '#10242c';
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+        """)
+        assert h['read']("""
+            return document.querySelector('[data-theme-preview]').style.getPropertyValue('--term-bg')==='#10242c'
+                && document.querySelector('#app').dataset.colorTheme===arguments[0];
+        """, original_theme)
+        h['screenshot']('settings-custom-theme.png')
+        h['click']('[data-action="cancel-custom-theme"]')
+        assert config_file.read_text() == original_config
+        h['click']('[data-action="edit-custom-theme"]')
+        h['click']('.custom-theme-base .custom-select-trigger')
+        h['click']('.custom-theme-base [data-value="catppuccin-mocha"]')
+        h['execute']("""
+            const input = document.querySelector('[data-theme-color="background"]');
+            input.value = '#10242c';
+            input.dispatchEvent(new Event('input', {bubbles:true}));
+        """)
+        h['click']('form[data-form="custom-theme"] button[type="submit"]')
+        h['wait'](lambda: h['shown']('[data-theme-id="custom-dark"]'), 'saved custom theme is available in the gallery')
+        assert 'app-custom-theme-dark = {"base":"catppuccin-mocha","colors":{"background":"#10242c"}}' in config_file.read_text()
+        select_theme(h, 'custom-dark')
+        h['wait'](lambda: 'app-theme = custom-dark' in config_file.read_text() and h['read']("""
+            return document.querySelector('#app').dataset.colorTheme==='custom-dark'
+                && getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#10242c';
+        """), 'custom theme applies to the workspace and running terminal')
+        h['check']('expanded theme galleries and custom palette preview, cancel, configuration save and live terminal application')
+    finally:
+        config_file.write_text(original_config)
+        h['wait'](lambda: h['read']("return document.querySelector('#app').dataset.colorTheme===arguments[0];", original_theme), 'original workspace theme restored')
+
+
 def run(h):
     # Called while Settings is open. Every page must fit narrow and desktop layouts,
     # remain reachable by keyboard, and keep its footer available at a larger UI scale.
     h['click']('[data-settings-page="appearance"]')
+    select_appearance_page(h, 'interface')
     terminal_font = h['read']("return getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).fontFamily;")
     assert h['read']("return getComputedStyle(document.documentElement).fontFamily.includes('system-ui');")
     h['click']('.interface-font-control .custom-select-trigger')
@@ -23,7 +75,7 @@ def run(h):
     assert h['read']("""
         const font = getComputedStyle(document.documentElement).fontFamily;
         const interfaceElements = ['.workspace-tab-copy', '.term-tab-title', '.sidebar-search input',
-            '.theme-card', '.theme-preview figcaption', '.settings-nav-item', '.interface-font-control .custom-select-trigger'];
+            '.appearance-section > h4', '.settings-nav-item', '.interface-font-control .custom-select-trigger'];
         return font.includes('Georgia') && interfaceElements.every(selector => getComputedStyle(document.querySelector(selector)).fontFamily === font)
             && getComputedStyle(document.querySelector('.terminal-host:not([hidden])')).fontFamily === arguments[0];
     """, terminal_font), 'font choice should update the app immediately and preserve shell typography'
@@ -114,6 +166,7 @@ def run(h):
     h['wait'](lambda: 'app-theme = ternway-dark' in config_file.read_text(), 'default manual palette restored')
     h['check']('system theme keeps separate light and dark presets and selects the current system palette')
     h['screenshot']('settings-appearance-preferences.png')
+    review_custom_theme(h, config_file)
     for width,height in [(640,480),(1200,780)]:
         h['request']('POST',f"/session/{h['session']}/window/rect",{'width':width,'height':height})
         for page in ['appearance','terminal','connections','security','updates','about']:
@@ -128,6 +181,7 @@ return {sections:document.querySelectorAll('.settings-group').length,overflow:mo
             assert h['read']("return !!document.activeElement?.closest('.modal-settings');"), page
         h['screenshot'](f'settings-review-all-pages-{width}.png')
     h['click']('[data-settings-page="appearance"]')
+    select_appearance_page(h, 'interface')
     h['execute']("document.querySelector('.app-toast')?.remove();document.querySelector('[data-action=interface-scale-increase]').click();document.querySelector('[data-action=interface-scale-reset]').click();return true;")
     h['wait'](lambda:h['read']("return document.querySelector('.app-toast')?.textContent.includes('Interface scale set to 100%') && Math.abs(innerWidth-1200)<2;"),'rapid zoom then reset applies final choice')
     h['click']('[data-action="dismiss-toast"]')
@@ -156,3 +210,4 @@ return {sections:document.querySelectorAll('.settings-group').length,overflow:mo
     assert 'interface-scale' not in config_file.read_text()
     if h['shown']('[data-action="dismiss-toast"]'):h['click']('[data-action="dismiss-toast"]')
     h['check']('clearing a persisted zoom restores the actual webview and Settings to 100%')
+    select_appearance_page(h, 'themes')

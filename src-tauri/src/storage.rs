@@ -143,6 +143,7 @@ impl Store {
                  CREATE TABLE IF NOT EXISTS import_origins (source_key TEXT PRIMARY KEY NOT NULL, server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, snapshot_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS restore_marker (token TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS password_references (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, reference_json TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS remote_host_details (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, details_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_appearance (
                      server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
                      label TEXT,
@@ -316,8 +317,9 @@ impl Store {
                         (SELECT identity_id FROM connection_identities WHERE server_id = servers.id),
                         (SELECT reference_json FROM openssh_connections WHERE server_id = servers.id),
                         (SELECT reference_json FROM password_references WHERE server_id = servers.id),
-                        connection_appearance.label, connection_appearance.accent
+                        connection_appearance.label, connection_appearance.accent, remote_host_details.details_json
                  FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id = servers.id
+                              LEFT JOIN remote_host_details ON remote_host_details.server_id = servers.id
                  ORDER BY favorite DESC, name COLLATE NOCASE ASC",
             )
             .map_err(|error| format!("Could not read servers: {error}"))?;
@@ -342,8 +344,9 @@ impl Store {
                         (SELECT identity_id FROM connection_identities WHERE server_id = servers.id),
                         (SELECT reference_json FROM openssh_connections WHERE server_id = servers.id),
                         (SELECT reference_json FROM password_references WHERE server_id = servers.id),
-                        connection_appearance.label, connection_appearance.accent
+                        connection_appearance.label, connection_appearance.accent, remote_host_details.details_json
                  FROM servers LEFT JOIN connection_appearance ON connection_appearance.server_id = servers.id
+                              LEFT JOIN remote_host_details ON remote_host_details.server_id = servers.id
                  WHERE id = ?1",
                 [id],
                 row_to_server,
@@ -515,6 +518,12 @@ impl Store {
             ],
         )
         .map_err(|error| format!("Could not save server: {error}"))?;
+        if existing.as_ref().is_some_and(|server| {
+            server.host != host || server.port != port || server.username != username
+                || server.jump_host_id.as_deref() != jump_host_id || server.open_ssh != open_ssh
+        }) {
+            clear_host_details(&tx, &id)?;
+        }
         if let Some(appearance) = appearance {
             if let Some(appearance) = appearance {
                 tx.execute(
@@ -633,9 +642,12 @@ impl Store {
             .connection
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        connection
+        let tx = connection.unchecked_transaction().map_err(|e| e.to_string())?;
+        clear_host_details(&tx, id)?;
+        tx
             .execute("DELETE FROM servers WHERE id = ?1", [id])
             .map_err(|error| format!("Could not delete server: {error}"))?;
+        tx.commit().map_err(|e| e.to_string())?;
         Ok(())
     }
 
@@ -941,7 +953,18 @@ fn row_to_server(row: &rusqlite::Row<'_>) -> rusqlite::Result<ServerProfile> {
         created_at: row.get(10)?,
         updated_at: row.get(11)?,
         last_connected_at: row.get(12)?,
+        host_info: row.get::<_, Option<String>>(20)?.and_then(|json| serde_json::from_str(&json).ok()),
     })
+}
+
+fn clear_host_details(db: &Connection, server_id: &str) -> Result<(), String> {
+    db.execute(
+        "WITH RECURSIVE routed(id) AS (
+           SELECT ?1 UNION SELECT servers.id FROM servers JOIN routed ON servers.jump_host_id = routed.id
+         ) DELETE FROM remote_host_details WHERE server_id IN (SELECT id FROM routed)",
+        [server_id],
+    ).map_err(|e| format!("Could not clear previous host details: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]
