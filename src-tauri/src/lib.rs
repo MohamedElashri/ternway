@@ -15,6 +15,7 @@ mod interface_fonts;
 mod local_pty;
 mod desktop_windows;
 mod layout_files;
+mod launch_shortcuts;
 mod log_stream;
 mod models;
 mod openssh;
@@ -1839,6 +1840,9 @@ pub fn run() {
     tauri::Builder::default()
         // First, so a second launch reaches the running app instead of starting another.
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            if launch_shortcuts::receive(app, &argv) {
+                return;
+            }
             if argv.iter().any(|argument| argument == quick::TOGGLE_FLAG) {
                 quick::toggle(app);
             } else if let Some(window) = desktop_windows::focused(app) {
@@ -1853,6 +1857,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(launch_shortcuts::LaunchQueue::default())
         .manage(config::ConfigWatcher::default())
         .manage(ghostty::EngineService::default())
         .manage(remote_edit::RemoteEdits::default())
@@ -1948,6 +1953,7 @@ pub fn run() {
                     window.show()?;
                 }
             }
+            launch_shortcuts::receive(app.handle(), &std::env::args().collect::<Vec<_>>());
             if quick_only {
                 match config::load(app.handle(), &app.state::<config::ConfigWatcher>()) {
                     Ok(config) => quick::configure(quick::QuickConfig::from_entries(&config.entries)),
@@ -1971,6 +1977,8 @@ pub fn run() {
             change_master_password,
             reset_credentials,
             get_state,
+            launch_shortcuts::create_launch_shortcut,
+            launch_shortcuts::take_launch_shortcuts,
             connection_sidebar::get_connection_library,
             connection_library::import_connection,
             connection_library::inspect_import_source,

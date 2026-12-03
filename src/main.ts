@@ -1,3 +1,4 @@
+import { openPendingShortcuts } from "./app/launch-shortcuts";
 import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
@@ -72,6 +73,7 @@ async function prepareQuit(token: string, restart = false): Promise<void> {
 
 async function installEventListeners(): Promise<void> {
   watchAppearance();
+  if (!quickMode) state.terminalUnlisteners.push(await listen("launch-shortcut", () => { if (bootstrapSucceeded) void openPendingShortcuts(); }, { target: appWindow.label }));
   if (platform === "linux") state.terminalUnlisteners.push(await listen("desktop-theme-changed", refreshSystemTheme));
   await installCredentialPrivacy();
   state.terminalUnlisteners.push(...await installWindowEvents(appWindow.label, {
@@ -328,6 +330,7 @@ async function bootstrap(): Promise<void> {
       void refreshTransferQueue().catch(error => showToast(errorText(error), "info"));
     }
     bootstrapSucceeded = true;
+    if (!quickMode) void openPendingShortcuts();
   } catch (error) {
     state.loading = false; state.errorMessage = errorText(error); render();
   } finally { finishBootstrap(); }
