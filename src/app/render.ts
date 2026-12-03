@@ -25,6 +25,8 @@ import { escapeHtml, formatDate } from "./format";
 import { profileRouteLabel, renderAppDialog, renderModal } from "./modals";
 import { enhanceSelects } from "./select-controls";
 import { focusModal, restoreConnectionForm } from "./modal-state";
+import { hostResourceAccessory } from "./host-resource-view";
+import { hostResourceInventory } from "./host-resource-inventory";
 import { activeCapabilities, activeDock, activeServer, activeServerIsConnected, activeTerminalGroup, activeTerminalTabs, connectedServerIds, dockShown, hasInteractiveSession, isLocalWorkspace, platform, quickMode, root, sidebarScrollPositions, state, viewScrollPositions } from "./state";
 import { renderErrorView, renderInlineErrorView, renderLoadingView, renderTitlebarView } from "./static-views";
 import { groupTitle, mountTerminal } from "./terminal";
@@ -178,6 +180,7 @@ export function renderConnectionSidebar(focus?: string, restoreScroll = true): v
   const active = document.activeElement as HTMLElement | null;
   const requestedFocus = focus;
   const retainedFocus = active && list.contains(active) ? active : null;
+  const resourceControl = retainedFocus?.closest<HTMLElement>(".host-resources [data-resource-host][data-action]");
   if (!focus && active && list.contains(active)) {
     const server = active.closest<HTMLElement>("[data-server-id]");
     const folder = active.closest<HTMLElement>("[data-action=folder-actions]");
@@ -185,6 +188,7 @@ export function renderConnectionSidebar(focus?: string, restoreScroll = true): v
     else if (folder) focus = `[data-action="folder-actions"][data-folder="${CSS.escape(folder.dataset.folder ?? "")}"]`;
   }
   const scroll = restoreScroll ? list.scrollTop : undefined;
+  hostResourceInventory.prune(state.snapshot.servers);
   const servers = filteredServers();
   syncLibraryControls(servers.length);
   let controller = connectionLists.get(list);
@@ -197,10 +201,16 @@ export function renderConnectionSidebar(focus?: string, restoreScroll = true): v
     defaultName: state.snapshot.defaultConnectionFolder,
     order: state.snapshot.connectionFolderOrder,
     menuFolder: state.folderMenuPath,
-  }, renderServerItem, connectionRowRevision);
+  }, renderServerItem, connectionRowRevision, hostResourceAccessory);
   if (scroll !== undefined) list.scrollTop = scroll;
   if (!requestedFocus && retainedFocus?.isConnected) {
     if (document.activeElement !== retainedFocus) retainedFocus.focus({ preventScroll: true });
+  } else if (!requestedFocus && resourceControl) {
+    const { resourceHost, action, resourceContainer, resourceProject } = resourceControl.dataset;
+    const controls = list.querySelectorAll<HTMLButtonElement>(".host-resources button[data-resource-host][data-action]");
+    const next = [...controls].find(button => !button.disabled && button.dataset.resourceHost === resourceHost
+      && button.dataset.action === action && button.dataset.resourceContainer === resourceContainer && button.dataset.resourceProject === resourceProject);
+    (next ?? list.querySelector<HTMLElement>(`.server-item[data-server-id="${CSS.escape(resourceHost!)}"]`))?.focus({ preventScroll: true });
   } else if (focus) list.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
 }
 
@@ -326,7 +336,8 @@ function syncLibraryControls(count: number): void {
 export function renderServerGroups(servers: ServerProfile[]): string {
   const paths = state.snapshot.connectionFolders ?? [];
   if (!servers.length && libraryNarrowed()) return `<div class="server-empty">${libraryEmptyMessage()}</div>`;
-  return renderConnectionFolders(servers, paths, collapsedGroups, libraryNarrowed(), renderServerItem, { defaultName: state.snapshot.defaultConnectionFolder, order: state.snapshot.connectionFolderOrder, menuFolder: state.folderMenuPath });
+  return renderConnectionFolders(servers, paths, collapsedGroups, libraryNarrowed(),
+    server => renderServerItem(server) + (hostResourceAccessory(server)?.render() ?? ""), { defaultName: state.snapshot.defaultConnectionFolder, order: state.snapshot.connectionFolderOrder, menuFolder: state.folderMenuPath });
 }
 
 export function renderServerRail(): string {
@@ -420,8 +431,13 @@ function connectionRowRevision(server: ServerProfile): string {
 function serverActions(server: ServerProfile, active = false): string {
   const id = escapeHtml(server.id);
   const action = (name: string, glyph: string, type: string) => workspaceMenuItem(name, glyph, `data-server-action="${type}" data-server-id="${id}"`);
+  const resources = hostResourceInventory.get(server);
+  const discovery = active ? "" : resources
+    ? workspaceMenuItem(resources.expanded ? "Hide resources" : "Show resources", "docker", `data-action="discover-host-resources" data-resource-host="${id}"`)
+    : workspaceMenuItem("Discover resources", "docker", `data-action="discover-host-resources" data-resource-host="${id}"`,
+        server.authMethod === "openSsh" ? "Select a managed SSH connection to use container tools" : undefined);
   return (active ? "" : workspaceMenuItem("Host details", "info", `data-action="remote-host-details" data-remote-host-id="${id}"`)) +
-    action("Edit connection", "edit", "edit") + action("Open another workspace", "plus", "new-tab") +
+    action("Edit connection", "edit", "edit") + action("Open another workspace", "plus", "new-tab") + discovery +
     action("Duplicate connection", "copy", "duplicate") +
     workspaceMenuItem("Move to folder", "folder", `data-action="move-connection-folder" data-connection-id="${id}"`) +
     (active && (rowConnected(server) || activeTerminalTabs().some(tab => !tab.closed))

@@ -3,6 +3,7 @@ import { editLibraryProfile, showLibraryProfiles, switchLibraryProfile } from ".
 import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } from "./git-library";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
+import { discoverInfrastructure, openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
@@ -355,6 +356,30 @@ export async function runAction(action: string, target: HTMLElement = document.c
       break;
     case "git-library": showGitLibrary(); break;
     case "return-git-library": returnGitLibrary(); break;
+    case "discover-proxmox":
+    case "discover-kubernetes":
+      if (target.dataset.resourceHost) {
+        const panel = target.closest("[data-host-resources]");
+        const context = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="context"]')?.value;
+        const namespace = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="namespace"]')?.value;
+        await discoverInfrastructure(target.dataset.resourceHost, action === "discover-proxmox" ? "proxmox" : "kubernetes", { context, namespace });
+      }
+      break;
+    case "discover-host-resources":
+      if (target.dataset.resourceHost) await toggleHostResources(target.dataset.resourceHost);
+      break;
+    case "refresh-host-resources":
+    case "more-host-containers":
+      if (target.dataset.resourceHost) await refreshHostResources(target.dataset.resourceHost, action === "more-host-containers");
+      break;
+    case "host-resource-shell":
+    case "host-resource-forward":
+    case "host-resource-container-view":
+    case "host-resource-container-logs":
+    case "host-resource-compose-view":
+    case "host-resource-compose-logs":
+      await openHostResource(action, target.dataset);
+      break;
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;
@@ -733,6 +758,13 @@ export function handleChange(event: Event): void {
   if (input.name === "inheritAppearance") {
     const appearance = input.closest('form[data-form="folder-defaults"]')?.querySelector<HTMLElement>("[data-folder-appearance]");
     if (appearance) appearance.hidden = (input as HTMLInputElement).checked;
+  }
+  if (input.dataset.infrastructureChoice && input.dataset.resourceHost) {
+    const panel = input.closest("[data-host-resources]");
+    const context = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="context"]')?.value;
+    const namespace = input.dataset.infrastructureChoice === "namespace" ? input.value : undefined;
+    void discoverInfrastructure(input.dataset.resourceHost, "kubernetes", { context, namespace });
+    return;
   }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {

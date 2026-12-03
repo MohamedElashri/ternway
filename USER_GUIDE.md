@@ -164,6 +164,14 @@ alternate OpenSSH config are excluded. Connections that inherit SSH routing or a
 stay local. Deleting a profile locally leaves its Git
 record available to import again.
 
+## Proxmox and Kubernetes inventory
+
+Expand **Discover resources** on a managed SSH connection. **Discover Proxmox guests**
+reads the cluster's VMs and LXC guests through `pvesh`. The SSH user needs permission
+to list those resources. **Discover Kubernetes** uses `kubectl` and the kubeconfig
+available to that SSH user. Choose a context and namespace to list pods. If access to
+the namespace list is restricted, type a namespace and press Tab to load it.
+
 ## Keybindings
 
 Ghostty's defaults on Linux and iTerm2's on macOS. Every other key goes to the shell.

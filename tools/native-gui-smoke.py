@@ -646,6 +646,9 @@ try:
     system_disk = read("return Array.from(document.querySelectorAll('.stat-card')).find(el=>el.textContent.includes('System disk'))?.textContent;")
     assert 'used' in system_disk and '/run' not in system_disk, system_disk
     check('real SSH terminal-first sign-in, host-key review, rejected-password recovery and root-filesystem overview')
+    import native_host_resources_review
+    resource_host = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
+    native_host_resources_review.run(globals(), resource_host['id'])
     select_server_view('terminal')
     import native_sidebar_review
     native_sidebar_review.run(globals())

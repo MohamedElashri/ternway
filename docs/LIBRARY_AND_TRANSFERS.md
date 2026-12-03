@@ -20,6 +20,18 @@ number processed so the remaining selection can be retried safely.
 OpenSSH-linked entries resolve their source configuration at connection time. Managed
 copies require explicit reconciliation to incorporate supported config changes.
 
+## Host resources
+
+From a managed SSH connection’s menu in the Connections library, choose **Discover
+resources** to list Docker or Podman containers and Compose projects under that host.
+The list stays with the connection while you switch workspaces. Use **More containers**
+to read another page, or **Refresh resources** to read current data. Discovery uses the
+same SSH authentication and container permissions as the Containers tool.
+
+Choose a container or Compose project to open its logs. Running containers also offer
+a shell and a menu for forwarding published TCP ports through SSH. From either section
+heading, open the corresponding Containers tool to manage resources.
+
 ## Transfer queue
 
 Uploads/downloads enqueue durable intent and run serially. The queue is shared across

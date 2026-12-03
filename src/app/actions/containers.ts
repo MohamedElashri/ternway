@@ -1,4 +1,4 @@
-import type { ContainerExec, DockerPage, ServiceDetails } from "../../types";
+import type { ContainerExec, ContainerInfo, DockerPage, ServiceDetails } from "../../types";
 import { confirm, requestTextInput } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, invokeCommand, setError } from "../session";
@@ -48,12 +48,14 @@ export async function openComposeLogs(path: string, label: string): Promise<void
 }
 
 export async function openContainerLogs(target: LogTarget): Promise<void> {
-  if (!state.activeServerId) return;
+  const serverId = state.activeServerId;
+  if (!serverId) return;
   cancelCurrentOperation();
-  state.navigationVersion += 1;
+  const version = ++state.navigationVersion;
   clearRefreshTimer();
   clearCommandResults();
   if (state.containerLogViewer) await stopLogViewer(state.containerLogViewer, "idle");
+  if (state.activeServerId !== serverId || state.navigationVersion !== version) return;
   state.containerLogViewer = createLogViewer(target, 300);
   state.shouldScrollToContainerLogs = true;
   render();
@@ -90,19 +92,23 @@ export async function ensureDockerContainersForLogs(expectedServerId: string, ex
   }
 }
 
-export async function openDockerTerminal(container: string): Promise<void> {
-  const runtime = state.docker?.runtime;
+export async function openDockerTerminal(container: string, discovered?: { runtime: string; container: ContainerInfo }): Promise<void> {
+  const serverId = state.activeServerId;
+  if (!serverId) return;
+  const version = state.navigationVersion;
+  const runtime = discovered?.runtime ?? state.docker?.runtime;
   if (runtime !== "docker" && runtime !== "podman") {
     setError("Could not determine the container runtime. Refresh the Containers view and try again.");
     return;
   }
-  const target = state.docker?.containers.find((item) => item.id === container || item.name === container);
+  const target = discovered?.container ?? state.docker?.containers.find(item => item.id === container || item.name === container);
   if (target?.state.trim().toLowerCase() !== "running") {
     showToast("Start the container before opening an exec shell.", "info");
     return;
   }
   try {
-    const exec = await invokeCommand<ContainerExec>("container_exec", { serverId: state.activeServerId, container });
+    const exec = await invokeCommand<ContainerExec>("container_exec", { serverId, container });
+    if (state.activeServerId !== serverId || state.navigationVersion !== version) return;
     state.navigationVersion += 1;
     state.activeView = "terminal";
     clearRefreshTimer();

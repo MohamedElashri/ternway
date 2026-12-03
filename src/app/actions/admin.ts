@@ -192,8 +192,7 @@ export function closeModal(): void {
  * Forwards a remote listening port to localhost (one click from the Network view): reuses a saved
  * tunnel to the same target, keeps the same port number locally when it is free, and starts it.
  */
-export async function forwardPort(localAddress: string): Promise<void> {
-  const serverId = state.activeServerId;
+export async function forwardPort(localAddress: string, serverId = state.activeServerId): Promise<void> {
   const endpoint = listeningEndpoint(localAddress);
   if (!serverId || !endpoint) return;
   try {

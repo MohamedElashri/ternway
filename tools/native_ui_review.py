@@ -149,9 +149,13 @@ def run(h):
         && !!document.querySelector('[data-theme-options="dark"][hidden]')
         && document.querySelector('#app').dataset.colorTheme===arguments[0];
     """, original_theme), 'keyboard switches the visible theme group without applying a preset')
-    h['execute']("document.querySelector('[data-theme-id=github-light-high-contrast]').focus();")
-    assert h['read']("""
-      return document.querySelector('[data-theme-preview]').dataset.themePreview==='github-light-high-contrast'
+    # Observe the synchronous focus response before compositor pointer events
+    # or the config watcher can update the preview a second time.
+    assert h['execute']("""
+      const card = document.querySelector('[data-theme-id=github-light-high-contrast]');
+      card.focus({preventScroll: true});
+      return document.activeElement===card
+        && document.querySelector('[data-theme-preview]').dataset.themePreview===card.dataset.themeId
         && document.querySelector('#app').dataset.colorTheme===arguments[0];
     """, original_theme), 'preset focus updates only the workspace preview'
     h['check']('theme groups support keyboard navigation and preview a preset before applying it')

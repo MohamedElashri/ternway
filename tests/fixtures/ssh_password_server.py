@@ -2,7 +2,10 @@
 
 No system accounts, user SSH config, authorized keys or known_hosts are read.
 """
+import json
 import os
+import shlex
+import subprocess
 import socket
 from pathlib import Path
 import sys
@@ -64,11 +67,60 @@ def feature_output(command, script):
         return b"45.33.32.156\n"
     if b"__TERNWAY_OVERVIEW_V1__" in script:
         return OVERVIEW
+    if command == b"pvesh get /cluster/resources --type vm --output-format json":
+        return b'[{"vmid":100,"type":"qemu","name":"fixture-vm","node":"qa","status":"running"},{"vmid":101,"type":"lxc","name":"fixture-lxc","node":"qa","status":"stopped"}]'
+    if command == b"kubectl config get-contexts -o name":
+        return b"fixture-context\nsecond-context\n"
+    if command == b"kubectl config current-context":
+        return b"fixture-context\n"
+    if command.startswith(b"kubectl --request-timeout=8s "):
+        if b" config view --minify " in command:
+            return b"qa"
+        if command.endswith(b" get namespaces -o name"):
+            return b"namespace/qa\nnamespace/other\n"
+        if b" get pods " in command:
+            return b"worker-alt\tPending\n" if b"--namespace=other" in command else b"worker-qa\tRunning\n"
+
     if command.startswith(b"printf 'distro\\t'; os_release="):
         return OVERVIEW.split(b'__TERNWAY_OVERVIEW_V1__capabilities\n')[1].split(b'__TERNWAY_OVERVIEW_V1__cpu')[0]
     if b"__TERNWAY_DISK_V1__" in script:
         return b"__TERNWAY_DISK_V1__mounts\nFilesystem Blocks Used Available Use% Mounted on\n/dev/root 1000000 250000 750000 25% /\n__TERNWAY_DISK_V1__inodes\ninode\t/dev/root\t1000\t100\t10%\t/\n__TERNWAY_DISK_V1__largest_files\n4096\t1\t/var/log/fixture.log\n__TERNWAY_DISK_V1__largest_dirs\n10240\t/var/log\n__TERNWAY_DISK_V1__docker_usage\n"
+    resource_count = STATE / "resource-inventory-count" if STATE is not None else None
+    load_size = int(resource_count.read_text()) if resource_count is not None and resource_count.is_file() else 0
+    if load_size and b"__TERNWAY_COMPOSE_MODE__" in script:
+        return (b"__TERNWAY_COMPOSE_MODE__\tservices\n"
+                b"__TERNWAY_COMPOSE_PROJECT__\t/srv/fixture-project/compose.yaml\n"
+                b"__TERNWAY_COMPOSE_SERVICES__\nweb\nworker\n"
+                b"__TERNWAY_COMPOSE_CONFIG__\n"
+                b'{"name":"fixture-project","services":{"web":{"image":"nginx:fixture"},"worker":{"image":"busybox:fixture"}}}\n'
+                b"__TERNWAY_COMPOSE_RUNNING__\nweb\n")
+    if load_size and command.startswith(b"docker logs ") and b"resource-000" in command:
+        return b"fixture resource stdout\n"
     if b"__TERNWAY_DOCKER_ITEMS_V1__" in script:
+        live_docker = STATE is not None and (STATE / "read-live-docker").is_file()
+        if load_size or live_docker:
+            runtime, section, offset, limit = shlex.split(command.decode())[-4:]
+            if runtime == "docker" and section == "containers" and live_docker:
+                # The opt-in fixture executes this fixed read-only command.
+                # No command or arbitrary Docker options come from SSH.
+                result = subprocess.run(
+                    ["docker", "ps", "-a", "--format", "{{json .}}"],
+                    capture_output=True, timeout=8,
+                )
+                if result.returncode:
+                    return None
+                start = int(offset)
+                records = result.stdout.splitlines()[start:start + int(limit) + 1]
+                return (b"__TERNWAY_DOCKER_ITEMS_V1__\n" + b"\n".join(records)
+                        + b"\n__TERNWAY_DOCKER_STATS_V1__\n")
+            if runtime == "docker" and section == "containers":
+                rows = [
+                    json.dumps({"ID": f"resource-{index:03}", "Names": f"fixture-worker-{index:03}",
+                                "Image": "busybox:fixture", "State": "running" if index % 2 == 0 else "exited",
+                                "Status": "fixture state", "Ports": "127.0.0.1:8080->80/tcp" if index == 0 else ""})
+                    for index in range(int(offset), min(load_size, int(offset) + int(limit) + 1))
+                ]
+                return ("__TERNWAY_DOCKER_ITEMS_V1__\n" + "\n".join(rows) + "\n__TERNWAY_DOCKER_STATS_V1__\n").encode()
         kind = next((name for name in [b'containers', b'images', b'volumes', b'networks'] if b"'" + name + b"'" in command), None)
         rows = {
             b'containers': b'{"ID":"abc123","Names":"fixture-web","Image":"nginx:fixture","State":"running","Status":"Up 1 hour","Ports":"8080/tcp"}',

@@ -12,6 +12,7 @@ mod disk;
 mod editor;
 mod identities;
 mod interface_fonts;
+mod infrastructure;
 mod local_pty;
 mod desktop_windows;
 mod layout_files;
@@ -2055,6 +2056,8 @@ pub fn run() {
             account_action,
             reset_user_password,
             get_compose_projects,
+            infrastructure::discover_proxmox,
+            infrastructure::discover_kubernetes,
             compose_action,
             get_firewall,
             firewall_action,

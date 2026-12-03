@@ -925,3 +925,80 @@ button.workspace-dock-toggle[aria-pressed="true"] { background: var(--workspace-
 }
 .connection-inheritance p { margin: 2px 0 0; }
 .connection-inheritance [hidden], [data-folder-appearance][hidden] { display: none; }
+
+.host-infrastructure select { width: 100%; margin-top: 5px; font-size: .75rem; }
+.host-infrastructure-row { display: grid; gap: 2px; padding: 5px; min-width: 0; overflow-wrap: anywhere; }
+.host-infrastructure-row small { color: var(--muted); }
+
+.host-resources {
+  min-width: 0;
+  margin: 0 2px 6px 21px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--line);
+  font-size: 0.75rem;
+}
+.host-resource-heading, .host-resource-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.host-resource-heading strong {
+  flex: 1;
+  padding-inline-start: 4px;
+  font-weight: 650;
+}
+.host-resources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.host-resource-icon, .host-resource-name, .host-resource-group-heading, .host-resource-more {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.host-resource-icon:not(:disabled, [aria-disabled="true"]):hover, .host-resource-name:hover,
+.host-resource-group-heading:hover, .host-resource-more:not([aria-disabled="true"]):hover {
+  background: var(--workspace-hover, var(--control-surface));
+  color: var(--ink);
+}
+.host-resource-icon {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+  place-items: center;
+}
+.host-resource-icon:disabled, .host-resources [aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.host-resource-icon .icon { width: 14px; height: 14px; }
+.host-resource-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  padding: 4px;
+}
+.host-resource-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host-resource-name small, .host-resource-status, .host-resource-group-heading { color: var(--muted); }
+.host-resource-name small { font-size: 0.65rem; }
+.host-resource-status {
+  margin: 3px 4px 6px;
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+.host-resource-group + .host-resource-group { margin-top: 4px; }
+.host-resource-group-heading, .host-resource-more {
+  min-height: 25px;
+  padding: 3px 4px;
+}
+.host-resource-group-heading { font-weight: 650; }
+.host-resource-more { color: var(--accent-strong); }

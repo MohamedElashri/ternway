@@ -47,6 +47,8 @@ export const remoteOperationLabels: Record<string, string> = {
   create_user: "Creating the Linux user…",
   account_action: "Updating the account…",
   reset_user_password: "Resetting the password…",
+  discover_proxmox: "Listing Proxmox guests…",
+  discover_kubernetes: "Listing Kubernetes resources…",
   get_compose_projects: "Loading Compose projects…",
   compose_action: "Running the Compose operation…",
   get_firewall: "Reading firewall rules…",
