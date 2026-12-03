@@ -578,3 +578,9 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
   .workspace-host > .workspace-host-icon { display: none; }
 }
 .operation-banner { top: auto; bottom: 18px; z-index: 90; }
+
+.file-path-controls { display: flex; flex: 1 1 15rem; align-items: center; gap: 5px; min-width: 0; }
+.file-path-controls .icon-button { flex: 0 0 auto; }
+.file-path-controls .breadcrumbs { flex: 1 1 auto; }
+.file-path-controls .icon-button:disabled { opacity: .43; cursor: default; }
+.files-toolbar-actions { flex-wrap: wrap; }

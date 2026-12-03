@@ -15,6 +15,7 @@ const TABLES: &[(&str,&str)] = &[
     ("identities","id,name,username,provider,reference"),
     ("servers","id,name,host,username,port,auth_method,key_path,group_name,tags_json,favorite,created_at,updated_at,last_connected_at,jump_host_id"),
     ("server_notes","server_id,notes,updated_at"),
+    ("directory_bookmarks","server_id,path,label"),
     ("connection_appearance","server_id,label,accent"),
     ("connection_folders","path"),
     ("connection_order","server_id,position"),
@@ -69,6 +70,7 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_folder_order".into()).or_default();
     backup.tables.entry("library_preferences".into()).or_default();
     backup.tables.entry("connection_appearance".into()).or_default();
+    backup.tables.entry("directory_bookmarks".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -147,6 +149,11 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
                 .execute(params_from_iter(values))
                 .map_err(|_| format!("Invalid or conflicting entries in backup {table}"))?;
         }
+    }
+    for row in &backup.tables["directory_bookmarks"] {
+        let path = row[1].as_str().ok_or("Invalid directory bookmark path")?;
+        let label = row[2].as_str().ok_or("Invalid directory bookmark name")?;
+        crate::directory_bookmarks::validate(path, label)?;
     }
     for row in &backup.tables["connection_folders"] {
         crate::connection_folders::normalize_path(row[0].as_str().ok_or("Invalid folder path")?)?;

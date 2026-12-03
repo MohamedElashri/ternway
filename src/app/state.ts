@@ -1,3 +1,4 @@
+import type { DirectoryHistory } from "./directory-history";
 import type { SettingsPage } from "./settings-pages";
 
 import { restoredTheme, themePreset } from "./theme-presets";
@@ -167,6 +168,7 @@ export const serverTabViews = new Map<string, View>();
 export const connectedServerIds = new Set<string>();
 export const dashboardSnapshots = new Map<string, DashboardState>();
 export const activeTerminalTabByWorkspace = new Map<string, string>();
+export const directoryHistories = new Map<string, DirectoryHistory>();
 export const terminalSurfaces = new Map<string, TerminalSurface>();
 export const terminalInputChains = new Map<string, Promise<void>>();
 export const viewScrollPositions = new Map<string, { top: number; table?: { top: number; left: number; path?: string } }>();

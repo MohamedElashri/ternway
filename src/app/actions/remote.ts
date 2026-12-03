@@ -1,3 +1,5 @@
+import { DirectoryHistory } from "../directory-history";
+import { refreshDirectoryBookmarks } from "../directory-bookmarks";
 import { showToast } from "../toasts";
 import { enqueueTransfer } from "../transfer-queue";
 import { openRemoteEditor } from "../terminal";
@@ -7,7 +9,7 @@ import { errorText, OperationCancelledError } from "../command-client";
 import { confirm, requestTextInput } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, invokeCommand, setError } from "../session";
-import { connectedServerIds, DASHBOARD_OVERVIEW_TIMEOUT_MS, dashboardSnapshots, DOCKER_PAGE_SIZE, FILE_PAGE_SIZE, platform, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, SERVICE_PAGE_SIZE, state } from "../state";
+import { connectedServerIds, DASHBOARD_OVERVIEW_TIMEOUT_MS, dashboardSnapshots, directoryHistories, DOCKER_PAGE_SIZE, FILE_PAGE_SIZE, platform, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, SERVICE_PAGE_SIZE, state } from "../state";
 import { dismissTransferToast, syncTransferToast } from "../toasts";
 import type { DashboardCardName, DashboardState, DockerSection } from "../types";
 import { loadActiveView, viewRequestIsCurrent } from "../workspace";
@@ -79,12 +81,18 @@ export function applyDashboardCard(card: DashboardCard): void {
   }
 }
 
+function readDirectory(serverId: string, path: string, offset = 0, limit = FILE_PAGE_SIZE): Promise<Page<RemoteFile>> {
+  return invokeCommand("list_remote_files", { serverId, request: { path, showHidden: state.showHidden, offset, limit } });
+}
+
 export async function loadFiles(expectedServerId = state.activeServerId, expectedVersion = state.navigationVersion, append = false): Promise<void> {
   if (!expectedServerId) return;
+  const path = state.remotePath;
   const offset = append ? state.remoteFiles.length : 0;
   const limit = append ? FILE_PAGE_SIZE : Math.max(FILE_PAGE_SIZE, state.remoteFiles.length);
-  const files = await invokeCommand<Page<RemoteFile>>("list_remote_files", { serverId: expectedServerId, request: { path: state.remotePath, showHidden: state.showHidden, offset, limit } });
-  if (!viewRequestIsCurrent(expectedServerId, "files", expectedVersion)) return;
+  if (!append) void refreshDirectoryBookmarks(expectedServerId).catch(() => undefined);
+  const files = await readDirectory(expectedServerId, path, offset, limit);
+  if (!viewRequestIsCurrent(expectedServerId, "files", expectedVersion) || path !== state.remotePath) return;
   if (append) {
     const loadedPaths = new Set(state.remoteFiles.map((file) => file.path));
     state.remoteFiles = [...state.remoteFiles, ...files.items.filter((file) => !loadedPaths.has(file.path))];
@@ -164,8 +172,43 @@ export async function loadMoreActiveView(): Promise<void> {
   } catch (error) { setError(error); }
 }
 
-export async function navigateFiles(path: string): Promise<void> {
-  state.remotePath = path || "/"; state.remoteFileSearch = ""; state.remoteFiles = []; state.filesHaveMore = false; await loadActiveView(true);
+let directoryNavigation = 0;
+
+export async function navigateFiles(destination: string | -1 | 1): Promise<void> {
+  const { activeServerId: serverId, activeWorkspaceTabId: workspaceId, navigationVersion: version } = state;
+  if (!serverId || !workspaceId || state.activeView !== "files") return;
+  const history = directoryHistories.get(workspaceId) ?? new DirectoryHistory(state.remotePath);
+  const path = typeof destination === "string" ? destination : history.target(destination);
+  if (!path || path === state.remotePath) return;
+  const request = ++directoryNavigation;
+  state.errorMessage = "";
+  const current = () => request === directoryNavigation && viewRequestIsCurrent(serverId, "files", version)
+    && state.activeWorkspaceTabId === workspaceId;
+  try {
+    const files = await readDirectory(serverId, path);
+    if (!current()) return;
+    if (typeof destination === "string") history.record(path);
+    else history.step(destination);
+    directoryHistories.set(workspaceId, history);
+    state.remotePath = path;
+    state.remoteFileSearch = "";
+    state.remoteFiles = files.items;
+    state.filesHaveMore = files.hasMore;
+    render();
+  } catch (error) {
+    if (current() && !(error instanceof OperationCancelledError)) setError(error);
+  }
+}
+
+export async function goToDirectory(): Promise<void> {
+  const workspaceId = state.activeWorkspaceTabId;
+  const path = await requestTextInput({ title: "Go to directory", label: "Absolute remote path", defaultValue: state.remotePath }, true);
+  if (!path || state.activeWorkspaceTabId !== workspaceId || state.activeView !== "files") return;
+  if (!path.startsWith("/") || /[\u0000-\u001f]/.test(path)) {
+    showToast("Enter an absolute remote path beginning with /.", "info");
+    return;
+  }
+  await navigateFiles(path);
 }
 
 export async function openEditor(path: string): Promise<void> {

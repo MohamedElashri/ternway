@@ -10,6 +10,7 @@ mod secret_provider;
 mod vault_lock;
 mod disk;
 mod editor;
+mod directory_bookmarks;
 mod identities;
 mod interface_fonts;
 mod local_pty;
@@ -1505,6 +1506,18 @@ fn open_in_editor(
     Ok(Some(editor::login_shell_command(&invocation)))
 }
 
+/// Launches the configured host and folder via VS Code's Remote - SSH extension.
+#[tauri::command(async)]
+fn open_remote_directory_in_vscode(
+    state: State<'_, AppState>,
+    server_id: String,
+    path: String,
+) -> Result<(), AppError> {
+    let profile = state.store.get_server(&server_id)?;
+    editor::open_remote_directory_in_vscode(&profile, &path)?;
+    Ok(())
+}
+
 /// Which of the candidate paths (relative to `base`, or `~/...`) are existing files.
 #[tauri::command(async)]
 fn resolve_paths(base: Option<String>, candidates: Vec<String>) -> Vec<Option<String>> {
@@ -2052,6 +2065,9 @@ pub fn run() {
             close_log_stream,
             get_ports,
             list_remote_files,
+            directory_bookmarks::list_directory_bookmarks,
+            directory_bookmarks::set_directory_bookmark,
+            open_remote_directory_in_vscode,
             read_remote_file,
             write_remote_file,
             remote_file_action,
