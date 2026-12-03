@@ -137,6 +137,11 @@ impl Store {
         schema
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS connection_order (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, position INTEGER NOT NULL);
+                 CREATE TABLE IF NOT EXISTS saved_command_inputs (
+                     command_id TEXT PRIMARY KEY NOT NULL REFERENCES saved_commands(id) ON DELETE CASCADE,
+                     labels_json TEXT NOT NULL DEFAULT '[]',
+                     accepts_paths INTEGER NOT NULL DEFAULT 0 CHECK (accepts_paths IN (0,1))
+                 );
                  CREATE TABLE IF NOT EXISTS connection_folders (path TEXT PRIMARY KEY NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_folder_order (path TEXT PRIMARY KEY NOT NULL REFERENCES connection_folders(path) ON DELETE CASCADE, position INTEGER NOT NULL);
                  CREATE TABLE IF NOT EXISTS library_preferences (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
@@ -703,7 +708,9 @@ impl Store {
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
         let mut statement = connection.prepare(
-            "SELECT id, server_id, name, command FROM saved_commands WHERE server_id IS NULL OR server_id = ?1 ORDER BY name COLLATE NOCASE"
+            "SELECT id, server_id, name, command, COALESCE(labels_json, '[]'), COALESCE(accepts_paths, 0)
+             FROM saved_commands LEFT JOIN saved_command_inputs ON command_id = saved_commands.id
+             WHERE server_id IS NULL OR server_id = ?1 ORDER BY name COLLATE NOCASE"
         ).map_err(|error| format!("Could not read saved commands: {error}"))?;
         let rows = statement
             .query_map([server_id], |row| {
@@ -712,6 +719,9 @@ impl Store {
                     server_id: row.get(1)?,
                     name: row.get(2)?,
                     command: row.get(3)?,
+                    parameters: serde_json::from_str(&row.get::<_, String>(4)?).map_err(|error|
+                        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(error)))?,
+                    accepts_paths: row.get(5)?,
                 })
             })
             .map_err(|error| format!("Could not read saved commands: {error}"))?;
@@ -728,6 +738,8 @@ impl Store {
         if command.len() > 20_000 {
             return Err("Saved commands are limited to 20 KB".to_string());
         }
+        let parameters = crate::saved_script::parameters(&input.parameters)?;
+        let labels_json = serde_json::to_string(&parameters).map_err(|error| error.to_string())?;
         if let Some(server_id) = input.server_id.as_deref() {
             self.get_server(server_id)?;
         }
@@ -736,19 +748,28 @@ impl Store {
             .clone()
             .filter(|id| !id.trim().is_empty())
             .unwrap_or_else(|| Uuid::new_v4().to_string());
-        let connection = self
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        connection.execute(
+        let tx = connection.transaction().map_err(|error| error.to_string())?;
+        tx.execute(
             "INSERT INTO saved_commands(id, server_id, name, command) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET server_id=excluded.server_id, name=excluded.name, command=excluded.command",
             params![id, input.server_id, name, command],
         ).map_err(|error| format!("Could not save command: {error}"))?;
+        tx.execute(
+            "INSERT INTO saved_command_inputs (command_id, labels_json, accepts_paths) VALUES (?1, ?2, ?3)
+             ON CONFLICT(command_id) DO UPDATE SET labels_json = excluded.labels_json, accepts_paths = excluded.accepts_paths",
+            params![id, labels_json, input.accepts_paths],
+        ).map_err(|error| format!("Could not save script inputs: {error}"))?;
+        tx.commit().map_err(|error| error.to_string())?;
         Ok(crate::models::SavedCommand {
             id,
             server_id: input.server_id.clone(),
             name,
             command,
+            parameters,
+            accepts_paths: input.accepts_paths,
         })
     }
 

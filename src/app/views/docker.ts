@@ -5,7 +5,8 @@ import { escapeHtml, meter } from "../format";
 import { renderViewLoading } from "../render";
 import { activeCapabilities, state } from "../state";
 import { shortId } from "../workspace";
-import { renderCommandResults, renderUnsupported } from "./admin";
+import { renderCommandResults } from "../command-results";
+import { renderUnsupported } from "./admin";
 import { renderLogViewer } from "./logs";
 import { renderCollectionFooter } from "./system";
 

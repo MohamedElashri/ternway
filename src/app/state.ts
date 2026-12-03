@@ -1,4 +1,5 @@
 import type { SettingsPage } from "./settings-pages";
+import type { ScriptRun } from "./saved-scripts";
 
 import { restoredTheme, themePreset } from "./theme-presets";
 import { type UnlistenFn } from "@tauri-apps/api/event";
@@ -129,6 +130,7 @@ export class AppState {
   securitySnapshot: SecuritySnapshot | null = null;
   savedCommands: SavedCommand[] = [];
   editingCommand: SavedCommand | null = null;
+  scriptRun: ScriptRun | null = null;
   tunnels: TunnelConfig[] = [];
   tunnelStatuses: TunnelStatus[] = [];
   editingTunnel: TunnelConfig | null = null;

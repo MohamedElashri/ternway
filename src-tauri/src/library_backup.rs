@@ -25,6 +25,7 @@ const TABLES: &[(&str,&str)] = &[
     ("password_references","server_id,reference_json"),
     ("import_origins","source_key,server_id,snapshot_json"),
     ("saved_commands","id,server_id,name,command"),
+    ("saved_command_inputs","command_id,labels_json,accepts_paths"),
     ("tunnels","id,server_id,name,kind,bind_host,bind_port,target_host,target_port"),
 ];
 #[derive(Clone, Serialize, Deserialize)]
@@ -69,6 +70,7 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_folder_order".into()).or_default();
     backup.tables.entry("library_preferences".into()).or_default();
     backup.tables.entry("connection_appearance".into()).or_default();
+    backup.tables.entry("saved_command_inputs".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -147,6 +149,11 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
                 .execute(params_from_iter(values))
                 .map_err(|_| format!("Invalid or conflicting entries in backup {table}"))?;
         }
+    }
+    for row in &backup.tables["saved_command_inputs"] {
+        let json = row[1].as_str().ok_or("Invalid saved script parameters")?;
+        let labels: Vec<String> = serde_json::from_str(json).map_err(|_| "Invalid saved script parameters")?;
+        crate::saved_script::parameters(&labels)?;
     }
     for row in &backup.tables["connection_folders"] {
         crate::connection_folders::normalize_path(row[0].as_str().ok_or("Invalid folder path")?)?;

@@ -735,6 +735,10 @@ pub struct SavedCommand {
     pub server_id: Option<String>,
     pub name: String,
     pub command: String,
+    #[serde(default)]
+    pub parameters: Vec<String>,
+    #[serde(default)]
+    pub accepts_paths: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -744,6 +748,10 @@ pub struct SavedCommandInput {
     pub server_id: Option<String>,
     pub name: String,
     pub command: String,
+    #[serde(default)]
+    pub parameters: Vec<String>,
+    #[serde(default)]
+    pub accepts_paths: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

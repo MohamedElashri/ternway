@@ -413,7 +413,7 @@ export interface ContainerExec { command: string; shell: string; }
 export interface FirewallSnapshot { provider?: string; enabled: boolean; rules: string[]; }
 export interface AuthorizedKey { id: string; kind: string; fingerprint: string; comment: string; key: string; }
 export interface SecuritySnapshot { updates: number; securityUpdates: number; rebootRequired: boolean; lastPackageUpdate?: string; kernelVersion: string; containerVersion?: string; containerUpdateAvailable: boolean; packageUpdatesAvailable: boolean; }
-export interface SavedCommand { id: string; serverId?: string; name: string; command: string; }
+export interface SavedCommand { id: string; serverId?: string; name: string; command: string; parameters?: string[]; acceptsPaths?: boolean; }
 export interface TunnelConfig { id: string; serverId: string; name: string; kind: "local" | "remote" | "socks"; bindHost: string; bindPort: number; targetHost: string; targetPort: number; }
 export interface TunnelStatus { id: string; running: boolean; error?: string; }
 export interface CommandResult { serverId: string; serverName: string; stdout: string; stderr: string; exitCode: number; error?: string; }
