@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 - 2026-12-03
+
+- Redesign the workspace, tabs, connection library, and Settings. Add a workspace home, bulk tab closing, 20 new themes, and custom palettes.
+- Organize connections in separate libraries with inherited folder defaults, selected-folder Git sync, and Tailscale peer import.
+- View saved host details, Docker and Compose resources, Proxmox guests, and Kubernetes pods.
+- Add file history, bookmarks, VS Code integration, reusable scripts, and shortcuts for web services, remote desktops, and workspaces.
+- Keep terminal tabs usable after a cancelled SSH reconnect and improve search in large connection libraries.
+
 ## 0.6.3 - 2026-12-02
 
 - Give terminals more room with a compact server header, clearer tabs and split focus, and simpler connection rows.
