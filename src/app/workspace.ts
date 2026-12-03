@@ -9,7 +9,7 @@ import { loadDashboard, loadDockerSection, loadFiles } from "./actions/remote";
 import { errorText, OperationCancelledError } from "./command-client";
 import { render } from "./render";
 import { cancelCurrentOperation, invokeCommand, setError } from "./session";
-import { activeServer, activeCapabilities, activeTerminalTabByWorkspace, activeTerminalTabs, activeWorkspaceTab, connectedServerIds, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, createLogViewer, dashboardSnapshots, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, root, serverTabViews, SERVICE_PAGE_SIZE, state, terminalDocks } from "./state";
+import { activeServer, activeCapabilities, activeTerminalTabByWorkspace, activeTerminalTabs, activeWorkspaceTab, connectedServerIds, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, createLogViewer, dashboardSnapshots, directoryHistories, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, root, serverTabViews, SERVICE_PAGE_SIZE, state, terminalDocks } from "./state";
 import { closeTerminalPanes, disposeTerminalSurfaces, openNewTerminal } from "./terminal";
 import type { View } from "./types";
 
@@ -231,6 +231,7 @@ export async function closeWorkspaceTabs(workspaceTabIds: readonly string[], tit
       serverTabViews.delete(id);
       dashboardSnapshots.delete(id);
       fileLocations.delete(id);
+      directoryHistories.delete(id);
       terminalDocks.delete(id);
     }
     const disconnects = [...servers].filter(id => !state.openServerTabs.some(tab => tab.serverId === id)).map(async serverId => {
@@ -275,6 +276,9 @@ export async function applySnapshot(snapshot: AppStateSnapshot, loadView = false
   state.snapshot = snapshot;
   const activeTabIndex = state.activeWorkspaceTabId ? state.openServerTabs.findIndex((tab) => tab.id === state.activeWorkspaceTabId) : -1;
   state.openServerTabs = state.openServerTabs.filter((tab) => state.snapshot.servers.some((server) => server.id === tab.serverId));
+  for (const id of directoryHistories.keys()) {
+    if (!state.openServerTabs.some(tab => tab.id === id)) directoryHistories.delete(id);
+  }
   if (state.activeServerId && !state.snapshot.servers.some((server) => server.id === state.activeServerId)) {
     const nextTab = state.openServerTabs[Math.min(Math.max(activeTabIndex, 0), state.openServerTabs.length - 1)] ?? null;
     state.activeWorkspaceTabId = nextTab?.id ?? null;

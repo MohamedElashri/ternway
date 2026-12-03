@@ -181,9 +181,124 @@ pub fn spawn_detached(invocation: &str) -> Result<(), String> {
         .map_err(|error| format!("Could not start the editor: {error}"))
 }
 
+fn vscode_arguments(
+    profile: &crate::models::ServerProfile,
+    path: &str,
+) -> Result<[String; 3], String> {
+    crate::directory_bookmarks::validate(path, "VS Code")?;
+    let token = |value: &str| {
+        !value.is_empty()
+            && !value.starts_with('-')
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    };
+    let target = if let Some(reference) = &profile.open_ssh {
+        let reference = crate::openssh::validate_reference(reference)?;
+        if reference.config_path.is_some() {
+            return Err("Make this host alias available in the default OpenSSH config to use VS Code Remote.".into());
+        }
+        if !token(&reference.alias) {
+            return Err(
+                "Use a simple OpenSSH alias for this host to open it in VS Code Remote.".into(),
+            );
+        }
+        reference.alias
+    } else {
+        if profile.port != 22 || profile.jump_host_id.is_some() || !token(&profile.username) {
+            return Err(
+                "Link this host through an OpenSSH alias to give VS Code its SSH route.".into(),
+            );
+        }
+        let host = profile.host.trim_matches(['[', ']']);
+        if host.parse::<std::net::Ipv6Addr>().is_ok() {
+            format!("{}@[{host}]", profile.username)
+        } else if token(host) {
+            format!("{}@{host}", profile.username)
+        } else {
+            return Err("Use an OpenSSH alias for this host to open it in VS Code Remote.".into());
+        }
+    };
+    Ok([
+        "--remote".into(),
+        format!("ssh-remote+{target}"),
+        format!("{}/", path.trim_end_matches('/')),
+    ])
+}
+
+pub fn open_remote_directory_in_vscode(
+    profile: &crate::models::ServerProfile,
+    path: &str,
+) -> Result<(), String> {
+    let args = vscode_arguments(profile, path)?;
+    let mut candidates = vec![std::path::PathBuf::from("code")];
+    if cfg!(target_os = "macos") {
+        const RELATIVE: &str =
+            "Applications/Visual Studio Code.app/Contents/Resources/app/bin/code";
+        candidates.push(std::path::Path::new("/").join(RELATIVE));
+        if let Some(home) = dirs::home_dir() {
+            candidates.push(home.join(RELATIVE));
+        }
+    }
+    for binary in candidates {
+        let mut command = Command::new(binary);
+        crate::appimage::apply_std(&mut command);
+        match command
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(mut child) => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return Ok(());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Could not open VS Code: {error}")),
+        }
+    }
+    Err(
+        "Install VS Code with the Remote - SSH extension and make its code command available."
+            .into(),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vscode_remote_passes_paths_as_arguments_and_keeps_linked_ssh_routes() {
+        let mut profile: crate::models::ServerProfile = serde_json::from_value(serde_json::json!({
+            "id": "test", "name": "dev", "host": "dev.example.test", "username": "qa", "port": 22,
+            "authMethod": "privateKey", "tags": [], "notes": "", "favorite": false,
+            "createdAt": "", "updatedAt": ""
+        }))
+        .unwrap();
+        assert_eq!(
+            vscode_arguments(&profile, "/srv/code's directory.with.dot").unwrap(),
+            [
+                "--remote",
+                "ssh-remote+qa@dev.example.test",
+                "/srv/code's directory.with.dot/"
+            ],
+        );
+        assert!(vscode_arguments(&profile, "relative").is_err());
+        profile.port = 2222;
+        assert!(vscode_arguments(&profile, "/srv").is_err());
+        profile.open_ssh = Some(crate::models::OpenSshConfig {
+            alias: "dev-route".into(),
+            config_path: None,
+            share_connection: true,
+        });
+        assert_eq!(
+            vscode_arguments(&profile, "/").unwrap(),
+            ["--remote", "ssh-remote+dev-route", "/"]
+        );
+    }
 
     #[test]
     fn terminal_editors_take_plus_line() {

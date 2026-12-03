@@ -1011,3 +1011,9 @@ button.workspace-dock-toggle[aria-pressed="true"] { background: var(--workspace-
 .shortcut-row-copy { min-width: 0; display: grid; gap: 4px; }
 .shortcut-row code { overflow-wrap: anywhere; }
 .container-ports > span:not(.workspace-menu-anchor) { min-width: 0; overflow-wrap: anywhere; }
+
+.file-path-controls { display: flex; flex: 1 1 15rem; align-items: center; gap: 5px; min-width: 0; }
+.file-path-controls .icon-button { flex: 0 0 auto; }
+.file-path-controls .breadcrumbs { flex: 1 1 auto; }
+.file-path-controls .icon-button:disabled { opacity: .43; cursor: default; }
+.files-toolbar-actions { flex-wrap: wrap; }

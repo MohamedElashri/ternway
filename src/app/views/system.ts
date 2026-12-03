@@ -1,3 +1,4 @@
+import { renderDirectoryMenu } from "../directory-bookmarks";
 import { renderTerminalTab } from "../tab-view";
 import { renderTabActions } from "../tab-menu";
 import { renderTerminalControls } from "../terminal-controls";
@@ -8,7 +9,7 @@ import { groupTitle } from "../terminal";
 import type { TerminalGroup } from "../types";
 import { escapeHtml, formatBytes, formatDate, formatDuration, meter } from "../format";
 import { renderViewLoading } from "../render";
-import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGroups, isLocalWorkspace, quickMode, state } from "../state";
+import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGroups, directoryHistories, isLocalWorkspace, quickMode, state } from "../state";
 import type { DashboardCardName } from "../types";
 import { renderUnsupported } from "./admin";
 import { workspaceMenu, workspaceMenuItem } from "../workspace-menu";
@@ -124,10 +125,15 @@ export function renderFiles(): string {
   const upload = workspaceMenu("Upload files or folders", "upload",
     workspaceMenuItem("Upload files…", "file", 'data-action="upload-file"') +
     workspaceMenuItem("Upload folder…", "folder", 'data-action="upload-folder"'), "Upload", "button button-primary");
+  const history = directoryHistories.get(state.activeWorkspaceTabId ?? "");
   return `<section class="files-workspace" aria-label="Files">
     <div class="files-toolbar">
-      <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
-      <div class="files-toolbar-actions"><button class="icon-button" data-action="save-directory-launch" aria-label="Create desktop shortcut for this directory" title="Create desktop shortcut">${icon("plus")}</button><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
+      <div class="file-path-controls">
+        <button type="button" class="icon-button" data-action="file-back" aria-label="Back one directory" title="Back"${history?.target(-1) ? "" : " disabled"}>${icon("back")}</button>
+        <button type="button" class="icon-button" data-action="file-forward" aria-label="Forward one directory" title="Forward"${history?.target(1) ? "" : " disabled"}>${icon("chevron")}</button>
+        <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
+      </div>
+      <div class="files-toolbar-actions">${state.activeServerId ? renderDirectoryMenu(state.activeServerId, state.remotePath) : ""}<button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>
     </div>
     <div class="panel table-panel file-table-panel" data-file-drop>
       <div class="file-table-search"><span>${icon("search")}</span><input data-field="file-search" aria-label="Filter files" value="${escapeHtml(state.remoteFileSearch)}" placeholder="Filter files…"/>

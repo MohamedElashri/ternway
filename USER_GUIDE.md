@@ -310,6 +310,17 @@ SFTP the shell starts as usual.
 Set `shell-integration = none` to turn it off. Shells already integrated for Ghostty, iTerm2 or
 VS Code emit the same sequences and work too.
 
+## Navigating remote files
+
+In **Files**, use the back and forward buttons to revisit directories in the current workspace.
+**Directories → Go to path** opens an absolute remote path. Bookmark a directory to revisit it
+from any workspace for the same host. Bookmarks persist across restarts and are included in
+library backups. Use the same menu to rename or remove them.
+
+**Directories → Open in VS Code Remote** opens the current directory using VS Code's Remote - SSH
+extension and its own SSH authentication. Install the extension and the local `code` command.
+Use an OpenSSH alias from the default SSH config for a custom port or jump host.
+
 ## Editing remote files locally
 
 In a server's Files view, the terminal button on a file opens it in your editor in a local pane

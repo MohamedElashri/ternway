@@ -14,6 +14,7 @@ import time
 import urllib.error
 import urllib.request
 from native_webdriver import request as webdriver_request
+import native_directory_review
 
 if not sys.platform.startswith("linux"):
     raise SystemExit("Run this harness on an isolated Linux test runner.")
@@ -22,6 +23,7 @@ root = Path(os.environ["TERNWAY_GUI_ROOT"]).resolve()
 root.mkdir(mode=0o700, parents=True, exist_ok=False)
 artifacts = root / "artifacts"
 artifacts.mkdir()
+native_directory_review.prepare(root)
 for name in ["config", "data", "cache", "shell"]:
     (root / name).mkdir(mode=0o700)
 os.environ.update({"XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"), "SHELL": "/bin/sh", "ENV": "/dev/null", "BASH_ENV": "/dev/null", "ZDOTDIR": str(root / "shell"), "TAURI_WEBVIEW_AUTOMATION": "true"})
@@ -779,6 +781,7 @@ try:
     listing = invoke('list_remote_files', serverId=server_id, request={'path':'/qa-files','showHidden':False,'offset':0,'limit':100})
     assert any(row['name']=='renamed.txt' for row in listing['items'])
     select_server_view('files')
+    native_directory_review.run(globals(), server_id)
     scroll_folder = fixture_root / 'files' / 'qa-scroll'
     scroll_folder.mkdir()
     for index in range(24):

@@ -138,6 +138,12 @@ impl Store {
         schema
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS connection_order (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, position INTEGER NOT NULL);
+                 CREATE TABLE IF NOT EXISTS directory_bookmarks (
+                     server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                     path TEXT NOT NULL,
+                     label TEXT NOT NULL,
+                     PRIMARY KEY (server_id, path)
+                 );
                  CREATE TABLE IF NOT EXISTS connection_folders (path TEXT PRIMARY KEY NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_folder_defaults (path TEXT PRIMARY KEY NOT NULL, defaults_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_folder_inheritance (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, flags_json TEXT NOT NULL);

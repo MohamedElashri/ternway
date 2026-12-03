@@ -1,5 +1,6 @@
 import { refreshLibraryProfiles } from "./app/library-profiles";
 import { openPendingShortcuts } from "./app/launch-shortcuts";
+import { refreshDirectoryBookmarks } from "./app/directory-bookmarks";
 import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
@@ -86,6 +87,11 @@ async function installEventListeners(): Promise<void> {
   }, listen));
   if (!quickMode) state.terminalUnlisteners.push(await listen("library-profiles-changed", () => { void refreshLibraryProfiles().catch(setError); }));
   state.terminalUnlisteners.push(await listen("library-changed", () => { void refreshConnectionLibrary().catch(setError); }));
+  state.terminalUnlisteners.push(await listen<string>("directory-bookmarks-changed", event => {
+    if (state.activeServerId === event.payload && state.activeView === "files") {
+      void refreshDirectoryBookmarks(event.payload).catch(setError);
+    }
+  }));
   state.terminalUnlisteners.push(await listen("transfer-queue-changed", () => { void refreshTransferQueue().catch(error => showToast(errorText(error), "info")); }));
   state.terminalUnlisteners.push(await listen<{token: string; message: string}>("shutdown-aborted", event => { releaseShutdown(event.payload.token); showToast(event.payload.message, "info"); }));
   // Quit can be requested before this webview has installed its event listener.
