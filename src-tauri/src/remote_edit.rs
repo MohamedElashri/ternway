@@ -187,11 +187,7 @@ pub fn start(
         .map(|name| name.to_string_lossy().into_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "file".into());
-    use tauri::Manager;
-    let dir = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
+    let dir = crate::library_profiles::data_path(&app)
         .join("remote-edits")
         .join(&id);
     fs::create_dir_all(&dir)
@@ -337,12 +333,7 @@ pub struct Recovery {
 }
 
 pub fn recoveries(app: &AppHandle, edits: &RemoteEdits) -> Result<Vec<Recovery>, String> {
-    use tauri::Manager;
-    let root = app
-        .path()
-        .app_local_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("remote-edits");
+    let root = crate::library_profiles::data_path(app).join("remote-edits");
     let mut result = Vec::new();
     if !root.exists() {
         return Ok(result);

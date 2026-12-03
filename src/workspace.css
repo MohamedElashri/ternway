@@ -894,3 +894,34 @@ button.workspace-dock-toggle[aria-pressed="true"] { background: var(--workspace-
   .settings-dialog .settings-nav-item { gap: 4px; padding-inline: 5px; font-size: .75rem; }
   .settings-dialog .settings-content { padding-inline: 13px; }
 }
+
+.modal-git-library { width: min(840px, 100%); }
+.git-sync-review { max-height: min(55vh, 500px); }
+.git-sync-review td { vertical-align: top; }
+.git-profile strong, .git-profile small, .git-sync-review td > small { display: block; overflow-wrap: anywhere; }
+.git-profile small, .git-sync-review td > small { color: var(--muted); }
+.git-sync-fields { display: grid; min-width: 0; gap: 12px; border: 0; padding: 0; margin: 0; }
+
+.modal-library-profiles { width: min(560px, 100%); }
+.library-profile-list { display: grid; gap: .5rem; }
+.library-profile-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--line); border-radius: 8px; padding: .65rem .75rem; }
+.library-profile-row strong { min-width: 0; overflow-wrap: anywhere; }
+.library-profile-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+
+.connection-inheritance {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.connection-inheritance legend { padding: 0 5px; font-size: .75rem; }
+.connection-inheritance [data-inherit-value] {
+  margin-inline-start: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.connection-inheritance p { margin: 2px 0 0; }
+.connection-inheritance [hidden], [data-folder-appearance][hidden] { display: none; }

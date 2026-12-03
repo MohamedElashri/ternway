@@ -1,4 +1,6 @@
 import { searchConnections } from "./sidebar-layout";
+import { editLibraryProfile, showLibraryProfiles, switchLibraryProfile } from "./library-profiles";
+import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } from "./git-library";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
@@ -34,6 +36,7 @@ import { loadLogFileChoices, loadLogViewer, logViewerForScope, setLogFollowing, 
 import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
 import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServer, deleteGroup, deleteServer, disconnectActiveServer, duplicateServer, openPackageDetails, resetCredentialsForm, resetUserPasswordForm, runCronAction, runPackageAction, runUserAction, saveCronForm, saveServerForm, saveWorkspaceTabRenameForm, submitMasterPasswordForm } from "./actions/servers";
 import { formatBytes } from "./format";
+import { saveFolderDefaults, syncFolderInheritance } from "./folder-defaults";
 import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
 import { groupKey, render, renderConnectionSidebar, renderSettingsDialog } from "./render";
 import { closeCustomSelects, syncCustomSelect } from "./select-controls";
@@ -342,6 +345,16 @@ export async function runAction(action: string, target: HTMLElement = document.c
       renderConnectionSidebar();
       searchConnections(root);
       break;
+    case "library-profiles": await showLibraryProfiles().catch(setError); break;
+    case "add-library-profile": await editLibraryProfile(); break;
+    case "rename-library-profile":
+      if (target.dataset.profileId) await editLibraryProfile(target.dataset.profileId);
+      break;
+    case "switch-library-profile":
+      if (target.dataset.profileId) await switchLibraryProfile(target.dataset.profileId);
+      break;
+    case "git-library": showGitLibrary(); break;
+    case "return-git-library": returnGitLibrary(); break;
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;
@@ -349,6 +362,12 @@ export async function runAction(action: string, target: HTMLElement = document.c
       root.querySelector<HTMLElement>(`[data-action="folder-actions"][data-folder="${CSS.escape(path)}"]`)?.focus();
       break;
     }
+    case "edit-folder-defaults":
+      state.defaultsFolderPath = target.dataset.folder ?? "";
+      state.folderMenuPath = null;
+      state.modal = "folder-defaults";
+      render();
+      break;
     case "create-connection-folder":
     case "rename-connection-folder":
     case "delete-connection-folder":
@@ -410,7 +429,14 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "select-import-hosts": sshImport.select(target.closest<HTMLFormElement>("form")!, true); break;
     case "clear-import-hosts": sshImport.select(target.closest<HTMLFormElement>("form")!, false); break;
     case "cancel-ssh-import": sshImport.cancel(target.closest<HTMLFormElement>("form")!); break;
-    case "add-server": state.editingServer = null; state.modal = "server"; state.errorMessage = ""; render(); break;
+    case "add-server":
+      state.editingServer = null;
+      state.newServerFolder = target.dataset.folder ?? "";
+      state.folderMenuPath = null;
+      state.modal = "server";
+      state.errorMessage = "";
+      render();
+      break;
     case "restart-app": await invoke("request_app_restart"); break;
     case "show-about":
       state.modal = "about"; render();
@@ -622,6 +648,10 @@ export async function runAction(action: string, target: HTMLElement = document.c
 export function handleInput(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
   if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
+  const form = input.closest<HTMLFormElement>('form[data-form="server"]');
+  if (form && (input.name === "groupName" || input.closest("[data-inherit-row]"))) {
+    syncFolderInheritance(form, input as HTMLInputElement);
+  }
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -700,6 +730,10 @@ export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
   if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
   if (input.hasAttribute("data-theme-base")) { resetCustomThemeBase(input as HTMLSelectElement); return; }
+  if (input.name === "inheritAppearance") {
+    const appearance = input.closest('form[data-form="folder-defaults"]')?.querySelector<HTMLElement>("[data-folder-appearance]");
+    if (appearance) appearance.hidden = (input as HTMLInputElement).checked;
+  }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -802,6 +836,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "change-password") await changeMasterPasswordForm(form);
   else if (kind === "reset-credentials") await resetCredentialsForm(form);
   else if (kind === "server") await saveServerForm(form, false);
+  else if (kind === "folder-defaults") await saveFolderDefaults(form);
   else if (kind === "editor") await saveEditorForm(form);
   else if (kind === "folder") await createFolder(form);
   else if (kind === "docker") await createDocker(form);
@@ -813,6 +848,8 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "firewall") await submitFirewallForm(form, event.submitter as HTMLButtonElement | null);
   else if (kind === "command") await saveCommandForm(form);
   else if (kind === "tunnel") await saveTunnelForm(form);
+  else if (kind === "preview-git-library") await reviewGitLibrary(form);
+  else if (kind === "apply-git-library") await applyGitLibrary(form);
   else if (kind === "workspace-tab-rename") saveWorkspaceTabRenameForm(form);
 }
 

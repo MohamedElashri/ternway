@@ -1,3 +1,4 @@
+import { DEFAULT_LIBRARY_ID, type LibrarySelection } from "../types";
 import type { SettingsPage } from "./settings-pages";
 import type { AppearancePage, CustomThemeEditor } from "./appearance-view";
 
@@ -56,6 +57,7 @@ const storedAppearance = restoredTheme(localStorage);
 export class AppState {
   interfaceScale = legacyInterfaceScale(localStorage);
   snapshot: AppStateSnapshot = { identities: [], version: 1, servers: [], sshKeys: [], sshConfigEntries: [] };
+  librarySelection: LibrarySelection = { activeId: DEFAULT_LIBRARY_ID, profiles: [{ id: DEFAULT_LIBRARY_ID, name: "Default" }] };
   localWorkspaceOpen = true;
   activeServerId: string | null = null;
   activeWorkspaceTabId: string | null = null;
@@ -77,6 +79,8 @@ export class AppState {
   hostDetails: { serverId: string; busy?: "details" | "publicIp"; error?: string } | null = null;
   transferQueueOpen = false;
   editingServer: ServerProfile | null = null;
+  newServerFolder = "";
+  defaultsFolderPath = "";
   renamingWorkspaceTabId: string | null = null;
   credentialStatus: CredentialStatus = { configured: false, unlocked: false };
   sshPasswordPrompt: { serverId: string; message: string } | null = null;

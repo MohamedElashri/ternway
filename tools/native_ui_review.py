@@ -137,15 +137,18 @@ def run(h):
           && document.querySelector('#app').dataset.colorTheme===(dark ? 'ternway-dark' : 'ternway-light');
     """), 'system mode selects separate theme presets and applies the current mode')
     h['click']('[data-theme-picker-mode="dark"]')
+    h['execute']("document.querySelector('[data-theme-picker-mode=dark]').focus();")
+    h['wait'](lambda: h['read']("return document.activeElement?.dataset.themePickerMode==='dark';"),
+              'dark theme tab receives focus before sending an arrow key')
     original_theme = h['read']("return document.querySelector('#app').dataset.colorTheme;")
     h['request']('POST', f"/session/{h['session']}/actions", {'actions': [{'type': 'key', 'id': 'theme-tabs', 'actions': [
         {'type': 'keyDown', 'value': '\ue014'}, {'type': 'keyUp', 'value': '\ue014'},
     ]}]})
-    assert h['read']("""
+    h['wait'](lambda: h['read']("""
       return document.activeElement.dataset.themePickerMode==='light'
         && !!document.querySelector('[data-theme-options="dark"][hidden]')
         && document.querySelector('#app').dataset.colorTheme===arguments[0];
-    """, original_theme), 'keyboard switches the visible theme group without applying a preset'
+    """, original_theme), 'keyboard switches the visible theme group without applying a preset')
     h['execute']("document.querySelector('[data-theme-id=github-light-high-contrast]').focus();")
     assert h['read']("""
       return document.querySelector('[data-theme-preview]').dataset.themePreview==='github-light-high-contrast'

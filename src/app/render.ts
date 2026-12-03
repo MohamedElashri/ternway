@@ -16,6 +16,7 @@ import { renderTransferBadge, renderTransferDrawer, syncDrawerProgress } from ".
 import { applyThemeTokens, themePreset } from "./theme-presets";
 import { connectionAccent, renderConnectionLabel } from "./connection-appearance";
 import { collapsedGroups } from "./connection-groups";
+import { syncFolderInheritance } from "./folder-defaults";
 import { unavailableToolReason } from "./navigation";
 import { icon } from "../icons";
 import { AGENT_APPROVAL_HINT } from "./connection-lifecycle";
@@ -101,6 +102,8 @@ export function render(): void {
   restoreConnectionForm(root, previousConnectionForm);
   restoreConnectionForm(root, previousPasswordForm);
   restoreConnectionForm(root, previousImportForm);
+  const connectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
+  if (connectionForm) syncFolderInheritance(connectionForm);
   const nextSettings = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   if (nextSettings && settingsScroll && settingsScroll.page === nextSettings.dataset.settingsPagePanel) nextSettings.scrollTop = settingsScroll.top;
   root.querySelector(".settings-nav [aria-current='page']")?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -329,9 +332,14 @@ export function renderServerGroups(servers: ServerProfile[]): string {
 export function renderServerRail(): string {
   const servers = filteredServers();
   const libraryMenu = workspaceMenu("Connection library actions", "more",
+    workspaceMenuItem("Connection libraries…", "layout", 'data-action="library-profiles"') +
+    workspaceMenuItem("Git library sync", "refresh", 'data-action="git-library"') +
     workspaceMenuItem("Import SSH config", "download", 'data-action="import-ssh-config"') +
     workspaceMenuItem("New folder", "folder", 'data-action="create-connection-folder"') +
     workspaceMenuItem("Manage library", "settings", 'data-action="library-tools"'), "", "icon-button library-icon");
+  const active = state.librarySelection.profiles.find(profile => profile.id === state.librarySelection.activeId);
+  const libraryName = active && state.librarySelection.profiles.length > 1
+    ? `<button type="button" class="library-profile-name" data-action="library-profiles" title="Switch connection library">${escapeHtml(active.name)}</button>` : "";
   return `<aside class="server-rail" id="connections-sidebar" data-sidebar="connections" aria-label="Connections">
     <div class="sidebar-layout-controls" data-sidebar-compact hidden>
       <button type="button" class="icon-button sidebar-toggle" data-sidebar-toggle="connections" aria-controls="connections-sidebar" aria-label="Expand connections">${icon("sidebar")}</button>
@@ -339,12 +347,13 @@ export function renderServerRail(): string {
     <div class="compact-library" data-sidebar-compact hidden>
       <button class="icon-button" type="button" data-sidebar-search aria-label="Search connections" title="Search connections">${icon("search")}</button>
       <button class="icon-button" type="button" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>
+      <button class="icon-button" type="button" data-action="library-profiles" aria-label="Connection libraries" title="Connection libraries">${icon("folder")}</button>
       <button class="icon-button compact-footer" type="button" data-action="workspace-library" aria-label="Saved workspaces" title="Saved workspaces">${icon("layout")}</button>
     </div>
     <div class="server-rail-flyout" data-sidebar-expanded>
       <div class="sidebar-section server-section">
         <div class="library-heading">
-          <div class="library-heading-copy"><h2>Connections</h2><span data-library-count role="status">${libraryCount(servers.length)}</span></div>
+          <div class="library-heading-copy"><h2>Connections</h2><span data-library-count role="status">${libraryCount(servers.length)}</span>${libraryName}</div>
           <button type="button" class="icon-button library-icon library-add" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>${libraryMenu}
         </div>
         <div class="sidebar-search"><span>${icon("search")}</span><input data-field="server-search" value="${escapeHtml(state.serverQuery)}" placeholder="Find a connection" aria-label="Search connections and notes"/><button type="button" class="icon-button" data-action="clear-connection-search" aria-label="Clear connection search" ${state.serverQuery ? "" : "hidden"}>${icon("close")}</button></div>

@@ -1,3 +1,4 @@
+import { refreshLibraryProfiles } from "./app/library-profiles";
 import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
@@ -81,6 +82,7 @@ async function installEventListeners(): Promise<void> {
     settings: openSettingsFromWindow,
     updates: () => { void runAction("check-updates"); },
   }, listen));
+  if (!quickMode) state.terminalUnlisteners.push(await listen("library-profiles-changed", () => { void refreshLibraryProfiles().catch(setError); }));
   state.terminalUnlisteners.push(await listen("library-changed", () => { void refreshConnectionLibrary().catch(setError); }));
   state.terminalUnlisteners.push(await listen("transfer-queue-changed", () => { void refreshTransferQueue().catch(error => showToast(errorText(error), "info")); }));
   state.terminalUnlisteners.push(await listen<{token: string; message: string}>("shutdown-aborted", event => { releaseShutdown(event.payload.token); showToast(event.payload.message, "info"); }));
@@ -321,6 +323,7 @@ async function bootstrap(): Promise<void> {
   try {
     await installEventListeners();
     watchSharedSsh();
+    if (!quickMode) await refreshLibraryProfiles();
     await refreshSnapshot(false);
     state.credentialStatus = await invoke<CredentialStatus>("get_credential_status");
     state.loading = false;

@@ -12,7 +12,7 @@ import { revealConnectionFolder } from "./connection-groups";
 import { installSidebarDrag } from "./sidebar-drag";
 import { applySnapshot, invalidateSnapshot } from "./workspace";
 
-type LibrarySnapshot = Pick<AppStateSnapshot, "servers" | "connectionOrder" | "connectionFolders" | "connectionFolderOrder" | "defaultConnectionFolder" | "identities">;
+type LibrarySnapshot = Pick<AppStateSnapshot, "servers" | "connectionOrder" | "connectionFolders" | "connectionFolderDefaults" | "connectionFolderOrder" | "defaultConnectionFolder" | "identities">;
 const library = new LibraryQueue<LibrarySnapshot>(
   () => invoke<LibrarySnapshot>("get_connection_library"),
   async snapshot => {

@@ -144,6 +144,7 @@ impl Store {
             // Explicit reconciliation changes routing/auth only; keep personal organization.
             edited.name = previous.name.clone();
             edited.group_name = previous.group_name.clone();
+            edited.folder_inheritance = previous.folder_inheritance;
             edited.tags = previous.tags.clone();
             edited.notes = previous.notes.clone();
             edited.favorite = previous.favorite;
@@ -338,6 +339,7 @@ impl Store {
                 .map_err(|e| e.to_string())?;
             }
         }
+        crate::folder_defaults::validate_routes(&tx)?;
         tx.commit().map_err(|e| e.to_string())
     }
 }
@@ -382,9 +384,15 @@ pub fn bulk_connection_metadata(
     tags: Option<Vec<String>>,
     favorite: Option<bool>,
 ) -> Result<(), AppError> {
+    let before = if group.is_some() {
+        crate::folder_defaults::capture_routes(&state.store)?
+    } else {
+        None
+    };
     state.store.bulk_metadata(&ids, group, tags, favorite)?;
+    let result = crate::folder_defaults::finish_route_change(&state, before);
     let _ = app.emit("library-changed", ());
-    Ok(())
+    result
 }
 
 #[tauri::command(async)]

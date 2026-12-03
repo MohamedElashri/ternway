@@ -27,8 +27,10 @@ mod remote_host;
 mod transfer_queue;
 mod connection_library;
 mod connection_folders;
+mod folder_defaults;
 mod connection_sidebar;
 mod library_backup;
+mod library_profiles;
 mod remote_fs;
 mod sftp_wire;
 mod remote_integration;
@@ -44,6 +46,7 @@ mod update_support;
 mod window_geometry;
 mod terminal_window;
 mod ghostty;
+mod git_sync;
 mod desktop_clipboard;
 
 use log_stream::LogSessions;
@@ -279,6 +282,7 @@ fn get_state(state: State<'_, AppState>) -> Result<AppStateSnapshot, AppError> {
         servers: state.store.list_servers()?,
         connection_order: state.store.connection_order()?,
         connection_folders: state.store.connection_folders()?,
+        connection_folder_defaults: state.store.connection_folder_defaults()?,
         connection_folder_order: state.store.connection_folder_order()?,
         default_connection_folder: state.store.default_connection_folder()?,
         identities: state.store.list_identities()?,
@@ -327,9 +331,11 @@ fn set_connection_group(
     server_ids: Vec<String>,
     group_name: String,
 ) -> Result<(), AppError> {
+    let before = folder_defaults::capture_routes(&state.store)?;
     state.store.set_connection_group(&server_ids, &group_name)?;
+    let result = folder_defaults::finish_route_change(&state, before);
     let _ = app.emit("library-changed", ());
-    Ok(())
+    result
 }
 
 #[tauri::command(async)]
@@ -1426,7 +1432,7 @@ fn load_session(app: AppHandle, window: tauri::WebviewWindow) -> Result<Option<S
 }
 
 fn workspace_directory(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_local_data_dir().map(|p| p.join("workspaces")).map_err(|e| e.to_string())
+    Ok(library_profiles::data_path(app).join("workspaces"))
 }
 #[tauri::command(async)]
 fn list_workspaces(app: AppHandle) -> Result<layout_files::WorkspaceList, AppError> { Ok(layout_files::list(&workspace_directory(&app)?)?) }
@@ -1947,7 +1953,10 @@ pub fn run() {
                     let _ = window.emit_to(window.label(), event_name, ());
                 }
             });
-            let data_dir = app.path().app_local_data_dir()?;
+            let profiles = library_profiles::LibraryProfiles::open(app.path().app_local_data_dir()?)
+                .map_err(std::io::Error::other)?;
+            let data_dir = profiles.active_path();
+            app.manage(profiles);
             if let Err(error) = local_pty::install_shell_integration(&data_dir) {
                 eprintln!("ternway shell integration unavailable: {error}");
             }
@@ -1987,11 +1996,16 @@ pub fn run() {
             change_master_password,
             reset_credentials,
             get_state,
+            library_profiles::get_library_profiles,
+            library_profiles::save_library_profile,
+            library_profiles::switch_library_profile,
             connection_sidebar::get_connection_library,
             connection_library::import_connection,
             connection_library::inspect_import_source,
             connection_library::bulk_connection_metadata,
             library_backup::export_library_backup,
+            git_sync::preview_git_library,
+            git_sync::sync_git_library,
             library_backup::preview_library_backup,
             library_backup::restore_library_backup,
             save_server,
@@ -2003,6 +2017,7 @@ pub fn run() {
             connection_folders::create_connection_folder,
             connection_folders::rename_connection_folder,
             connection_folders::delete_connection_folder,
+            folder_defaults::save_folder_defaults,
             read_ssh_config,
             create_identity,
             find_onepassword_agent,

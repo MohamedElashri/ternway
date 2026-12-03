@@ -74,6 +74,8 @@ pub struct ServerProfile {
     pub key_path: Option<String>,
     pub jump_host_id: Option<String>,
     pub group_name: Option<String>,
+    #[serde(default, skip_serializing_if = "crate::folder_defaults::FolderInheritance::is_empty")]
+    pub folder_inheritance: crate::folder_defaults::FolderInheritance,
     pub tags: Vec<String>,
     pub appearance: Option<ConnectionAppearance>,
     pub notes: String,
@@ -114,6 +116,8 @@ pub struct ServerDraft {
     #[serde(default)]
     pub jump_host_id: Option<String>,
     pub group_name: Option<String>,
+    #[serde(default)]
+    pub folder_inheritance: crate::folder_defaults::FolderInheritance,
     #[serde(default)]
     pub tags: Vec<String>,
     pub appearance: Option<ConnectionAppearance>,
@@ -163,6 +167,7 @@ pub struct AppStateSnapshot {
     pub servers: Vec<ServerProfile>,
     pub connection_order: Vec<String>,
     pub connection_folders: Vec<String>,
+    pub connection_folder_defaults: crate::folder_defaults::DefaultsByFolder,
     pub connection_folder_order: Vec<String>,
     pub default_connection_folder: String,
     pub identities: Vec<crate::identities::Identity>,

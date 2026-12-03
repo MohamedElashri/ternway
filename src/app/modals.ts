@@ -1,3 +1,5 @@
+import { libraryProfilesContent } from "./library-profiles";
+import { gitLibraryContent } from "./git-library";
 import { renderSshImportForm } from "./ssh-import";
 import { renderConfigEditor } from "./config-editor";
 import { renderSettingsPages, type SettingsPageContent } from "./settings-pages";
@@ -16,6 +18,7 @@ import { enhanceSelects } from "./select-controls";
 import { renderUpdateSection } from "./updater";
 import { platform, root, state } from "./state";
 import { focusModal } from "./modal-state";
+import { effectiveFolderDefaults, folderDefaultsContent, renderFolderInheritance, syncFolderInheritance } from "./folder-defaults";
 import { CONNECTION_ACCENTS } from "./connection-appearance";
 
 export function renderAppDialog(): string {
@@ -52,6 +55,9 @@ export function finishAppDialog(value: boolean): void {
 }
 
 export function renderModal(): string {
+  if (state.modal === "folder-defaults") return renderModalShell("Folder defaults", escapeHtml(state.defaultsFolderPath || state.snapshot.defaultConnectionFolder || "Default"), folderDefaultsContent(), "modal-small");
+  if (state.modal === "library-profiles") return renderModalShell("Connection libraries", "", libraryProfilesContent(), "modal-library-profiles");
+  if (state.modal === "git-library") return renderModalShell("Git library sync", "", gitLibraryContent(), "modal-git-library");
   if (state.modal === "library-tools") return renderModalShell("Connection library", "Organize, back up and recover your connections.", libraryToolsContent(), "modal-settings modal-library");
   if (state.modal === "workspaces") return renderModalShell("Workspaces", "Saved connections and terminal layouts for each project.", workspaceLibraryContent(), "modal-workspaces");
   if (state.modal === "server") return renderServerModal();
@@ -210,6 +216,8 @@ export function renderTunnelModal(): string {
 export function renderServerModal(): string {
   const server = state.editingServer;
   const auth = server?.authMethod ?? "password";
+  const group = server ? server.groupName ?? "" : state.newServerFolder;
+  const showFolderOptions = group || server?.folderInheritance || Object.values(effectiveFolderDefaults(group)).some(value => value != null);
   const linked = auth === "openSsh";
   const usesUsername = !linked && auth !== "sshAgent";
   const bastions = state.snapshot.servers.filter(candidate => candidate.authMethod !== "openSsh" && candidate.id !== server?.id && !profileRouteContains(candidate, server?.id));
@@ -244,8 +252,9 @@ export function renderServerModal(): string {
           </div>
           <p class="field-hint">Shown in the connection library and on workspace tabs.</p>
         </details>
-        <details class="connection-options"><summary>${icon("chevron")} Folder, tags and notes</summary><div class="form-stack">
-          <label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(server?.groupName ?? "")}" placeholder="${escapeHtml(state.snapshot.defaultConnectionFolder ?? "Default")}"/><datalist id="connection-groups">${folders.map(folder => `<option value="${escapeHtml(folder)}"></option>`).join("")}</datalist></label>
+        <details class="connection-options" ${showFolderOptions ? "open" : ""}><summary>${icon("chevron")} Folder, tags and notes</summary><div class="form-stack">
+          <label class="field"><span>Folder</span><input name="groupName" list="connection-groups" value="${escapeHtml(group)}" placeholder="${escapeHtml(state.snapshot.defaultConnectionFolder ?? "Default")}"/><datalist id="connection-groups">${folders.map(folder => `<option value="${escapeHtml(folder)}"></option>`).join("")}</datalist></label>
+          ${renderFolderInheritance(group, auth, server?.folderInheritance, !server)}
           <label class="field"><span>Tags <small>Comma separated</small></span><input name="tags" value="${escapeHtml(server?.tags.join(", ") ?? "")}" placeholder="production, api"/></label>
           <label class="field"><span>Notes</span><textarea name="notes" rows="3">${escapeHtml(server?.notes ?? "")}</textarea></label>
           <label class="favorite-check"><input type="checkbox" name="favorite" ${server?.favorite ? "checked" : ""}/><span></span>Favorite connection</label>
@@ -417,6 +426,7 @@ export function renderAuthFieldsForForm(form: HTMLFormElement): void {
   test.textContent = linked ? "Save & open" : "Save & test";
   const fields = form.querySelector<HTMLElement>("[data-auth-fields]")!;
   fields.innerHTML = renderAuthFields(state.editingServer, auth);
+  syncFolderInheritance(form);
   enhanceSelects(root, fields);
 }
 
