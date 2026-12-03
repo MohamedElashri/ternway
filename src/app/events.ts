@@ -1,5 +1,6 @@
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
+import { openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
@@ -311,6 +312,21 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "discover-host-resources":
+      if (target.dataset.resourceHost) await toggleHostResources(target.dataset.resourceHost);
+      break;
+    case "refresh-host-resources":
+    case "more-host-containers":
+      if (target.dataset.resourceHost) await refreshHostResources(target.dataset.resourceHost, action === "more-host-containers");
+      break;
+    case "host-resource-shell":
+    case "host-resource-forward":
+    case "host-resource-container-view":
+    case "host-resource-container-logs":
+    case "host-resource-compose-view":
+    case "host-resource-compose-logs":
+      await openHostResource(action, target.dataset);
+      break;
     case "folder-actions": {
       const path = target.dataset.folder ?? "";
       state.folderMenuPath = state.folderMenuPath === path ? null : path;

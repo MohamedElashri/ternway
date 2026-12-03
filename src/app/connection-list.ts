@@ -19,6 +19,8 @@ export class ConnectionSearch {
   }
 }
 
+interface RowAccessory { revision: string; render(): string }
+
 interface ListPresentation extends FolderPresentation {
   paths: string[];
   collapsed: Set<string>;
@@ -39,6 +41,7 @@ function reconcile(parent: HTMLElement, children: HTMLElement[]): void {
 /** One bounded cache per mounted library. Detached rows are reusable during filtering. */
 export class ConnectionList {
   private rows = new Map<string, { element: HTMLElement; revision: string | undefined }>();
+  private accessories = new Map<string, { element: HTMLElement; revision: string }>();
   private folders = new Map<string, HTMLDetailsElement>();
   private empty = new WeakMap<HTMLElement, HTMLElement>();
   private library?: ServerProfile[];
@@ -52,17 +55,21 @@ export class ConnectionList {
     for (const row of list.querySelectorAll<HTMLElement>(".server-item[data-server-id]")) {
       this.rows.set(row.dataset.serverId!, { element: row, revision: row.dataset.connectionRevision });
     }
+    for (const accessory of list.querySelectorAll<HTMLElement>("[data-host-resources][data-host-resource-revision]")) {
+      this.accessories.set(accessory.dataset.hostResources!, { element: accessory, revision: accessory.dataset.hostResourceRevision! });
+    }
     for (const folder of list.querySelectorAll<HTMLDetailsElement>("details[data-connection-group]")) {
       this.folders.set(folder.dataset.connectionGroup!, folder);
     }
   }
 
-  update(allServers: ServerProfile[], matching: ServerProfile[], presentation: ListPresentation, renderItem: (server: ServerProfile) => string, rowRevision: (server: ServerProfile) => string): void {
+  update(allServers: ServerProfile[], matching: ServerProfile[], presentation: ListPresentation, renderItem: (server: ServerProfile) => string, rowRevision: (server: ServerProfile) => string, accessoryFor?: (server: ServerProfile) => RowAccessory | undefined): void {
     // Library snapshots replace their arrays on edits. Prune removed records so a
     // long-lived window cannot retain rows/folders from previous library versions.
     if (this.library !== allServers || this.paths !== presentation.paths) {
       const ids = new Set(allServers.map(server => server.id));
       for (const [id, cached] of this.rows) if (!ids.has(id)) { cached.element.remove(); this.rows.delete(id); }
+      for (const [id, cached] of this.accessories) if (!ids.has(id)) { cached.element.remove(); this.accessories.delete(id); }
       const keys = new Set(["ungrouped"]);
       const collect = (folder: ConnectionFolder) => {
         for (const child of folder.children) { keys.add(`folder:${child.path.toLowerCase()}`); collect(child); }
@@ -73,8 +80,9 @@ export class ConnectionList {
       this.paths = presentation.paths;
     }
     const revisions = new Map(matching.map(server => [server.id, rowRevision(server)]));
+    const accessories = new Map(matching.map(server => [server.id, accessoryFor?.(server)]));
     const model = JSON.stringify([
-      matching.map(server => [server.id, server.groupName, revisions.get(server.id)]),
+      matching.map(server => [server.id, server.groupName, revisions.get(server.id), accessories.get(server.id)?.revision]),
       presentation.paths, [...presentation.collapsed].sort(), presentation.searching,
       presentation.defaultName, presentation.order, presentation.menuFolder,
     ]);
@@ -96,6 +104,17 @@ export class ConnectionList {
         this.rows.set(server.id, cached);
       }
       return cached.element;
+    };
+    const serverChildren = (server: ServerProfile): HTMLElement[] => {
+      const rowElement = row(server);
+      const accessory = accessories.get(server.id);
+      if (!accessory) return [rowElement];
+      let cached = this.accessories.get(server.id);
+      if (cached?.revision !== accessory.revision) {
+        cached = { element: parse(accessory.render()), revision: accessory.revision };
+        this.accessories.set(server.id, cached);
+      }
+      return [rowElement, cached.element];
     };
     const empty = (parent: HTMLElement, message: string): HTMLElement => {
       let element = this.empty.get(parent) ?? parent.querySelector<HTMLElement>(":scope > .server-empty") ?? undefined;
@@ -124,7 +143,7 @@ export class ConnectionList {
       element.dataset.connectionOpen = String(open);
       if (element.open !== open) element.open = open;
       const contents = element.querySelector<HTMLElement>(":scope > .connection-folder-contents")!;
-      const children = open ? data.servers.map(row) : [];
+      const children = open ? data.servers.flatMap(serverChildren) : [];
       if (open && !permanent) children.push(...data.children.map(child => folder(child)));
       if (open && !Number(count) && (permanent || !data.children.length)) children.push(empty(contents, "No connections"));
       reconcile(contents, children);

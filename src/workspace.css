@@ -185,6 +185,78 @@
 .server-item-meta small { flex: 1; min-width: 0; }
 .app-shell .server-item-actions { position: static; opacity: 0; background: transparent; }
 .app-shell .server-item:hover .server-item-actions, .app-shell .server-item:focus-within .server-item-actions { opacity: 1; }
+.host-resources {
+  min-width: 0;
+  margin: 0 2px 6px 21px;
+  padding-inline-start: 7px;
+  border-inline-start: 1px solid var(--line);
+  font-size: 0.75rem;
+}
+.host-resource-heading, .host-resource-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.host-resource-heading strong {
+  flex: 1;
+  padding-inline-start: 4px;
+  font-weight: 650;
+}
+.host-resources ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.host-resource-icon, .host-resource-name, .host-resource-group-heading, .host-resource-more {
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.host-resource-icon:not(:disabled, [aria-disabled="true"]):hover, .host-resource-name:hover,
+.host-resource-group-heading:hover, .host-resource-more:not([aria-disabled="true"]):hover {
+  background: var(--workspace-hover, var(--control-surface));
+  color: var(--ink);
+}
+.host-resource-icon {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+  place-items: center;
+}
+.host-resource-icon:disabled, .host-resources [aria-disabled="true"] { opacity: 0.55; cursor: default; }
+.host-resource-icon .icon { width: 14px; height: 14px; }
+.host-resource-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+  padding: 4px;
+}
+.host-resource-name-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.host-resource-name small, .host-resource-status, .host-resource-group-heading { color: var(--muted); }
+.host-resource-name small { font-size: 0.65rem; }
+.host-resource-status {
+  margin: 3px 4px 6px;
+  font-size: 0.6875rem;
+  overflow-wrap: anywhere;
+}
+.host-resource-group + .host-resource-group { margin-top: 4px; }
+.host-resource-group-heading, .host-resource-more {
+  min-height: 25px;
+  padding: 3px 4px;
+}
+.host-resource-group-heading { font-weight: 650; }
+.host-resource-more { color: var(--accent-strong); }
 .app-shell .server-rail .connection-dot {
   position: static;
   justify-self: center;

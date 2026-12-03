@@ -4,6 +4,7 @@ import { saveConnection } from "../connection-save";
 import { invoke } from "@tauri-apps/api/core";
 import type { CredentialStatus, ServerProfile, ServerSaveResult } from "../../types";
 import { errorText } from "../command-client";
+import { hostResourceInventory } from "../host-resource-inventory";
 import { confirm, profileRouteContains, requestTextInput } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, errorKind, finishMasterPasswordPrompt, invokeCommand, setError } from "../session";
@@ -149,6 +150,7 @@ export async function saveServerForm(form: HTMLFormElement, testAfter: boolean):
     await saveConnection(testAfter, {
       persist: () => invokeCommand<ServerSaveResult>("save_server", { draft: payload }),
       invalidate: async (serverId) => {
+        hostResourceInventory.invalidate(serverId);
         await closeInteractiveSessions(serverId);
         connectedServerIds.delete(serverId);
         for (const tab of state.openServerTabs.filter(item => item.serverId === serverId)) dashboardSnapshots.delete(tab.id);
