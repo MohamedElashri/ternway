@@ -650,3 +650,7 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
   .workspace-host > .workspace-host-icon { display: none; }
 }
 .operation-banner { top: auto; bottom: 18px; z-index: 90; }
+
+.host-infrastructure select { width: 100%; margin-top: 5px; font-size: .75rem; }
+.host-infrastructure-row { display: grid; gap: 2px; padding: 5px; min-width: 0; overflow-wrap: anywhere; }
+.host-infrastructure-row small { color: var(--muted); }

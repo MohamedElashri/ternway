@@ -9,7 +9,8 @@ permissions:
 jobs:
   native-gui:
     name: Native GUI (X11 and Wayland)
-    runs-on: ubuntu-24.04
+    # Weston 13 on Noble can crash when switching between WebKit windows.
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -31,7 +32,7 @@ jobs:
         timeout-minutes: 10
         uses: ./.github/actions/linux-dependencies
         with:
-          packages: build-essential openssh-client libayatana-appindicator3-dev libgtk-3-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf webkit2gtk-driver xvfb xauth weston dbus-x11
+          packages: build-essential openssh-client libayatana-appindicator3-dev libgtk-3-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf webkitgtk-webdriver xvfb xauth weston dbus-x11
       - run: npm ci
       - uses: actions/setup-python@v6
         with:

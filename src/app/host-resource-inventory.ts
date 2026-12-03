@@ -2,6 +2,24 @@ import type { ComposeProject, DockerPage, ServerProfile } from "../types.ts";
 import { errorText, OperationCancelledError } from "./command-client.ts";
 import { listeningEndpoint } from "./ports.ts";
 
+export interface VirtualGuest {
+  vmid: number;
+  type: "qemu" | "lxc";
+  name?: string;
+  node: string;
+  status?: string;
+}
+
+export interface ClusterInventory {
+  contexts: string[];
+  namespaces: string[];
+  context: string;
+  namespace: string;
+  pods: { name: string; phase: string }[];
+  namespaceError?: string;
+  podError?: string;
+}
+
 export interface HostResources {
   expanded: boolean;
   loading: boolean;
@@ -10,6 +28,11 @@ export interface HostResources {
   projects?: ComposeProject[];
   containerError?: string;
   composeError?: string;
+  infrastructureLoading?: "proxmox" | "kubernetes";
+  proxmox?: VirtualGuest[];
+  kubernetes?: ClusterInventory;
+  proxmoxError?: string;
+  kubernetesError?: string;
 }
 
 interface InventoryEntry extends HostResources {
@@ -67,6 +90,32 @@ export class HostResourceInventory {
     const created = { expanded: true, loading: false, revision: ++this.revision, profile: profileIdentity(server), containerOffset: 0 };
     this.entries.set(server.id, created);
     return created;
+  }
+
+  async discover(
+    server: ServerProfile,
+    request: { kind: "proxmox"; read: () => Promise<VirtualGuest[]> }
+      | { kind: "kubernetes"; read: () => Promise<ClusterInventory> },
+    changed: () => void,
+  ): Promise<void> {
+    const entry = this.entry(server);
+    if (!entry?.expanded || entry.loading || entry.infrastructureLoading) return;
+    const publish = () => { entry.revision = ++this.revision; changed(); };
+    entry.infrastructureLoading = request.kind;
+    if (request.kind === "proxmox") entry.proxmoxError = undefined;
+    else entry.kubernetesError = undefined;
+    publish();
+    try {
+      if (request.kind === "proxmox") entry.proxmox = await request.read();
+      else entry.kubernetes = await request.read();
+    } catch (error) {
+      const message = error instanceof OperationCancelledError ? "Discovery cancelled." : errorText(error);
+      if (request.kind === "proxmox") entry.proxmoxError = message;
+      else entry.kubernetesError = message;
+    } finally {
+      entry.infrastructureLoading = undefined;
+      if (this.entry(server) === entry) publish();
+    }
   }
 
   async load(server: ServerProfile, source: Discovery, more = false): Promise<void> {

@@ -31,6 +31,30 @@ function containerRow(server: ServerProfile, container: ContainerInfo): string {
   </li>`;
 }
 
+function infrastructure(server: ServerProfile, resources: HostResources): string {
+  const cluster = resources.kubernetes;
+  const disabled = resources.loading || resources.infrastructureLoading ? "disabled" : "";
+  const choice = (field: "context" | "namespace", values: string[], selected: string) =>
+    `<select aria-label="${field === "context" ? "Kubernetes context" : "Kubernetes namespace"}"
+      data-infrastructure-choice="${field}" data-resource-host="${escapeHtml(server.id)}" ${disabled}>${values.map(value =>
+        `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(value)}</option>`).join("")}</select>`;
+  return `<div class="host-resource-group host-infrastructure">
+    <button class="host-resource-group-heading" type="button" ${hostAction(server, "discover-proxmox")} ${disabled}>${resources.proxmox ? "Refresh Proxmox guests" : "Discover Proxmox guests"}</button>
+    ${resources.proxmoxError ? `<p class="host-resource-status" role="status">${escapeHtml(resources.proxmoxError)}</p>` : ""}
+    ${resources.proxmox ? resources.proxmox.length ? `<ul>${resources.proxmox.map(guest =>
+      `<li class="host-infrastructure-row"><strong>${escapeHtml(guest.name || String(guest.vmid))}</strong><small>${guest.type === "qemu" ? "VM" : "LXC"} ${guest.vmid} · ${escapeHtml(guest.node)} · ${escapeHtml(guest.status ?? "Unknown")}</small></li>`).join("")}</ul>`
+      : '<p class="host-resource-status">No Proxmox guests</p>' : ""}
+    <button class="host-resource-group-heading" type="button" ${hostAction(server, "discover-kubernetes")} ${disabled}>${cluster ? "Refresh Kubernetes" : "Discover Kubernetes"}</button>
+    ${resources.kubernetesError ? `<p class="host-resource-status" role="status">${escapeHtml(resources.kubernetesError)}</p>` : ""}
+    ${cluster ? choice("context", cluster.contexts, cluster.context)
+      + (cluster.namespaceError ? `<input aria-label="Kubernetes namespace" placeholder="Namespace" maxlength="256" data-infrastructure-choice="namespace" data-resource-host="${escapeHtml(server.id)}" value="${escapeHtml(cluster.namespace)}" ${disabled} />` : choice("namespace", cluster.namespaces, cluster.namespace))
+      + (cluster.podError ? `<p class="host-resource-status" role="status">${escapeHtml(cluster.podError)}</p>` : "")
+      + (cluster.pods.length ? `<ul>${cluster.pods.map(pod => `<li class="host-infrastructure-row"><strong>${escapeHtml(pod.name)}</strong><small>${escapeHtml(pod.phase)}</small></li>`).join("")}</ul>`
+        : cluster.podError ? "" : '<p class="host-resource-status">No pods in this namespace</p>') : ""}
+    ${resources.infrastructureLoading ? '<p class="host-resource-status" role="status">Reading inventory…</p>' : ""}
+  </div>`;
+}
+
 function renderHostResources(server: ServerProfile, resources: HostResources, revision: string): string {
   const containers = resources.containers?.containers ?? [];
   const projects = resources.projects ?? [];
@@ -59,6 +83,7 @@ function renderHostResources(server: ServerProfile, resources: HostResources, re
         </button>
       </li>`).join("")}</ul>` : '<p class="host-resource-status">No Compose projects</p>'}
     </div>` : ""}
+    ${infrastructure(server, resources)}
   </section>`;
 }
 

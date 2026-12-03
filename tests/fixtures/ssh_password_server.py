@@ -60,6 +60,20 @@ def feature_output(command, script):
     """Representative read-only tool responses; never execute an incoming command."""
     if b"__TERNWAY_OVERVIEW_V1__" in script:
         return OVERVIEW
+    if command == b"pvesh get /cluster/resources --type vm --output-format json":
+        return b'[{"vmid":100,"type":"qemu","name":"fixture-vm","node":"qa","status":"running"},{"vmid":101,"type":"lxc","name":"fixture-lxc","node":"qa","status":"stopped"}]'
+    if command == b"kubectl config get-contexts -o name":
+        return b"fixture-context\nsecond-context\n"
+    if command == b"kubectl config current-context":
+        return b"fixture-context\n"
+    if command.startswith(b"kubectl --request-timeout=8s "):
+        if b" config view --minify " in command:
+            return b"qa"
+        if command.endswith(b" get namespaces -o name"):
+            return b"namespace/qa\nnamespace/other\n"
+        if b" get pods " in command:
+            return b"worker-alt\tPending\n" if b"--namespace=other" in command else b"worker-qa\tRunning\n"
+
     if command.startswith(b"printf 'distro\\t'; os_release="):
         return OVERVIEW.split(b'__TERNWAY_OVERVIEW_V1__capabilities\n')[1].split(b'__TERNWAY_OVERVIEW_V1__cpu')[0]
     if b"__TERNWAY_DISK_V1__" in script:

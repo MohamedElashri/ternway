@@ -2,7 +2,7 @@ import type { ComposeProject, DockerPage, ServerProfile } from "../types";
 import { forwardPort } from "./actions/admin";
 import { openComposeLogs, openContainerLogs, openDockerTerminal } from "./actions/containers";
 import { mergeDockerPage } from "./actions/remote";
-import { hostResourceInventory, publishedTcpPorts } from "./host-resource-inventory";
+import { hostResourceInventory, publishedTcpPorts, type ClusterInventory, type VirtualGuest } from "./host-resource-inventory";
 import { renderConnectionSidebar } from "./render";
 import { invokeCommand } from "./session";
 import { DOCKER_PAGE_SIZE, state } from "./state";
@@ -34,6 +34,21 @@ export async function refreshHostResources(serverId: string, more = false): Prom
   if (hostResourceInventory.get(server)?.loading) return;
   if (state.activeOperation) { showToast("Wait for the current host operation to finish.", "info"); return; }
   await loadHostResources(server, more);
+}
+
+export async function discoverInfrastructure(
+  serverId: string,
+  kind: "proxmox" | "kubernetes",
+  selection?: { context?: string; namespace?: string },
+): Promise<void> {
+  const server = state.snapshot.servers.find(item => item.id === serverId);
+  const resources = server && hostResourceInventory.get(server);
+  if (!server || !resources || server.authMethod === "openSsh") return;
+  if (state.activeOperation) { showToast("Wait for the current host operation to finish.", "info"); return; }
+  const args = { serverId, context: selection?.context, namespace: selection?.namespace };
+  await hostResourceInventory.discover(server, kind === "proxmox"
+    ? { kind, read: () => invokeCommand<VirtualGuest[]>("discover_proxmox", { serverId }) }
+    : { kind, read: () => invokeCommand<ClusterInventory>("discover_kubernetes", args) }, renderConnectionSidebar);
 }
 
 export async function openHostResource(action: string, target: DOMStringMap): Promise<void> {

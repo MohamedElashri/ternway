@@ -59,6 +59,10 @@ def run(h, server_id):
         wait(lambda: read("return document.querySelector('.content-area')?.textContent.includes('fixture resource stdout');"),
              'resource logs open on the originating host')
         close_tree()
+        load.unlink()
+        click('.content-area [data-action="refresh"]')
+        wait(lambda: read("return document.querySelector('.content-area')?.textContent.includes('fixture-web');"),
+             'ordinary container fixture restored for subsequent smoke coverage')
         h['select_server_view']('terminal')
         h['check'](f'native authenticated host discovery paged {size} containers, displayed Compose and opened logs (first page {first_page:.2f}s)')
     finally:
