@@ -87,6 +87,28 @@ reorder them; Local stays first among workspaces.
 The terminal uses **native libghostty-vt**, with Rust managing PTYs and SSH. Ghostty-style
 configuration and keybindings are supported.
 
+## Services and remote desktops
+
+Choose **Service and desktop shortcuts** on a saved SSH connection. Save an HTTP,
+HTTPS, RDP or VNC endpoint as seen from that host. For a service listening on the SSH
+host itself, use `127.0.0.1` and its remote port. **Open** binds a temporary loopback
+port and forwards it over the SSH connection. **Stop tunnel** closes it. Disconnecting
+the host or quitting Ternway also closes its service tunnels.
+
+Linux opens desktop sessions with Remmina and its RDP or VNC plugin. macOS opens VNC
+in Screen Sharing and RDP in the app associated with `.rdp` files, such as Windows App.
+Enter desktop credentials in the client. A shared, authenticated terminal is required
+before opening shortcuts on linked OpenSSH connections.
+
+## Desktop launch shortcuts
+
+Use **Create desktop shortcut** from a connection's menu to open its terminal from
+Finder or your Linux desktop. The Files toolbar can save a shortcut to its current
+directory. Saved workspaces and individual service shortcuts offer the same action.
+Ternway saves a `.command` file on macOS and a `.desktop` launcher on Linux.
+On Linux, approve launching the file if your desktop asks you to trust it. On macOS,
+Finder opens the launcher through Terminal. Launchers refer to saved items by ID.
+
 ## Keybindings
 
 Ghostty's defaults on Linux and iTerm2's on macOS. Every other key goes to the shell.

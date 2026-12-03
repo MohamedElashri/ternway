@@ -2,7 +2,8 @@ use crate::{models::TunnelConfig, ssh, storage::Store, tunnels, AppError, AppSta
 use rusqlite::{params, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
-use tauri::{State, Url};
+use tauri::{AppHandle, Manager, State, Url};
+use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 const COLUMNS: &str = "id, server_id, name, target_host, target_port, scheme, path";
@@ -78,8 +79,11 @@ pub(crate) fn validate(
     if target_port == 0 {
         return Err("Enter a service port between 1 and 65535".into());
     }
-    if !matches!(scheme, "http" | "https") {
-        return Err("Choose HTTP or HTTPS".into());
+    if !matches!(scheme, "http" | "https" | "rdp" | "vnc") {
+        return Err("Choose HTTP, HTTPS, RDP or VNC".into());
+    }
+    if matches!(scheme, "rdp" | "vnc") && path != "/" {
+        return Err("Desktop connections do not use a browser path".into());
     }
     if !path.starts_with('/')
         || path.starts_with("//")
@@ -265,24 +269,127 @@ fn open(
     operation_id: Option<&str>,
 ) -> Result<String, String> {
     let shortcut = lookup(store, id, server_id)?;
+    if !matches!(shortcut.scheme.as_str(), "http" | "https") {
+        return Err("Open this shortcut with a desktop client".into());
+    }
+    shortcut.browser_url(open_tunnel(store, &shortcut, operation_id)?)
+}
+
+fn open_tunnel(
+    store: &Store,
+    shortcut: &ServiceShortcut,
+    operation_id: Option<&str>,
+) -> Result<u16, String> {
     shortcut.validate()?;
+    let server_id = &shortcut.server_id;
     ssh::with_client(store, server_id, operation_id, |client, profile| {
         let _mutation = store
             .mutation_lock
             .lock()
             .map_err(|error| error.to_string())?;
-        if lookup(store, id, server_id)? != shortcut
+        if &lookup(store, &shortcut.id, server_id)? != shortcut
             || ssh::profile_key(&store.get_server(server_id)?) != ssh::profile_key(profile)
         {
             return Err(
                 "The connection or service shortcut changed while opening it. Try again.".into(),
             );
         }
-        let port = tunnels::start_service(store.clone(), shortcut.tunnel(), || {
+        tunnels::start_service(store.clone(), shortcut.tunnel(), || {
             client.check_cancelled()
-        })?;
-        shortcut.browser_url(port)
+        })
     })
+}
+
+#[tauri::command(async)]
+pub fn open_desktop_shortcut(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    server_id: String,
+    id: String,
+    operation_id: Option<String>,
+) -> Result<(), AppError> {
+    let shortcut = lookup(&state.store, &id, &server_id)?;
+    if !matches!(shortcut.scheme.as_str(), "rdp" | "vnc") {
+        return Err("Choose a saved RDP or VNC shortcut".into());
+    }
+    let runtime_id = shortcut.runtime_id();
+    let was_running = tunnels::statuses(std::slice::from_ref(&runtime_id))
+        .first()
+        .is_some_and(|status| status.running);
+    let port = open_tunnel(&state.store, &shortcut, operation_id.as_deref())?;
+    if let Err(error) = launch_desktop_client(&app, &shortcut, port) {
+        if !was_running {
+            let _ = tunnels::stop(&runtime_id);
+        }
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+fn client_profile(scheme: &str, port: u16, remmina: bool) -> (String, &'static str) {
+    if remmina {
+        return (
+            format!(
+                "[remmina]\nname=Ternway\nprotocol={}\nserver=127.0.0.1:{port}\n",
+                scheme.to_uppercase()
+            ),
+            "remmina",
+        );
+    }
+    (
+        format!("full address:s:127.0.0.1:{port}\r\nprompt for credentials:i:1\r\n"),
+        "rdp",
+    )
+}
+
+fn launch_desktop_client(
+    app: &AppHandle,
+    shortcut: &ServiceShortcut,
+    port: u16,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    if shortcut.scheme == "vnc" {
+        return app
+            .opener()
+            .open_url(format!("vnc://127.0.0.1:{port}"), None::<&str>)
+            .map_err(|error| format!("Could not open Screen Sharing: {error}"));
+    }
+
+    let remmina = cfg!(target_os = "linux");
+    let (content, extension) = client_profile(&shortcut.scheme, port, remmina);
+    let directory = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("desktop-clients");
+    std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+    let path = directory.join(format!("{}.{extension}", shortcut.id));
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
+    std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)
+        .and_then(|mut file| file.write_all(content.as_bytes()))
+        .map_err(|error| format!("Could not write desktop connection: {error}"))?;
+    if remmina {
+        let mut command = std::process::Command::new("remmina");
+        crate::appimage::apply_std(&mut command);
+        let mut child = command.arg("-c").arg(path).spawn().map_err(|error| {
+            format!(
+                "Could not launch Remmina. Install Remmina and its {} plugin. {error}",
+                shortcut.scheme.to_uppercase()
+            )
+        })?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        return Ok(());
+    }
+    app.opener().open_path(path.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|error| format!("Could not open the RDP profile. Install Windows App or associate an RDP client. {error}"))
 }
 
 #[tauri::command(async)]
@@ -403,6 +510,61 @@ mod tests {
         let mut invalid = input(&server_id);
         invalid.scheme = "file".into();
         assert!(save(&store, invalid).is_err());
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn upgrading_the_web_shortcut_table_keeps_saved_entries() {
+        let (directory, store, server_id) = fixture();
+        let original = save(&store, input(&server_id)).unwrap();
+        {
+            let db = store.connection.lock().unwrap();
+            db.execute_batch(
+                "CREATE TABLE old_service_shortcuts (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL, target_host TEXT NOT NULL, target_port INTEGER NOT NULL,
+                    scheme TEXT NOT NULL CHECK(scheme IN ('http','https')), path TEXT NOT NULL
+                 );
+                 INSERT INTO old_service_shortcuts SELECT * FROM service_shortcuts;
+                 DROP TABLE service_shortcuts;
+                 ALTER TABLE old_service_shortcuts RENAME TO service_shortcuts;",
+            )
+            .unwrap();
+        }
+        drop(store);
+        let reopened =
+            Store::open(&directory.join("library.db"), &directory.join("vault")).unwrap();
+        assert_eq!(list(&reopened, &server_id).unwrap(), [original]);
+        let mut vnc = input(&server_id);
+        vnc.scheme = "vnc".into();
+        vnc.path = "/".into();
+        assert!(save(&reopened, vnc).is_ok());
+        drop(reopened);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn desktop_shortcuts_share_port_validation_and_use_loopback_client_profiles() {
+        let (directory, store, server_id) = fixture();
+        for (scheme, port, protocol) in [("rdp", 3389, "RDP"), ("vnc", 5900, "VNC")] {
+            let mut draft = input(&server_id);
+            draft.scheme = scheme.into();
+            draft.path = "/".into();
+            draft.target_port = port;
+            let shortcut = save(&store, draft).unwrap();
+            assert!(open(&store, &server_id, &shortcut.id, None)
+                .unwrap_err()
+                .contains("desktop client"));
+            let (profile, extension) = client_profile(scheme, 54321, true);
+            assert_eq!(extension, "remmina");
+            assert!(profile.contains(&format!("protocol={protocol}\nserver=127.0.0.1:54321\n")));
+        }
+        let (rdp, extension) = client_profile("rdp", 54321, false);
+        assert_eq!(extension, "rdp");
+        assert!(rdp.contains("full address:s:127.0.0.1:54321\r\n"));
+        assert_eq!(list(&store, &server_id).unwrap().len(), 2);
         drop(store);
         std::fs::remove_dir_all(directory).unwrap();
     }

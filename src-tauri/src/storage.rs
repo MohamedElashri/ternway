@@ -148,7 +148,7 @@ impl Store {
                      name TEXT NOT NULL,
                      target_host TEXT NOT NULL,
                      target_port INTEGER NOT NULL CHECK(target_port BETWEEN 1 AND 65535),
-                     scheme TEXT NOT NULL CHECK(scheme IN ('http','https')),
+                     scheme TEXT NOT NULL CHECK(scheme IN ('http','https','rdp','vnc')),
                      path TEXT NOT NULL
                  );
                  CREATE INDEX IF NOT EXISTS service_shortcuts_server ON service_shortcuts(server_id);
@@ -164,6 +164,26 @@ impl Store {
         );",
             )
             .map_err(|e| format!("Could not initialize OpenSSH connections: {e}"))?;
+        let shortcuts_schema: String = schema.query_row(
+            "SELECT sql FROM sqlite_master WHERE name='service_shortcuts'", [], |row| row.get(0),
+        ).map_err(|error| error.to_string())?;
+        if !shortcuts_schema.contains("'rdp'") {
+            schema.execute_batch(
+                "ALTER TABLE service_shortcuts RENAME TO service_shortcuts_web;
+                 CREATE TABLE service_shortcuts (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    target_host TEXT NOT NULL,
+                    target_port INTEGER NOT NULL CHECK(target_port BETWEEN 1 AND 65535),
+                    scheme TEXT NOT NULL CHECK(scheme IN ('http','https','rdp','vnc')),
+                    path TEXT NOT NULL
+                 );
+                 INSERT INTO service_shortcuts SELECT * FROM service_shortcuts_web;
+                 DROP TABLE service_shortcuts_web;
+                 CREATE INDEX service_shortcuts_server ON service_shortcuts(server_id);"
+            ).map_err(|error| format!("Could not upgrade service shortcuts: {error}"))?;
+        }
         schema
             .commit()
             .map_err(|e| format!("Could not commit connection storage initialization: {e}"))?;

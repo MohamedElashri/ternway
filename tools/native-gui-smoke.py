@@ -106,11 +106,23 @@ def click(selector):
     raise AssertionError(f'Continuously replaced click target: {selector}')
 
 def type_into(selector, text):
-    target = wait(lambda: element(selector), f'input ready: {selector}')
-    request("POST", f"/session/{session}/element/{target}/clear", {})
-    # WebKit rejects an empty send-keys payload; clear already performs that edit.
-    if text:
-        request("POST", f"/session/{session}/element/{target}/value", {"text": text, "value": list(text)})
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        target = wait(lambda: element(selector), f'input ready: {selector}',
+                      timeout=max(0, deadline - time.monotonic()))
+        try:
+            request("POST", f"/session/{session}/element/{target}/clear", {})
+            # WebKit rejects an empty send-keys payload; clear already performed that edit.
+            if text:
+                request("POST", f"/session/{session}/element/{target}/value", {"text": text, "value": list(text)})
+            return
+        except RuntimeError as error:
+            # Settings can replace the field after lookup. A stale element reply
+            # confirms that WebDriver did not send input to that element.
+            if 'stale element reference' not in str(error):
+                raise
+    raise AssertionError(f'Continuously replaced input: {selector}')
+
 
 def shown(selector):
     return read("return [...document.querySelectorAll(arguments[0])].some(el=>!!el.getClientRects().length);", selector)

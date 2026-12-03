@@ -4,7 +4,7 @@ import { errorText, OperationCancelledError } from "../command-client";
 import { confirm } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, invokeCommand } from "../session";
-import { endpointForService, type ShortcutDialog } from "../service-shortcuts-view";
+import { desktopProtocol, endpointForService, type ShortcutDialog } from "../service-shortcuts-view";
 import { state } from "../state";
 
 async function load(dialog: ShortcutDialog): Promise<void> {
@@ -70,7 +70,23 @@ export function preserveServiceShortcutDraft(input: HTMLInputElement | HTMLSelec
     case "name": draft.name = input.value; break;
     case "targetHost": draft.targetHost = input.value; break;
     case "targetPort": draft.targetPort = input.value; break;
-    case "scheme": draft.scheme = input.value === "https" ? "https" : "http"; break;
+    case "scheme": {
+      const scheme = input.value;
+      if (scheme !== "http" && scheme !== "https" && scheme !== "rdp" && scheme !== "vnc") break;
+      const previous = draft.scheme;
+      draft.scheme = scheme;
+      const desktop = desktopProtocol(scheme);
+      const path = input.form?.querySelector<HTMLInputElement>("[name=path]");
+      if (path) {
+        path.disabled = desktop;
+        path.required = !desktop;
+        path.closest<HTMLElement>("[data-browser-path]")!.hidden = desktop;
+      }
+      const port = input.form?.querySelector<HTMLInputElement>("[name=targetPort]");
+      const defaults = { http: "", https: "443", rdp: "3389", vnc: "5900" };
+      if (port && (!port.value || port.value === defaults[previous])) port.value = draft.targetPort = defaults[scheme];
+      break;
+    }
     case "path": draft.path = input.value; break;
   }
 }
@@ -106,7 +122,7 @@ export async function saveServiceShortcutForm(form: HTMLFormElement): Promise<vo
     targetHost: String(fields.get("targetHost") ?? ""),
     targetPort: Number(fields.get("targetPort")),
     scheme: String(fields.get("scheme") ?? "http"),
-    path: String(fields.get("path") ?? "/"),
+    path: desktopProtocol(dialog.draft.scheme) ? "/" : String(fields.get("path") ?? "/"),
   };
   await act(dialog, async () => {
     await invokeCommand<ServiceShortcut>("save_service_shortcut", { input });
@@ -122,16 +138,30 @@ export async function runServiceShortcut(action: "open" | "stop" | "delete", id:
   await act(dialog, async () => {
     const args = { serverId: dialog.serverId, id };
     if (action === "open") {
-      const url = await invokeCommand<string>("open_service_shortcut", args);
-      if (state.shortcutDialog === dialog) await openUrl(url);
+      await launchSavedService(dialog.serverId, id, item.scheme, () => state.shortcutDialog === dialog);
     } else {
       await invokeCommand(`${action}_service_shortcut`, args);
     }
   });
 }
 
+export async function launchSavedService(serverId: string, id: string, scheme?: ServiceShortcut["scheme"], current = () => true): Promise<void> {
+  const args = { serverId, id };
+  if (!scheme) {
+    const item = (await invokeCommand<ServiceShortcutEntry[]>("get_service_shortcuts", { serverId })).find(entry => entry.id === id);
+    if (!item) throw new Error("The saved service shortcut no longer exists.");
+    scheme = item.scheme;
+  }
+  if (desktopProtocol(scheme)) {
+    await invokeCommand("open_desktop_shortcut", args);
+  } else {
+    const url = await invokeCommand<string>("open_service_shortcut", args);
+    if (current()) await openUrl(url);
+  }
+}
+
 export function dismissServiceShortcuts(): void {
   if (state.modal !== "service-shortcuts") return;
   state.shortcutDialog = null;
-  if (state.activeOperation?.command === "open_service_shortcut") cancelCurrentOperation();
+  if (["open_service_shortcut", "open_desktop_shortcut"].includes(state.activeOperation?.command ?? "")) cancelCurrentOperation();
 }

@@ -32,3 +32,14 @@ test("service details are escaped and running shortcuts can stop their tunnel", 
   assert.match(body, /data-action="stop-service-shortcut"/);
   assert.doesNotMatch(body, /<admin>|<test>/);
 });
+
+test("desktop shortcuts offer RDP and VNC and disable the browser path", () => {
+  const panel = renderShortcutDialogBody({
+    serverId: "host", items: [], draft: {
+      name: "Desktop", targetHost: "127.0.0.1", targetPort: "5900", scheme: "vnc", path: "/",
+    },
+  });
+  assert.match(panel, /<option value="rdp"[^>]*>RDP<\/option>/);
+  assert.match(panel, /<option value="vnc" selected>VNC<\/option>/);
+  assert.match(panel, /data-browser-path hidden><span>Browser path<\/span><input name="path" disabled/);
+});

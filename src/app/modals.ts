@@ -84,7 +84,7 @@ export function renderModal(): string {
     const dialog = state.shortcutDialog;
     if (!dialog) return "";
     const server = state.snapshot.servers.find(item => item.id === dialog.serverId);
-    return renderModalShell("Service shortcuts", escapeHtml(server?.name),
+    return renderModalShell("Service and desktop shortcuts", escapeHtml(server?.name),
       renderShortcutDialogBody(dialog), "modal-service-shortcuts");
   }
   return renderInspectModal();
