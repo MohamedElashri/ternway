@@ -11,6 +11,20 @@ export interface ConnectionAppearance {
   accent: string | null;
 }
 
+export interface FolderDefaults {
+  username?: string | null;
+  identityId?: string | null;
+  jumpHostId?: string | null;
+  appearance?: ConnectionAppearance | null;
+}
+
+export interface FolderInheritance {
+  username: boolean;
+  identity: boolean;
+  bastion: boolean;
+  appearance: boolean;
+}
+
 export interface ServerProfile {
   id: string;
   name: string;
@@ -24,6 +38,7 @@ export interface ServerProfile {
   keyPath?: string;
   jumpHostId?: string;
   groupName?: string;
+  folderInheritance?: FolderInheritance;
   tags: string[];
   appearance?: ConnectionAppearance | null;
   notes: string;
@@ -70,6 +85,7 @@ export interface AppStateSnapshot {
   servers: ServerProfile[];
   connectionOrder?: string[];
   connectionFolders?: string[];
+  connectionFolderDefaults?: Record<string, FolderDefaults>;
   connectionFolderOrder?: string[];
   defaultConnectionFolder?: string;
   sshKeys: SshKey[];

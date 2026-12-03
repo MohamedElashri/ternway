@@ -74,6 +74,8 @@ export class AppState {
   modal: ModalKind = null;
   transferQueueOpen = false;
   editingServer: ServerProfile | null = null;
+  newServerFolder = "";
+  defaultsFolderPath = "";
   renamingWorkspaceTabId: string | null = null;
   credentialStatus: CredentialStatus = { configured: false, unlocked: false };
   sshPasswordPrompt: { serverId: string; message: string } | null = null;

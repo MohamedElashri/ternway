@@ -13,6 +13,7 @@ import { renderTransferBadge, renderTransferDrawer, syncDrawerProgress } from ".
 import { applyThemeTokens, themePreset } from "./theme-presets";
 import { connectionAccent, renderConnectionLabel } from "./connection-appearance";
 import { collapsedGroups } from "./connection-groups";
+import { syncFolderInheritance } from "./folder-defaults";
 import { unavailableToolReason } from "./navigation";
 import { icon } from "../icons";
 import { AGENT_APPROVAL_HINT } from "./connection-lifecycle";
@@ -97,6 +98,8 @@ export function render(): void {
   restoreConnectionForm(root, previousConnectionForm);
   restoreConnectionForm(root, previousPasswordForm);
   restoreConnectionForm(root, previousImportForm);
+  const connectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
+  if (connectionForm) syncFolderInheritance(connectionForm);
   const nextSettings = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   if (nextSettings && settingsScroll && settingsScroll.page === nextSettings.dataset.settingsPagePanel) nextSettings.scrollTop = settingsScroll.top;
   root.querySelector(".settings-nav [aria-current='page']")?.scrollIntoView({ block: "nearest", inline: "nearest" });

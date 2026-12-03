@@ -39,11 +39,27 @@ its connections and its subfolders’ connections back to the default folder.
 Empty folders are kept. Existing groups appear as folders automatically. Names, membership and
 ordering are saved across restarts, shared between windows and included in library backups.
 
+### Folder defaults
+
+Click a folder’s name and choose **Defaults…** to set an SSH username, SSH agent
+identity, jump host, or connection label and accent. Each subfolder can override
+individual settings from its parent. Choose **Direct connection** to clear an
+inherited jump host for a subtree. The permanent **Default** folder applies its
+settings to connections without a named folder.
+
+Choose **Add connection** from the folder menu to start with its defaults. In the
+connection editor, open **Folder, tags and notes** and use **Follow folder defaults**
+to choose which settings to inherit. Clear a checkbox to enter a connection-specific
+value. Existing connections keep their settings until you enable inheritance.
+Username defaults apply to password and private-key connections. SSH agent identities
+supply their own username. OpenSSH-linked connections can inherit the label and accent.
+Changes to inherited SSH routing disconnect affected sessions.
+
 ### Separate connection libraries
 
 Open the Connections menu and choose **Connection libraries…**, then **New library**.
 Give it a name such as Work, Personal, or Lab. Each library has its own connections,
-SSH identities, encrypted credential vault, Git sync preferences,
+folder defaults, SSH identities, encrypted credential vault, Git sync preferences,
 saved workspaces, and transfer queue. Existing data stays in the original **Default**
 library. You can rename any library.
 
@@ -113,7 +129,8 @@ change the SSH route of an existing local connection can be skipped or resolved 
 publishing the local route. Credentials and notes stay on each device. Managed
 connections imported from Git start with password prompting. Linked aliases use the
 receiving machine's default OpenSSH config. Bastion routes and profiles linked to an
-alternate OpenSSH config are excluded. Deleting a profile locally leaves its Git
+alternate OpenSSH config are excluded. Connections that inherit SSH routing or authentication
+stay local. Deleting a profile locally leaves its Git
 record available to import again.
 
 ## Keybindings

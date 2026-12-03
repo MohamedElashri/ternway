@@ -189,6 +189,16 @@ impl Store {
             })
             .collect::<Vec<_>>();
         crate::connection_sidebar::write_folder_order(&tx, &order)?;
+        for (path, defaults) in crate::folder_defaults::entries(&tx)? {
+            if within(&path, &source) {
+                crate::folder_defaults::write_defaults(&tx, &path, &Default::default())?;
+                if let Some(mapped) = remap(&path) {
+                    crate::folder_defaults::write_defaults(&tx, &mapped.to_lowercase(), &defaults)?;
+                }
+            }
+        }
+        crate::folder_defaults::validate_references(&tx)?;
+        crate::folder_defaults::validate_routes(&tx)?;
         tx.commit().map_err(|e| e.to_string())
     }
 }
@@ -211,11 +221,13 @@ pub fn rename_connection_folder(
     path: String,
     destination: String,
 ) -> Result<(), AppError> {
+    let before = crate::folder_defaults::capture_routes(&state.store)?;
     state
         .store
         .change_connection_folder(&path, Some(&destination))?;
+    let result = crate::folder_defaults::finish_route_change(&state, before);
     let _ = app.emit("library-changed", ());
-    Ok(())
+    result
 }
 
 #[tauri::command(async)]
@@ -224,9 +236,11 @@ pub fn delete_connection_folder(
     state: State<'_, AppState>,
     path: String,
 ) -> Result<(), AppError> {
+    let before = crate::folder_defaults::capture_routes(&state.store)?;
     state.store.change_connection_folder(&path, None)?;
+    let result = crate::folder_defaults::finish_route_change(&state, before);
     let _ = app.emit("library-changed", ());
-    Ok(())
+    result
 }
 
 #[cfg(test)]

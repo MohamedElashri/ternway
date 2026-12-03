@@ -90,3 +90,14 @@ test("external password references replace password copies and require explicit 
   assert.throws(() => connectionDraft(form({ passwordProvider: "bitwarden", passwordReference: "id", password: "secret" })), /empty/);
   assert.equal(connectionDraft(form({ authMethod: "openSsh", openSshAlias: "work", passwordProvider: "onePassword", passwordReference: "unused" })).passwordReference, undefined);
 });
+
+test("folder defaults permit empty inherited SSH fields and preserve explicit overrides", () => {
+  const password = connectionDraft(form({ username: "", groupName: "Work/Prod", inheritUsername: "on", inheritBastion: "on" }));
+  assert.deepEqual(password.folderInheritance, { username: true, identity: false, bastion: true, appearance: false });
+  const agent = connectionDraft(form({ authMethod: "sshAgent", inheritUsername: "on", inheritIdentity: "on", inheritAppearance: "on" }));
+  assert.equal(agent.identityId, undefined);
+  assert.deepEqual(agent.folderInheritance, { username: false, identity: true, bastion: false, appearance: true });
+  const linked = connectionDraft(form({ authMethod: "openSsh", openSshAlias: "work", inheritUsername: "on", inheritBastion: "on", inheritAppearance: "on" }));
+  assert.deepEqual(linked.folderInheritance, { username: false, identity: false, bastion: false, appearance: true });
+  assert.equal(connectionDraft(form()).folderInheritance, undefined);
+});
