@@ -321,7 +321,8 @@ struct Local {
 fn read_local(db: &Connection) -> Result<Local, String> {
     let mut statement = db.prepare(
         "SELECT id, name, host, port, username, COALESCE(group_name,''), tags_json, favorite,
-                auth_method, jump_host_id, (SELECT reference_json FROM openssh_connections WHERE server_id=servers.id)
+                auth_method, jump_host_id, (SELECT reference_json FROM openssh_connections WHERE server_id=servers.id),
+                (SELECT flags_json FROM connection_folder_inheritance WHERE server_id=servers.id)
          FROM servers"
     ).map_err(|error| error.to_string())?;
     let mut rows = statement.query([]).map_err(|error| error.to_string())?;
@@ -337,7 +338,10 @@ fn read_local(db: &Connection) -> Result<Local, String> {
         let id: String = row.get(0).map_err(get_error)?;
         result.existing.insert(id.clone());
         let jump: Option<String> = row.get(9).map_err(get_error)?;
-        if jump.is_some() || Uuid::parse_str(&id).is_err() {
+        let inheritance = row.get::<_, Option<String>>(11).map_err(get_error)?
+            .map(|json| serde_json::from_str::<crate::folder_defaults::FolderInheritance>(&json))
+            .transpose().map_err(|error| error.to_string())?.unwrap_or_default();
+        if jump.is_some() || inheritance.username || inheritance.identity || inheritance.bastion || Uuid::parse_str(&id).is_err() {
             continue;
         }
         let method: String = row.get(8).map_err(get_error)?;
@@ -541,6 +545,8 @@ fn apply(
     if !choices.is_empty() {
         return Err("The sync selection changed. Review it again".into());
     }
+    crate::folder_defaults::validate_references(&transaction)?;
+    crate::folder_defaults::validate_routes(&transaction)?;
     if published {
         repo.publish(&settings.remote, head, &remote)?;
     }
@@ -588,6 +594,7 @@ pub fn sync_git_library(
     let settings = settings.normalized()?;
     let repo = repo(&app)?;
     let (head, remote) = repo.fetch(&settings.remote)?;
+    let before = crate::folder_defaults::capture_routes(&state.store)?;
     let result = {
         let mut db = state
             .store
@@ -605,7 +612,9 @@ pub fn sync_git_library(
         )?
     };
     if result.imported > 0 {
+        let routing = crate::folder_defaults::finish_route_change(&state, before);
         let _ = app.emit("library-changed", ());
+        routing?;
     }
     Ok(result)
 }

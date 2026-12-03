@@ -591,3 +591,21 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
 .library-profile-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; border: 1px solid var(--line); border-radius: 8px; padding: .65rem .75rem; }
 .library-profile-row strong { min-width: 0; overflow-wrap: anywhere; }
 .library-profile-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); background: transparent; border: 0; cursor: pointer; }
+
+.connection-inheritance {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.connection-inheritance legend { padding: 0 5px; font-size: .75rem; }
+.connection-inheritance [data-inherit-value] {
+  margin-inline-start: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.connection-inheritance p { margin: 2px 0 0; }
+.connection-inheritance [hidden], [data-folder-appearance][hidden] { display: none; }
