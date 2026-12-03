@@ -420,7 +420,7 @@ export interface ServiceShortcut {
   name: string;
   targetHost: string;
   targetPort: number;
-  scheme: "http" | "https";
+  scheme: "http" | "https" | "rdp" | "vnc";
   path: string;
 }
 export interface ServiceShortcutEntry extends ServiceShortcut { running: boolean; error?: string; }

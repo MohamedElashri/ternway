@@ -2037,6 +2037,7 @@ pub fn run() {
             service_shortcuts::get_service_shortcuts,
             service_shortcuts::save_service_shortcut,
             service_shortcuts::open_service_shortcut,
+            service_shortcuts::open_desktop_shortcut,
             service_shortcuts::stop_service_shortcut,
             service_shortcuts::delete_service_shortcut,
             get_tunnels,
