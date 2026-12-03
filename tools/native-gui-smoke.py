@@ -740,6 +740,10 @@ try:
             """))
     select_server_view('dashboard')
     check('native remote-tool views render processes, failed services, disks, containers, logs, sockets, cron, packages and accounts')
+    import native_saved_scripts_review
+    script_host = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
+    native_saved_scripts_review.run(globals(), script_host['id'])
+
     server = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
     server_id = server['id']
     invoke('remote_file_action', serverId=server_id, action='mkdir', path='/qa-files', target=None, mode=None)

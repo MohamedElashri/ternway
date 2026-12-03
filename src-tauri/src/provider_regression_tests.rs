@@ -66,6 +66,7 @@ fn managed_tools_loopback() {
     let users = accounts(&store, &profile.id, None).unwrap();
     assert!(users.users[0].locked);
     assert_eq!(users.users[0].groups, vec!["qa", "operators"]);
+    exercise_saved_script_arguments(&store, &profile.id);
     let log_request = serde_json::from_value(serde_json::json!({"source":"system", "lines":20})).unwrap();
     assert!(logs(&store, &profile.id, &log_request, None).unwrap().contains("fixture service started"));
     for section in ["containers", "images", "volumes", "networks"] {
@@ -151,6 +152,65 @@ fn managed_tools_loopback() {
     assert!(!fixture.directory.join("files/test-files").exists());
     crate::ssh::disconnect_server(&profile.id).unwrap();
     assert!(!fixture.directory.join("vault").exists());
+}
+
+fn exercise_saved_script_arguments(store: &crate::storage::Store, server_id: &str) {
+    use crate::{models::SavedCommandInput, saved_script};
+    use std::time::Instant;
+
+    let saved = store
+        .save_saved_command(&SavedCommandInput {
+            id: None,
+            server_id: Some(server_id.into()),
+            name: "Argument probe".into(),
+            command: "printf '%s\\n' \"$@\"\nprintf 'fixture diagnostics\\n' >&2\nexit 7".into(),
+            parameters: vec!["Comment".into()],
+            accepts_paths: true,
+        })
+        .unwrap();
+    let paths: Vec<_> = (0..64)
+        .map(|index| format!("/path {index}/' λ $(printf QA)"))
+        .collect();
+    let mut elapsed = Vec::new();
+    for index in 0..24 {
+        let start = Instant::now();
+        let value = format!("probe {index}: $(printf unexpected); ' λ");
+        let result = saved_script::run(
+            store,
+            server_id,
+            &saved.id,
+            std::slice::from_ref(&value),
+            &paths,
+            None,
+        )
+        .unwrap();
+        assert_eq!(result.stdout, format!("{value}\n{}\n", paths.join("\n")));
+        assert_eq!(result.stderr, "fixture diagnostics\n");
+        assert_eq!(result.exit_code, 7);
+        elapsed.push(start.elapsed());
+    }
+    elapsed.sort_unstable();
+    let p95 = elapsed[(elapsed.len() * 95).div_ceil(100) - 1];
+    eprintln!(
+        "{} SSH script runs with 65 arguments each, p95 {p95:?}",
+        elapsed.len()
+    );
+    assert!(saved_script::run(store, server_id, &saved.id, &[], &paths, None).is_err());
+    let other_server = store.save_server(
+        &serde_json::from_value(serde_json::json!({
+            "name": "Other QA host", "host": "other.example.invalid", "username": "qa", "port": 22
+        })).unwrap(),
+    ).unwrap();
+    let error = saved_script::run(
+        store,
+        &other_server.id,
+        &saved.id,
+        &["qa".into()],
+        &paths,
+        None,
+    )
+    .unwrap_err();
+    assert!(error.contains("no longer available for this host"));
 }
 
 #[test]

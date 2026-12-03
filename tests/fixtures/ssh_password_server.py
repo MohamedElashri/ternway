@@ -3,6 +3,8 @@
 No system accounts, user SSH config, authorized keys or known_hosts are read.
 """
 import os
+import shlex
+import subprocess
 import socket
 from pathlib import Path
 import sys
@@ -51,6 +53,12 @@ __TERNWAY_OVERVIEW_V1__uptime
 __TERNWAY_OVERVIEW_V1__network
 2: eth0 inet 192.0.2.10/24 scope global eth0
 """
+
+
+# Run only this known read-only script. The SSH request supplies positional data.
+SCRIPT_ARGUMENT_PROBE = b"""printf '%s\\n' "$@"
+printf 'fixture diagnostics\\n' >&2
+exit 7"""
 
 
 def feature_output(command, script):
@@ -284,12 +292,26 @@ class Server(paramiko.ServerInterface):
         def reply():
             if MODE == "features":
                 script = b""
-                if command.startswith(b"LC_ALL=C sh -s"):
+                argument_probe = command == b"sh -s --" or command.startswith(b"sh -s -- ")
+                if argument_probe or command.startswith(b"LC_ALL=C sh -s"):
                     while chunk := channel.recv(65536):
                         script += chunk
                         if len(script) > 262144:
                             channel.close()
                             return
+                if argument_probe and script == SCRIPT_ARGUMENT_PROBE:
+                    arguments = shlex.split(command.decode("utf-8"))[3:]
+                    completed = subprocess.run(
+                        ["/bin/sh", "-s", "--", *arguments],
+                        input=SCRIPT_ARGUMENT_PROBE, capture_output=True, timeout=5,
+                    )
+                    channel.sendall(completed.stdout)
+                    channel.sendall_stderr(completed.stderr)
+                    channel.send_exit_status(completed.returncode)
+                    channel.shutdown_write()
+                    time.sleep(0.05)
+                    channel.close()
+                    return
                 output = feature_output(command, script)
                 if output is not None:
                     channel.sendall(output)
