@@ -63,6 +63,17 @@ default. **Copy settings into Ternway** creates a managed copy of supported host
 port and key settings. Existing imports retain their original connection type when updated;
 copying a changed file does not create a second linked connection for the same import.
 
+## Importing Tailscale devices
+
+In the **Connections** menu, choose **Import Tailscale devices**. Ternway reads the peer list
+from the local Tailscale client after you sign in and connect. Select devices, choose a folder,
+and optionally enter a remote SSH username. The import prefers MagicDNS names when enabled
+and uses a Tailscale IP address otherwise. Connections that already use a device’s name or
+address stay as they are.
+
+Imported devices open through OpenSSH with the authentication configured for that target.
+Use **Refresh devices** after making changes in the active tailnet.
+
 ## Workspaces and tabs
 
 Ternway starts in your local shell. Choosing a saved host opens its workspace in **Terminal**.

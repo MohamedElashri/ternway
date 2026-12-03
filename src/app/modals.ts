@@ -1,4 +1,5 @@
 import { renderSshImportForm } from "./ssh-import";
+import { renderTailscaleImportForm } from "./tailscale-import";
 import { renderConfigEditor } from "./config-editor";
 import { renderSettingsPages, type SettingsPageContent } from "./settings-pages";
 
@@ -64,6 +65,12 @@ export function renderModal(): string {
   if (state.modal === "input-prompt") return renderTextInputModal();
   if (state.modal === "compose-scale") return renderComposeScaleModal();
   if (state.modal === "ssh-import") return renderSshImportModal();
+  if (state.modal === "tailscale-import") return renderModalShell(
+    "Import Tailscale devices",
+    "Choose devices from the active tailnet. Imported connections use your local OpenSSH configuration.",
+    renderTailscaleImportForm(state.snapshot.defaultConnectionFolder ?? "Default", state.snapshot.connectionFolders ?? []),
+    "modal-ssh-import modal-tailscale-import",
+  );
   if (state.modal === "identities") return renderIdentitiesModal();
   if (state.modal === "about") return renderModalShell("About Ternway", "A desktop workspace for local and remote development.", renderAboutContent(), "modal-about", tipButton(true));
   if (state.modal === "updates") return renderModalShell("Software update", "Get the latest Ternway release from GitHub.", `<div class="modal-body">${renderUpdateSection(true)}<div class="modal-actions"><button class="button button-quiet" data-action="close-modal">Close</button></div></div>`, "modal-updates");

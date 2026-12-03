@@ -66,7 +66,7 @@ export function render(): void {
   const shell = !quickMode && !state.loading ? root.querySelector<HTMLElement>(":scope > .app-shell") : null;
   const settingsFocus = settingsFocusKey(previousFocus);
   const previousConnectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
-  const previousImportForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-import"]');
+  const previousImportForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-import"], form[data-form="tailscale-import"]');
   const previousPasswordForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-password"]');
   const settingsPanel = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   const settingsScroll = settingsPanel ? { page: settingsPanel.dataset.settingsPagePanel, top: settingsPanel.scrollTop } : undefined;
@@ -275,6 +275,7 @@ export function renderServerRail(): string {
   const servers = filteredServers();
   const libraryMenu = workspaceMenu("Connection library actions", "more",
     workspaceMenuItem("Import SSH config", "download", 'data-action="import-ssh-config"') +
+    workspaceMenuItem("Import Tailscale devices", "network", 'data-action="import-tailscale"') +
     workspaceMenuItem("New folder", "folder", 'data-action="create-connection-folder"') +
     workspaceMenuItem("Manage library", "settings", 'data-action="library-tools"'), "", "icon-button library-icon");
   return `<aside class="server-rail" id="connections-sidebar" data-sidebar="connections" aria-label="Connections">

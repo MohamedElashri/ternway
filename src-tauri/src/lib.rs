@@ -36,6 +36,7 @@ mod ssh_config;
 #[cfg(test)]
 mod ssh_test_fixture;
 mod storage;
+mod tailscale;
 mod terminal;
 mod tier3;
 mod tunnels;
@@ -1973,6 +1974,8 @@ pub fn run() {
             connection_sidebar::get_connection_library,
             connection_library::import_connection,
             connection_library::inspect_import_source,
+            tailscale::list_tailscale_peers,
+            tailscale::import_tailscale_peers,
             connection_library::bulk_connection_metadata,
             library_backup::export_library_backup,
             library_backup::preview_library_backup,

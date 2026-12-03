@@ -1,5 +1,5 @@
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
-import { mutateConnectionLibrary } from "./connection-sidebar";
+import { mutateConnectionLibrary, refreshConnectionLibrary } from "./connection-sidebar";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
@@ -18,6 +18,7 @@ import { openWorkspaceLibrary, saveWorkspaceLayout, openSavedWorkspace, deleteSa
 import { loadAboutMetadata, aboutBuildSummary } from "./about";
 import { BRAND } from "./brand";
 import { SshImportController } from "./ssh-import-controller";
+import { TailscaleImportController } from "./tailscale-import";
 import { open } from "@tauri-apps/plugin-dialog";
 import { escapeHtml } from "./format";
 import { errorText } from "./command-client";
@@ -55,6 +56,13 @@ const sshImport = new SshImportController({
     const selected = await open({ title: "Choose SSH configuration", multiple: false, directory: false });
     return typeof selected === "string" ? selected : null;
   },
+});
+
+const tailscaleImport = new TailscaleImportController({
+  read: () => invoke("list_tailscale_peers"),
+  save: (selections, username, group) => invoke("import_tailscale_peers", { selections, username, group }),
+  refresh: refreshConnectionLibrary,
+  current: form => state.modal === "tailscale-import" && root.contains(form),
 });
 
 export async function handleClick(event: MouseEvent): Promise<void> {
@@ -370,6 +378,17 @@ export async function runAction(action: string, target: HTMLElement = document.c
       break;
     }
     case "import-ssh-config": sshImport.reset(); state.modal = "ssh-import"; render(); break;
+    case "import-tailscale": {
+      tailscaleImport.reset();
+      state.modal = "tailscale-import";
+      render();
+      const form = root.querySelector<HTMLFormElement>('form[data-form="tailscale-import"]');
+      if (form) void tailscaleImport.load(form);
+      break;
+    }
+    case "refresh-tailscale": void tailscaleImport.load(target.closest<HTMLFormElement>("form")!); break;
+    case "select-visible-tailscale": tailscaleImport.select(target.closest<HTMLFormElement>("form")!, true); break;
+    case "clear-tailscale-selection": tailscaleImport.select(target.closest<HTMLFormElement>("form")!, false); break;
     case "reload-ssh-config":
     case "load-ssh-config": await sshImport.scan(target.closest<HTMLFormElement>("form")!); break;
     case "browse-ssh-config": await sshImport.browse(target.closest<HTMLFormElement>("form")!); break;
@@ -563,6 +582,11 @@ export async function runAction(action: string, target: HTMLElement = document.c
 
 export function handleInput(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  const tailscaleForm = input.closest<HTMLFormElement>('form[data-form="tailscale-import"]');
+  if (tailscaleForm && input.name === "query") {
+    tailscaleImport.update(tailscaleForm);
+    return;
+  }
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -612,6 +636,11 @@ async function saveInterfaceFont(id: string): Promise<void> {
 
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
+  const tailscaleForm = input.closest<HTMLFormElement>('form[data-form="tailscale-import"]');
+  if (tailscaleForm) {
+    tailscaleImport.update(tailscaleForm);
+    return;
+  }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -671,6 +700,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   const kind = form.dataset.form;
   if (kind === "config-settings") await saveConfigForm(form);
   else if (kind === "ssh-import") await sshImport.submit(form);
+  else if (kind === "tailscale-import") await tailscaleImport.submit(form);
   else if (kind === "bulk-connections") { try { await applyBulkConnections(form); } catch (error) { setError(error); } }
   else if (kind === "identity") {
     if (!form.reportValidity()) return;
