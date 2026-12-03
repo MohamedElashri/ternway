@@ -1,0 +1,501 @@
+use crate::{models::TunnelConfig, ssh, storage::Store, tunnels, AppError, AppState};
+use rusqlite::{params, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
+use tauri::{State, Url};
+use uuid::Uuid;
+
+const COLUMNS: &str = "id, server_id, name, target_host, target_port, scheme, path";
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceShortcut {
+    id: String,
+    server_id: String,
+    name: String,
+    target_host: String,
+    target_port: u16,
+    scheme: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceShortcutInput {
+    id: Option<String>,
+    server_id: String,
+    name: String,
+    target_host: String,
+    target_port: u16,
+    scheme: String,
+    path: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceEntry {
+    #[serde(flatten)]
+    shortcut: ServiceShortcut,
+    running: bool,
+    error: Option<String>,
+}
+
+fn read_row(row: &Row<'_>) -> rusqlite::Result<ServiceShortcut> {
+    Ok(ServiceShortcut {
+        id: row.get(0)?,
+        server_id: row.get(1)?,
+        name: row.get(2)?,
+        target_host: row.get(3)?,
+        target_port: row.get(4)?,
+        scheme: row.get(5)?,
+        path: row.get(6)?,
+    })
+}
+
+pub(crate) fn validate(
+    id: &str,
+    name: &str,
+    target_host: &str,
+    target_port: u16,
+    scheme: &str,
+    path: &str,
+) -> Result<(), String> {
+    if Uuid::parse_str(id).is_err() {
+        return Err("Invalid service shortcut ID".into());
+    }
+    if name.trim().is_empty() || name.len() > 160 || name.chars().any(char::is_control) {
+        return Err("Enter a service name of up to 160 bytes".into());
+    }
+    if target_host.parse::<IpAddr>().is_err()
+        && (target_host.is_empty()
+            || target_host.len() > 253
+            || !target_host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_')))
+    {
+        return Err("Enter a valid service host name or IP address".into());
+    }
+    if target_port == 0 {
+        return Err("Enter a service port between 1 and 65535".into());
+    }
+    if !matches!(scheme, "http" | "https") {
+        return Err("Choose HTTP or HTTPS".into());
+    }
+    if !path.starts_with('/')
+        || path.starts_with("//")
+        || path.len() > 2048
+        || path.contains('\\')
+        || path.chars().any(char::is_control)
+    {
+        return Err("Enter a browser path beginning with a single /".into());
+    }
+    Ok(())
+}
+
+impl ServiceShortcut {
+    fn validate(&self) -> Result<(), String> {
+        validate(
+            &self.id,
+            &self.name,
+            &self.target_host,
+            self.target_port,
+            &self.scheme,
+            &self.path,
+        )
+    }
+
+    fn runtime_id(&self) -> String {
+        format!("browser-service:{}", self.id)
+    }
+
+    fn tunnel(&self) -> TunnelConfig {
+        TunnelConfig {
+            id: self.runtime_id(),
+            server_id: self.server_id.clone(),
+            name: self.name.clone(),
+            kind: "local".into(),
+            bind_host: "127.0.0.1".into(),
+            bind_port: 0,
+            target_host: self.target_host.clone(),
+            target_port: self.target_port,
+        }
+    }
+
+    fn browser_url(&self, port: u16) -> Result<String, String> {
+        Url::parse(&format!("{}://127.0.0.1:{port}{}", self.scheme, self.path))
+            .map(|url| url.to_string())
+            .map_err(|error| format!("Could not open the service URL: {error}"))
+    }
+}
+
+fn lookup(store: &Store, id: &str, server_id: &str) -> Result<ServiceShortcut, String> {
+    store
+        .connection
+        .lock()
+        .map_err(|error| error.to_string())?
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM service_shortcuts WHERE id = ?1 AND server_id = ?2"),
+            params![id, server_id],
+            read_row,
+        )
+        .optional()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "That service shortcut no longer exists".into())
+}
+
+fn list(store: &Store, server_id: &str) -> Result<Vec<ServiceShortcut>, String> {
+    let db = store.connection.lock().map_err(|error| error.to_string())?;
+    let mut statement = db.prepare(&format!("SELECT {COLUMNS} FROM service_shortcuts WHERE server_id = ?1 ORDER BY name COLLATE NOCASE, id"))
+        .map_err(|error| error.to_string())?;
+    let records = statement
+        .query_map([server_id], read_row)
+        .map_err(|error| error.to_string())?;
+    records
+        .collect::<rusqlite::Result<_>>()
+        .map_err(|error| error.to_string())
+}
+
+fn save(store: &Store, input: ServiceShortcutInput) -> Result<ServiceShortcut, String> {
+    let _mutation = store
+        .mutation_lock
+        .lock()
+        .map_err(|error| error.to_string())?;
+    store.get_server(&input.server_id)?;
+    let previous = input
+        .id
+        .as_deref()
+        .map(|id| lookup(store, id, &input.server_id))
+        .transpose()?;
+    let target_host = input.target_host.trim();
+    let shortcut = ServiceShortcut {
+        id: input.id.unwrap_or_else(|| Uuid::new_v4().to_string()),
+        server_id: input.server_id,
+        name: input.name.trim().into(),
+        target_host: target_host
+            .strip_prefix('[')
+            .and_then(|host| host.strip_suffix(']'))
+            .unwrap_or(target_host)
+            .into(),
+        target_port: input.target_port,
+        scheme: input.scheme,
+        path: input.path.trim().into(),
+    };
+    shortcut.validate()?;
+    if let Some(previous) = previous {
+        if previous.target_host != shortcut.target_host
+            || previous.target_port != shortcut.target_port
+        {
+            tunnels::stop(&shortcut.runtime_id())?;
+        }
+    }
+    store
+        .connection
+        .lock()
+        .map_err(|error| error.to_string())?
+        .execute(
+            "INSERT INTO service_shortcuts(id,server_id,name,target_host,target_port,scheme,path)
+         VALUES(?1,?2,?3,?4,?5,?6,?7)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name,target_host=excluded.target_host,
+             target_port=excluded.target_port,scheme=excluded.scheme,path=excluded.path",
+            params![
+                shortcut.id,
+                shortcut.server_id,
+                shortcut.name,
+                shortcut.target_host,
+                shortcut.target_port,
+                shortcut.scheme,
+                shortcut.path
+            ],
+        )
+        .map_err(|error| format!("Could not save service shortcut: {error}"))?;
+    Ok(shortcut)
+}
+
+#[tauri::command(async)]
+pub fn get_service_shortcuts(
+    state: State<'_, AppState>,
+    server_id: String,
+) -> Result<Vec<ServiceEntry>, AppError> {
+    let shortcuts = list(&state.store, &server_id)?;
+    let ids = shortcuts
+        .iter()
+        .map(ServiceShortcut::runtime_id)
+        .collect::<Vec<_>>();
+    let mut statuses = tunnels::statuses(&ids).into_iter();
+    Ok(shortcuts
+        .into_iter()
+        .map(|shortcut| {
+            let status = statuses.next();
+            ServiceEntry {
+                shortcut,
+                running: status.as_ref().is_some_and(|status| status.running),
+                error: status.and_then(|status| status.error),
+            }
+        })
+        .collect())
+}
+
+#[tauri::command(async)]
+pub fn save_service_shortcut(
+    state: State<'_, AppState>,
+    input: ServiceShortcutInput,
+) -> Result<ServiceShortcut, AppError> {
+    Ok(save(&state.store, input)?)
+}
+
+#[tauri::command(async)]
+pub fn open_service_shortcut(
+    state: State<'_, AppState>,
+    server_id: String,
+    id: String,
+    operation_id: Option<String>,
+) -> Result<String, AppError> {
+    Ok(open(
+        &state.store,
+        &server_id,
+        &id,
+        operation_id.as_deref(),
+    )?)
+}
+
+fn open(
+    store: &Store,
+    server_id: &str,
+    id: &str,
+    operation_id: Option<&str>,
+) -> Result<String, String> {
+    let shortcut = lookup(store, id, server_id)?;
+    shortcut.validate()?;
+    ssh::with_client(store, server_id, operation_id, |client, profile| {
+        let _mutation = store
+            .mutation_lock
+            .lock()
+            .map_err(|error| error.to_string())?;
+        if lookup(store, id, server_id)? != shortcut
+            || ssh::profile_key(&store.get_server(server_id)?) != ssh::profile_key(profile)
+        {
+            return Err(
+                "The connection or service shortcut changed while opening it. Try again.".into(),
+            );
+        }
+        let port = tunnels::start_service(store.clone(), shortcut.tunnel(), || {
+            client.check_cancelled()
+        })?;
+        shortcut.browser_url(port)
+    })
+}
+
+#[tauri::command(async)]
+pub fn stop_service_shortcut(
+    state: State<'_, AppState>,
+    server_id: String,
+    id: String,
+) -> Result<(), AppError> {
+    let _mutation = state
+        .store
+        .mutation_lock
+        .lock()
+        .map_err(|error| error.to_string())?;
+    Ok(tunnels::stop(
+        &lookup(&state.store, &id, &server_id)?.runtime_id(),
+    )?)
+}
+
+#[tauri::command(async)]
+pub fn delete_service_shortcut(
+    state: State<'_, AppState>,
+    server_id: String,
+    id: String,
+) -> Result<(), AppError> {
+    let _mutation = state
+        .store
+        .mutation_lock
+        .lock()
+        .map_err(|error| error.to_string())?;
+    tunnels::stop(&lookup(&state.store, &id, &server_id)?.runtime_id())?;
+    state
+        .store
+        .connection
+        .lock()
+        .map_err(|error| error.to_string())?
+        .execute(
+            "DELETE FROM service_shortcuts WHERE id = ?1 AND server_id = ?2",
+            params![id, server_id],
+        )
+        .map_err(|error| format!("Could not delete service shortcut: {error}"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{library_backup::preview_library_backup, models::ServerDraft};
+    use std::{net::TcpListener, path::PathBuf};
+
+    fn fixture() -> (PathBuf, Store, String) {
+        let directory = std::env::temp_dir().join(format!("ternway-service-{}", Uuid::new_v4()));
+        let store = Store::open(&directory.join("library.db"), &directory.join("vault")).unwrap();
+        let draft: ServerDraft = serde_json::from_value(serde_json::json!({
+            "name": "Fixture", "host": "localhost", "username": "fixture", "port": 22
+        }))
+        .unwrap();
+        let id = store.save_server(&draft).unwrap().id;
+        (directory, store, id)
+    }
+
+    fn input(server_id: &str) -> ServiceShortcutInput {
+        ServiceShortcutInput {
+            id: None,
+            server_id: server_id.into(),
+            name: "  Metrics  ".into(),
+            target_host: "[::1]".into(),
+            target_port: 3000,
+            scheme: "https".into(),
+            path: "/dashboard?refresh=10#panels".into(),
+        }
+    }
+
+    #[test]
+    fn shortcut_persistence_is_per_server_and_roundtrips_with_library_backup() {
+        let (directory, store, server_id) = fixture();
+        let saved = save(&store, input(&server_id)).unwrap();
+        assert_eq!(saved.name, "Metrics");
+        assert_eq!(saved.target_host, "::1");
+        assert!(lookup(&store, &saved.id, "another-host").is_err());
+        assert_eq!(
+            store.tunnel_ids(Some(&server_id)).unwrap(),
+            vec![saved.runtime_id()]
+        );
+        let path = directory.join("backup.json");
+        store.export_backup(&path, false).unwrap();
+        let preview = preview_library_backup(path.to_string_lossy().into_owned()).unwrap();
+
+        drop(store);
+        let store = Store::open(&directory.join("library.db"), &directory.join("vault")).unwrap();
+        assert_eq!(list(&store, &server_id).unwrap(), vec![saved.clone()]);
+        store.delete_server(&server_id).unwrap();
+        assert!(list(&store, &server_id).unwrap().is_empty());
+        store
+            .restore_backup(
+                &path,
+                preview["checksum"].as_str().unwrap(),
+                &directory.join("recovery.json"),
+            )
+            .unwrap();
+        assert_eq!(lookup(&store, &saved.id, &server_id).unwrap(), saved);
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn shortcut_url_uses_loopback_and_rejects_other_schemes_and_authority_paths() {
+        let (directory, store, server_id) = fixture();
+        let saved = save(&store, input(&server_id)).unwrap();
+        assert_eq!(
+            saved.browser_url(52002).unwrap(),
+            "https://127.0.0.1:52002/dashboard?refresh=10#panels"
+        );
+        for path in ["//example.com", "/\\example.com", "/bad\npath", "relative"] {
+            let mut invalid = input(&server_id);
+            invalid.path = path.into();
+            assert!(save(&store, invalid).is_err());
+        }
+        let mut invalid = input(&server_id);
+        invalid.scheme = "file".into();
+        assert!(save(&store, invalid).is_err());
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn service_tunnel_is_ready_and_reuses_its_loopback_listener() {
+        let (directory, store, server_id) = fixture();
+        let saved = save(&store, input(&server_id)).unwrap();
+        let port = tunnels::start_service(store.clone(), saved.tunnel(), || Ok(())).unwrap();
+        let reused = tunnels::start_service(store.clone(), saved.tunnel(), || Ok(())).unwrap();
+        assert_eq!(port, reused);
+        let error = TcpListener::bind(("127.0.0.1", port)).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::AddrInUse);
+        tunnels::stop(&saved.runtime_id()).unwrap();
+        assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
+        drop(store);
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Requires TERNWAY_SSH_TEST_PYTHON and an isolated TERNWAY_QA_KNOWN_HOSTS file"]
+    fn authenticated_service_shortcut_forwards_http() {
+        use crate::ssh_test_fixture::SshFixture;
+        use std::{
+            io::{Read, Write},
+            net::TcpStream,
+            thread,
+            time::Duration,
+        };
+
+        assert!(std::env::var_os("TERNWAY_QA_KNOWN_HOSTS").is_some());
+        let fixture = SshFixture::start("features");
+        let store = Store::open(
+            &fixture.directory.join("library.db"),
+            &fixture.directory.join("vault"),
+        )
+        .unwrap();
+        let draft: ServerDraft = serde_json::from_value(serde_json::json!({
+            "name": "Browser fixture", "host": "127.0.0.1", "username": "qa", "port": fixture.port
+        }))
+        .unwrap();
+        let server_id = store.save_server(&draft).unwrap().id;
+        let http = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut service = input(&server_id);
+        service.scheme = "http".into();
+        service.target_host = "127.0.0.1".into();
+        service.target_port = http.local_addr().unwrap().port();
+        let saved = save(&store, service).unwrap();
+
+        let error = open(&store, &server_id, &saved.id, None).unwrap_err();
+        let AppError::HostKeyUnknown { fingerprint, .. } = AppError::from(error) else {
+            panic!("The first opening must require host-key review");
+        };
+        ssh::accept_host_key(&store, &server_id, "127.0.0.1", fixture.port, &fingerprint).unwrap();
+        let error = open(&store, &server_id, &saved.id, None).unwrap_err();
+        assert!(matches!(
+            AppError::from(error),
+            AppError::SshPasswordRequired { .. }
+        ));
+        store
+            .set_ssh_password(&server_id, " fixture SSH password ", false)
+            .unwrap();
+        let url = Url::parse(&open(&store, &server_id, &saved.id, None).unwrap()).unwrap();
+
+        const REQUEST: &[u8] = b"GET /dashboard?refresh=10 HTTP/1.0\r\n\r\n";
+        const RESPONSE: &[u8] = b"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nOK";
+        let server = thread::spawn(move || {
+            let (mut client, _) = http.accept().unwrap();
+            client
+                .set_read_timeout(Some(Duration::from_secs(8)))
+                .unwrap();
+            let mut request = vec![0; REQUEST.len()];
+            client.read_exact(&mut request).unwrap();
+            assert_eq!(request, REQUEST);
+            client.write_all(RESPONSE).unwrap();
+        });
+        let mut client =
+            TcpStream::connect((url.host_str().unwrap(), url.port().unwrap())).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        let request = format!(
+            "GET {}?{} HTTP/1.0\r\n\r\n",
+            url.path(),
+            url.query().unwrap()
+        );
+        client.write_all(request.as_bytes()).unwrap();
+        let mut response = vec![0; RESPONSE.len()];
+        client.read_exact(&mut response).unwrap();
+        assert_eq!(response, RESPONSE);
+        drop(client);
+        server.join().unwrap();
+        tunnels::stop(&saved.runtime_id()).unwrap();
+        ssh::disconnect_server(&server_id).unwrap();
+    }
+}

@@ -142,6 +142,16 @@ impl Store {
                  CREATE TABLE IF NOT EXISTS library_preferences (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS import_origins (source_key TEXT PRIMARY KEY NOT NULL, server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE, snapshot_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS restore_marker (token TEXT NOT NULL);
+                 CREATE TABLE IF NOT EXISTS service_shortcuts (
+                     id TEXT PRIMARY KEY NOT NULL,
+                     server_id TEXT NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+                     name TEXT NOT NULL,
+                     target_host TEXT NOT NULL,
+                     target_port INTEGER NOT NULL CHECK(target_port BETWEEN 1 AND 65535),
+                     scheme TEXT NOT NULL CHECK(scheme IN ('http','https')),
+                     path TEXT NOT NULL
+                 );
+                 CREATE INDEX IF NOT EXISTS service_shortcuts_server ON service_shortcuts(server_id);
                  CREATE TABLE IF NOT EXISTS password_references (server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE, reference_json TEXT NOT NULL);
                  CREATE TABLE IF NOT EXISTS connection_appearance (
                      server_id TEXT PRIMARY KEY NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
@@ -768,8 +778,15 @@ impl Store {
     pub fn tunnel_ids(&self, server_id: Option<&str>) -> Result<Vec<String>, String> {
         let connection = self.connection.lock().map_err(|e| e.to_string())?;
         let (query, parameters) = match server_id {
-            Some(id) => ("SELECT id FROM tunnels WHERE server_id = ?1", vec![id]),
-            None => ("SELECT id FROM tunnels", vec![]),
+            Some(id) => (
+                "SELECT id FROM tunnels WHERE server_id = ?1
+                 UNION ALL SELECT 'browser-service:' || id FROM service_shortcuts WHERE server_id = ?1",
+                vec![id],
+            ),
+            None => (
+                "SELECT id FROM tunnels UNION ALL SELECT 'browser-service:' || id FROM service_shortcuts",
+                vec![],
+            ),
         };
         let mut statement = connection
             .prepare(query)

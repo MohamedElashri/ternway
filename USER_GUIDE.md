@@ -129,6 +129,19 @@ Use **Reconnect** in the remote terminal bar to open a fresh session in the focu
 including when the current connection is still running. The tab and split layout stay in place;
 previous commands are not replayed. The button is disabled while a session is opening.
 
+## Service shortcuts
+
+Open a connection's **Service shortcuts** menu to save a web service such as Grafana or a local
+development dashboard. Enter the host and TCP port as seen by the SSH server, then choose HTTP or
+HTTPS and a browser path such as `/dashboard`. You can also save a shortcut from a listening
+TCP port in **Network** or a published TCP port in **Containers**.
+
+**Open** starts or reuses a loopback SSH tunnel and opens the service in your browser. The
+shortcut list shows whether its tunnel is running and lets you stop it or edit the shortcut. Each
+saved connection keeps its own shortcuts, and library backups include them.
+For OpenSSH profiles, authenticate in the shared terminal before opening a service. HTTPS uses
+the browser's normal certificate checks for the loopback address.
+
 ## Terminals beside server views
 
 In a server's Files, Logs, Containers or any other view, `Ctrl+\`` (or **Dock terminal** in the

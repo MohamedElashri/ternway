@@ -35,6 +35,7 @@ mod ssh;
 mod ssh_config;
 #[cfg(test)]
 mod ssh_test_fixture;
+mod service_shortcuts;
 mod storage;
 mod terminal;
 mod tier3;
@@ -428,8 +429,8 @@ fn affected_server_ids(
 
 fn close_server_activity(state: &AppState, server_ids: &[String]) -> Result<(), AppError> {
     for server_id in server_ids {
-        for tunnel in state.store.list_tunnels(server_id)? {
-            tunnels::stop(&tunnel.id)?;
+        for id in state.store.tunnel_ids(Some(server_id))? {
+            tunnels::stop(&id)?;
         }
         log_stream::close_server(&state.log_streams, server_id);
         terminal::close_server(&state.terminals, server_id);
@@ -1343,8 +1344,8 @@ fn shared_ssh_ready(state: State<'_, AppState>, server_id: String) -> Result<boo
 fn disconnect_server(state: State<'_, AppState>, server_id: String) -> Result<(), AppError> {
     // Explicit disconnect also closes independent forwarding sessions for this profile.
     // Tunnel definitions remain saved and can be started again later.
-    for tunnel in state.store.list_tunnels(&server_id)? {
-        tunnels::stop(&tunnel.id)?;
+    for id in state.store.tunnel_ids(Some(&server_id))? {
+        tunnels::stop(&id)?;
     }
     log_stream::close_server(&state.log_streams, &server_id);
     terminal::close_server(&state.terminals, &server_id);
@@ -2033,6 +2034,11 @@ pub fn run() {
             save_saved_command,
             delete_saved_command,
             run_saved_command,
+            service_shortcuts::get_service_shortcuts,
+            service_shortcuts::save_service_shortcut,
+            service_shortcuts::open_service_shortcut,
+            service_shortcuts::stop_service_shortcut,
+            service_shortcuts::delete_service_shortcut,
             get_tunnels,
             save_tunnel,
             delete_tunnel,

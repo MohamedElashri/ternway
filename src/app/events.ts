@@ -1,3 +1,4 @@
+import { backToServiceShortcuts, editServiceShortcut, newServiceShortcut, preserveServiceShortcutDraft, runServiceShortcut, saveServiceShortcutForm, showServiceShortcuts } from "./actions/service-shortcuts";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
@@ -557,12 +558,24 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "add-authorized-key": await addAuthorizedKey(); break;
     case "new-command": state.editingCommand = null; state.modal = "command"; render(); break;
     case "new-tunnel": state.editingTunnel = null; state.modal = "tunnel"; render(); break;
+    case "service-shortcuts": {
+      const serverId = target.dataset.shortcutServerId ?? state.activeServerId;
+      if (serverId) showServiceShortcuts(serverId);
+      break;
+    }
+    case "new-service-shortcut": newServiceShortcut(target.dataset.shortcutAddress, target.dataset.shortcutName); break;
+    case "cancel-service-shortcut": backToServiceShortcuts(); break;
+    case "edit-service-shortcut": editServiceShortcut(target.dataset.shortcutId ?? ""); break;
+    case "open-service-shortcut": await runServiceShortcut("open", target.dataset.shortcutId ?? ""); break;
+    case "stop-service-shortcut": await runServiceShortcut("stop", target.dataset.shortcutId ?? ""); break;
+    case "delete-service-shortcut": await runServiceShortcut("delete", target.dataset.shortcutId ?? ""); break;
     case "show-help": await message("The Local tab is a shell on this machine. Open a saved host from Connections for an SSH shell. Files, Overview, Logs and Tools are in the host’s workspace.", { title: "How Ternway works" }); break;
   }
 }
 
 export function handleInput(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+  preserveServiceShortcutDraft(input);
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -612,6 +625,7 @@ async function saveInterfaceFont(id: string): Promise<void> {
 
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
+  preserveServiceShortcutDraft(input);
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -703,6 +717,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "firewall") await submitFirewallForm(form, event.submitter as HTMLButtonElement | null);
   else if (kind === "command") await saveCommandForm(form);
   else if (kind === "tunnel") await saveTunnelForm(form);
+  else if (kind === "service-shortcut") await saveServiceShortcutForm(form);
   else if (kind === "workspace-tab-rename") saveWorkspaceTabRenameForm(form);
 }
 

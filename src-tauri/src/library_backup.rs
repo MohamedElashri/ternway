@@ -26,6 +26,7 @@ const TABLES: &[(&str,&str)] = &[
     ("import_origins","source_key,server_id,snapshot_json"),
     ("saved_commands","id,server_id,name,command"),
     ("tunnels","id,server_id,name,kind,bind_host,bind_port,target_host,target_port"),
+    ("service_shortcuts","id,server_id,name,target_host,target_port,scheme,path"),
 ];
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -69,6 +70,7 @@ fn read(path: &Path) -> Result<(Backup, String), String> {
     backup.tables.entry("connection_folder_order".into()).or_default();
     backup.tables.entry("library_preferences".into()).or_default();
     backup.tables.entry("connection_appearance".into()).or_default();
+    backup.tables.entry("service_shortcuts".into()).or_default();
     if backup.format != "ternway-library"
         || backup.version != 1
         || backup.tables.len() != TABLES.len()
@@ -166,6 +168,14 @@ fn apply(db: &Connection, backup: &Backup) -> Result<(), String> {
         if appearance.normalized()?.as_ref() != Some(&appearance) {
             return Err("Invalid connection appearance in backup".into());
         }
+    }
+    for row in &backup.tables["service_shortcuts"] {
+        let field = |index: usize| row[index].as_str().ok_or("Invalid service shortcut field");
+        crate::service_shortcuts::validate(
+            field(0)?, field(2)?, field(3)?,
+            row[4].as_u64().and_then(|port| u16::try_from(port).ok()).ok_or("Invalid service shortcut port")?,
+            field(5)?, field(6)?,
+        )?;
     }
     for row in &backup.tables["password_references"] {
         let reference: crate::secret_provider::PasswordReference =
@@ -355,6 +365,7 @@ mod tests {
         backup.tables.remove("connection_folders");
         backup.tables.remove("connection_order");
         backup.tables.remove("connection_appearance");
+        backup.tables.remove("service_shortcuts");
         std::fs::write(&path, serde_json::to_vec(&backup).unwrap()).unwrap();
         let (_, checksum) = read(&path).unwrap();
         store.create_connection_folder("RemoveOnRestore").unwrap();

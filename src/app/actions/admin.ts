@@ -1,3 +1,4 @@
+import { dismissServiceShortcuts } from "./service-shortcuts";
 import type { CommandResult, TunnelConfig, TunnelStatus } from "../../types";
 import { listeningEndpoint } from "../ports";
 import { errorText, OperationCancelledError } from "../command-client";
@@ -176,6 +177,7 @@ export function closeModal(): void {
     finishTextInput(null);
     return;
   }
+  dismissServiceShortcuts();
   state.modal = null;
   state.composeScaleProject = null;
   state.renamingWorkspaceTabId = null;

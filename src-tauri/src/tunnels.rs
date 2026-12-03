@@ -5,14 +5,16 @@ use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU16, Ordering},
     Arc, Condvar, Mutex, OnceLock,
 };
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 struct Runtime {
     running: Arc<AtomicBool>,
+    ready_port: Arc<AtomicU16>,
     error: Arc<Mutex<Option<String>>>,
     done: Arc<(Mutex<bool>, Condvar)>,
 }
@@ -23,48 +25,99 @@ fn runtimes() -> &'static Mutex<HashMap<String, Runtime>> {
 
 pub fn start(store: Store, tunnel: TunnelConfig) -> Result<TunnelStatus, String> {
     stop(&tunnel.id)?;
-    let running = Arc::new(AtomicBool::new(true));
-    let error = Arc::new(Mutex::new(None));
-    let done = Arc::new((Mutex::new(false), Condvar::new()));
-    runtimes()
-        .lock()
-        .map_err(|_| "Tunnel state lock was poisoned".to_string())?
-        .insert(
-            tunnel.id.clone(),
-            Runtime {
-                running: running.clone(),
-                error: error.clone(),
-                done: done.clone(),
-            },
-        );
     let id = tunnel.id.clone();
-    thread::spawn(move || {
-        let result = if store
-            .get_server(&tunnel.server_id)
-            .is_ok_and(|p| p.auth_method == crate::models::AuthMethod::OpenSsh)
-        {
-            run_native(&store, &tunnel, &running)
-        } else if tunnel.kind == "remote" {
-            run_remote(&store, &tunnel, &running)
-        } else {
-            run_local(&store, &tunnel, &running)
-        };
-        if let Err(message) = result {
-            if let Ok(mut current) = error.lock() {
-                *current = Some(message);
-            }
-        }
-        running.store(false, Ordering::SeqCst);
-        if let Ok(mut finished) = done.0.lock() {
-            *finished = true;
-            done.1.notify_all();
-        }
-    });
+    launch(store, tunnel, false)?;
     Ok(TunnelStatus {
         id,
         running: true,
         error: None,
     })
+}
+
+/// Browser services reuse a running listener and wait until it owns a real local port.
+pub(crate) fn start_service(
+    store: Store,
+    tunnel: TunnelConfig,
+    check_cancelled: impl Fn() -> Result<(), String>,
+) -> Result<u16, String> {
+    if tunnel.kind != "local" || tunnel.bind_host != "127.0.0.1" {
+        return Err("Service shortcuts require a local loopback tunnel".into());
+    }
+    check_cancelled()?;
+    let id = tunnel.id.clone();
+    let (runtime, started) = launch(store, tunnel, true)?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let result = loop {
+        if let Err(error) = check_cancelled() {
+            break Err(error);
+        }
+        if !runtime.running.load(Ordering::SeqCst) {
+            break Err(runtime
+                .error
+                .lock()
+                .ok()
+                .and_then(|error| error.clone())
+                .unwrap_or_else(|| "The service tunnel stopped before it was ready".into()));
+        }
+        let port = runtime.ready_port.load(Ordering::SeqCst);
+        if port != 0 {
+            break Ok(port);
+        }
+        if Instant::now() >= deadline {
+            break Err("The service tunnel did not become ready in time".into());
+        }
+        thread::sleep(Duration::from_millis(25));
+    };
+    if result.is_err() && started {
+        let _ = stop(&id);
+    }
+    result
+}
+
+fn launch(store: Store, tunnel: TunnelConfig, reuse: bool) -> Result<(Runtime, bool), String> {
+    let mut states = runtimes()
+        .lock()
+        .map_err(|_| "Tunnel state lock was poisoned".to_string())?;
+    if reuse {
+        if let Some(runtime) = states
+            .get(&tunnel.id)
+            .filter(|runtime| runtime.running.load(Ordering::SeqCst))
+        {
+            return Ok((runtime.clone(), false));
+        }
+    }
+    let runtime = Runtime {
+        running: Arc::new(AtomicBool::new(true)),
+        ready_port: Arc::new(AtomicU16::new(0)),
+        error: Arc::new(Mutex::new(None)),
+        done: Arc::new((Mutex::new(false), Condvar::new())),
+    };
+    states.insert(tunnel.id.clone(), runtime.clone());
+    drop(states);
+    let worker = runtime.clone();
+    thread::spawn(move || {
+        let result = if store
+            .get_server(&tunnel.server_id)
+            .is_ok_and(|p| p.auth_method == crate::models::AuthMethod::OpenSsh)
+        {
+            run_native(&store, &tunnel, &worker.running, &worker.ready_port)
+        } else if tunnel.kind == "remote" {
+            run_remote(&store, &tunnel, &worker.running)
+        } else {
+            run_local(&store, &tunnel, &worker.running, &worker.ready_port)
+        };
+        if let Err(message) = result {
+            if let Ok(mut current) = worker.error.lock() {
+                *current = Some(message);
+            }
+        }
+        worker.running.store(false, Ordering::SeqCst);
+        if let Ok(mut finished) = worker.done.0.lock() {
+            *finished = true;
+            worker.done.1.notify_all();
+        }
+    });
+    Ok((runtime, true))
 }
 
 pub fn stop(id: &str) -> Result<(), String> {
@@ -156,10 +209,22 @@ fn run_native(
     store: &Store,
     tunnel: &TunnelConfig,
     running: &Arc<AtomicBool>,
+    ready_port: &AtomicU16,
 ) -> Result<(), String> {
     let profile = store.get_server(&tunnel.server_id)?;
-    let specification = forward_specification(tunnel)?;
+    let mut tunnel = tunnel.clone();
+    if tunnel.bind_port == 0 {
+        // OpenSSH requires a nonzero local port in the forwarding specification.
+        let listener = TcpListener::bind((tunnel.bind_host.as_str(), 0))
+            .map_err(|error| format!("Could not find a local port for the service: {error}"))?;
+        tunnel.bind_port = listener
+            .local_addr()
+            .map_err(|error| error.to_string())?
+            .port();
+    }
+    let specification = forward_specification(&tunnel)?;
     crate::openssh_pool::forward(&profile, &tunnel.kind, &specification, false)?;
+    ready_port.store(tunnel.bind_port, Ordering::SeqCst);
     while running.load(Ordering::SeqCst) {
         if !crate::openssh_pool::ready(&profile) {
             return Err("Shared SSH connection closed".into());
@@ -176,6 +241,7 @@ fn run_local(
     store: &Store,
     tunnel: &TunnelConfig,
     running: &Arc<AtomicBool>,
+    ready_port: &AtomicU16,
 ) -> Result<(), String> {
     let listener = if tunnel.kind == "socks" {
         let addresses = loopback_bind_addresses(&tunnel.bind_host, tunnel.bind_port)?;
@@ -192,6 +258,13 @@ fn run_local(
     listener
         .set_nonblocking(true)
         .map_err(|error| format!("Could not configure tunnel listener: {error}"))?;
+    ready_port.store(
+        listener
+            .local_addr()
+            .map_err(|error| error.to_string())?
+            .port(),
+        Ordering::SeqCst,
+    );
     while running.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((mut socket, _)) => {

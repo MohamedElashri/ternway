@@ -578,3 +578,11 @@ button.workspace-dock-toggle[aria-pressed="true"] { color: var(--accent-strong);
   .workspace-host > .workspace-host-icon { display: none; }
 }
 .operation-banner { top: auto; bottom: 18px; z-index: 90; }
+
+.modal-service-shortcuts { width: min(660px, 100%); }
+.shortcut-fields { display: grid; min-width: 0; gap: 12px; border: 0; padding: 0; margin: 0; }
+.shortcut-list { display: grid; gap: 8px; }
+.shortcut-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.shortcut-row-copy { min-width: 0; display: grid; gap: 4px; }
+.shortcut-row code { overflow-wrap: anywhere; }
+.container-ports > span:not(.workspace-menu-anchor) { min-width: 0; overflow-wrap: anywhere; }

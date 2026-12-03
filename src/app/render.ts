@@ -356,6 +356,7 @@ function serverActions(server: ServerProfile, active = false): string {
   const id = escapeHtml(server.id);
   const action = (name: string, glyph: string, type: string) => workspaceMenuItem(name, glyph, `data-server-action="${type}" data-server-id="${id}"`);
   return action("Edit connection", "edit", "edit") + action("Open another workspace", "plus", "new-tab") +
+    workspaceMenuItem("Service shortcuts", "network", `data-action="service-shortcuts" data-shortcut-server-id="${id}"`) +
     action("Duplicate connection", "copy", "duplicate") +
     workspaceMenuItem("Move to folder", "folder", `data-action="move-connection-folder" data-connection-id="${id}"`) +
     (active && (rowConnected(server) || activeTerminalTabs().some(tab => !tab.closed))
