@@ -156,3 +156,38 @@ test("the library keeps existing rows and filters scoped resource siblings with 
   dom.window.close();
   hostResourceInventory.prune([]);
 });
+
+test("many host inventories retain ordered pages and clear deleted hosts", async context => {
+  const size = 900;
+  const pageSize = 60;
+  const inventory = new HostResourceInventory();
+  const hosts = Array.from({ length: 12 }, (_, index) => server(`stress-${index}`));
+  const started = performance.now();
+
+  await Promise.all(hosts.map(async host => {
+    inventory.toggle(host);
+    const discovery = {
+      ...source,
+      containers: async (offset: number) => {
+        assert.equal(offset % pageSize, 0);
+        const items = Array.from({ length: pageSize }, (_, index) => container(`${host.id}-${offset + index}`));
+        return page(items, offset + pageSize < size);
+      },
+      compose: async () => [project(host.id)],
+    };
+    await inventory.load(host, discovery);
+    for (let offset = pageSize; offset < size; offset += pageSize) {
+      await inventory.load(host, discovery, true);
+    }
+    const result = inventory.get(host)!;
+    assert.equal(result.containers?.hasMore, false);
+    assert.deepEqual(result.containers?.containers.map(row => row.id), Array.from(
+      { length: size }, (_, index) => `${host.id}-${index}`,
+    ));
+    assert.equal(result.projects?.[0].name, host.id);
+  }));
+  inventory.prune(hosts.slice(6));
+  assert.ok(hosts.slice(0, 6).every(host => inventory.get(host) === undefined));
+  assert.ok(hosts.slice(6).every(host => inventory.get(host)?.containers?.containers.length === size));
+  context.diagnostic(`Paged ${hosts.length * size} container rows in ${Math.round(performance.now() - started)} ms`);
+});
