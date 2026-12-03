@@ -118,6 +118,17 @@ refreshing uses an authenticated terminal with connection sharing enabled.
 Use it to see the outbound address of a host behind NAT or a VPN. Ternway records it separately
 from the host’s reported addresses. Automatic collection does not contact ipify.
 
+## Importing Tailscale devices
+
+In the **Connections** menu, choose **Import Tailscale devices**. Ternway reads the peer list
+from the local Tailscale client after you sign in and connect. Select devices, choose a folder,
+and optionally enter a remote SSH username. The import prefers MagicDNS names when enabled
+and uses a Tailscale IP address otherwise. Connections that already use a device’s name or
+address stay as they are.
+
+Imported devices open through OpenSSH with the authentication configured for that target.
+Use **Refresh devices** after making changes in the active tailnet.
+
 ## Workspaces and tabs
 
 Ternway starts in your local shell. Choosing a saved host opens its workspace in **Terminal**.

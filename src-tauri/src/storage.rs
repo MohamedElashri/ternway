@@ -370,6 +370,11 @@ impl Store {
 
     pub fn save_server(&self, draft: &ServerDraft) -> Result<ServerProfile, String> {
         let _mutation = self.mutation_lock.lock().map_err(|e| e.to_string())?;
+        self.save_server_locked(draft)
+    }
+
+    /// The caller holds mutation_lock across this write and any preceding checks.
+    pub(crate) fn save_server_locked(&self, draft: &ServerDraft) -> Result<ServerProfile, String> {
         let name = required(&draft.name, "server name")?;
         let appearance = draft.appearance.as_ref().map(ConnectionAppearance::normalized).transpose()?;
         if let Some(reference) = &draft.password_reference {

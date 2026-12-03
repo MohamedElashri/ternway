@@ -73,7 +73,7 @@ export function render(): void {
   const shell = !quickMode && !state.loading ? root.querySelector<HTMLElement>(":scope > .app-shell") : null;
   const settingsFocus = settingsFocusKey(previousFocus);
   const previousConnectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
-  const previousImportForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-import"]');
+  const previousImportForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-import"], form[data-form="tailscale-import"]');
   const previousScriptForm = root.querySelector<HTMLFormElement>('form[data-form="script-run"], form[data-form="command"]');
   const previousPasswordForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-password"]');
   const settingsPanel = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
@@ -348,6 +348,7 @@ export function renderServerRail(): string {
     workspaceMenuItem("Connection libraries…", "layout", 'data-action="library-profiles"') +
     workspaceMenuItem("Git library sync", "refresh", 'data-action="git-library"') +
     workspaceMenuItem("Import SSH config", "download", 'data-action="import-ssh-config"') +
+    workspaceMenuItem("Import Tailscale devices", "network", 'data-action="import-tailscale"') +
     workspaceMenuItem("New folder", "folder", 'data-action="create-connection-folder"') +
     workspaceMenuItem("Manage library", "settings", 'data-action="library-tools"'), "", "icon-button library-icon");
   const active = state.librarySelection.profiles.find(profile => profile.id === state.librarySelection.activeId);

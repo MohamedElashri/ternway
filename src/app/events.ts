@@ -5,7 +5,7 @@ import { saveLaunchShortcut } from "./launch-shortcuts";
 import { backToServiceShortcuts, editServiceShortcut, newServiceShortcut, preserveServiceShortcutDraft, runServiceShortcut, saveServiceShortcutForm, showServiceShortcuts } from "./actions/service-shortcuts";
 import { bookmarkCurrentDirectory, openDirectoryInVsCode, removeDirectoryBookmark } from "./directory-bookmarks";
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
-import { mutateConnectionLibrary } from "./connection-sidebar";
+import { mutateConnectionLibrary, refreshConnectionLibrary } from "./connection-sidebar";
 import { discoverInfrastructure, openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
@@ -30,6 +30,7 @@ import { openWorkspaceLibrary, saveWorkspaceLayout, openSavedWorkspace, deleteSa
 import { loadAboutMetadata, aboutBuildSummary } from "./about";
 import { BRAND } from "./brand";
 import { SshImportController } from "./ssh-import-controller";
+import { TailscaleImportController } from "./tailscale-import";
 import { open } from "@tauri-apps/plugin-dialog";
 import { escapeHtml } from "./format";
 import { errorText } from "./command-client";
@@ -68,6 +69,13 @@ const sshImport = new SshImportController({
     const selected = await open({ title: "Choose SSH configuration", multiple: false, directory: false });
     return typeof selected === "string" ? selected : null;
   },
+});
+
+const tailscaleImport = new TailscaleImportController({
+  read: () => invoke("list_tailscale_peers"),
+  save: (selections, username, group) => invoke("import_tailscale_peers", { selections, username, group }),
+  refresh: refreshConnectionLibrary,
+  current: form => state.modal === "tailscale-import" && root.contains(form),
 });
 
 export async function handleClick(event: MouseEvent): Promise<void> {
@@ -469,6 +477,17 @@ export async function runAction(action: string, target: HTMLElement = document.c
       break;
     }
     case "import-ssh-config": sshImport.reset(); state.modal = "ssh-import"; render(); break;
+    case "import-tailscale": {
+      tailscaleImport.reset();
+      state.modal = "tailscale-import";
+      render();
+      const form = root.querySelector<HTMLFormElement>('form[data-form="tailscale-import"]');
+      if (form) void tailscaleImport.load(form);
+      break;
+    }
+    case "refresh-tailscale": void tailscaleImport.load(target.closest<HTMLFormElement>("form")!); break;
+    case "select-visible-tailscale": tailscaleImport.select(target.closest<HTMLFormElement>("form")!, true); break;
+    case "clear-tailscale-selection": tailscaleImport.select(target.closest<HTMLFormElement>("form")!, false); break;
     case "reload-ssh-config":
     case "load-ssh-config": await sshImport.scan(target.closest<HTMLFormElement>("form")!); break;
     case "browse-ssh-config": await sshImport.browse(target.closest<HTMLFormElement>("form")!); break;
@@ -720,6 +739,11 @@ export function handleInput(event: Event): void {
     syncFolderInheritance(form, input as HTMLInputElement);
   }
   preserveServiceShortcutDraft(input);
+  const tailscaleForm = input.closest<HTMLFormElement>('form[data-form="tailscale-import"]');
+  if (tailscaleForm && input.name === "query") {
+    tailscaleImport.update(tailscaleForm);
+    return;
+  }
   if (updateConfigField(input)) return;
   if (!input.dataset.field) return;
   if (input.dataset.field === "installed-font-search") {
@@ -812,6 +836,11 @@ export function handleChange(event: Event): void {
   preserveServiceShortcutDraft(input);
   const scriptForm = input.closest<HTMLFormElement>('form[data-form="script-run"]');
   if (scriptForm && state.scriptRun) { updateScriptRunForm(scriptForm, state.scriptRun); return; }
+  const tailscaleForm = input.closest<HTMLFormElement>('form[data-form="tailscale-import"]');
+  if (tailscaleForm) {
+    tailscaleImport.update(tailscaleForm);
+    return;
+  }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
@@ -893,6 +922,7 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
     }
   }
   else if (kind === "ssh-import") await sshImport.submit(form);
+  else if (kind === "tailscale-import") await tailscaleImport.submit(form);
   else if (kind === "bulk-connections") { try { await applyBulkConnections(form); } catch (error) { setError(error); } }
   else if (kind === "identity") {
     if (!form.reportValidity()) return;
