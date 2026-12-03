@@ -1,6 +1,6 @@
 import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary } from "./connection-sidebar";
-import { openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
+import { discoverInfrastructure, openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
 import { folderPath } from "./connection-folders";
 import { isSettingsPage, settingsPageForKey } from "./settings-pages";
@@ -312,6 +312,15 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "discover-proxmox":
+    case "discover-kubernetes":
+      if (target.dataset.resourceHost) {
+        const panel = target.closest("[data-host-resources]");
+        const context = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="context"]')?.value;
+        const namespace = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="namespace"]')?.value;
+        await discoverInfrastructure(target.dataset.resourceHost, action === "discover-proxmox" ? "proxmox" : "kubernetes", { context, namespace });
+      }
+      break;
     case "discover-host-resources":
       if (target.dataset.resourceHost) await toggleHostResources(target.dataset.resourceHost);
       break;
@@ -628,6 +637,13 @@ async function saveInterfaceFont(id: string): Promise<void> {
 
 export function handleChange(event: Event): void {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
+  if (input.dataset.infrastructureChoice && input.dataset.resourceHost) {
+    const panel = input.closest("[data-host-resources]");
+    const context = panel?.querySelector<HTMLSelectElement>('[data-infrastructure-choice="context"]')?.value;
+    const namespace = input.dataset.infrastructureChoice === "namespace" ? input.value : undefined;
+    void discoverInfrastructure(input.dataset.resourceHost, "kubernetes", { context, namespace });
+    return;
+  }
   if (updateConfigField(input)) return;
   if (input.dataset.field === "interface-font") {
     void saveInterfaceFont(input.value);
