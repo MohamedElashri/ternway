@@ -252,7 +252,7 @@ mod tests {
         assert!(negotiate(Box::new(client), &options).await.is_err());
     }
 
-    /// A TLS handshake against a rustls server with the FTPS tests' self-signed certificate: the
+    /// A TLS handshake against a rustls server with a self-signed test certificate: the
     /// wrong pin (or none) gives the certificate back; the right pin connects, and X509Vnc's
     /// challenge and answer run inside TLS.
     #[tokio::test]
@@ -282,11 +282,38 @@ mod tests {
     }
 
     fn test_identity() -> (CertificateDer<'static>, rustls::pki_types::PrivateKeyDer<'static>) {
-        use rustls::pki_types::pem::PemObject;
-        let pem = include_str!("vencrypt_test_identity.pem");
-        let cert = CertificateDer::from_pem_slice(pem.as_bytes()).unwrap();
-        let key = rustls::pki_types::PrivateKeyDer::from_pem_slice(pem.as_bytes()).unwrap();
-        (cert, key)
+        use openssl::asn1::Asn1Time;
+        use openssl::bn::BigNum;
+        use openssl::ec::{EcGroup, EcKey};
+        use openssl::hash::MessageDigest;
+        use openssl::nid::Nid;
+        use openssl::pkey::PKey;
+        use openssl::x509::{X509NameBuilder, X509};
+        use rustls::pki_types::PrivatePkcs8KeyDer;
+
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
+        let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "localhost").unwrap();
+        let name = name.build();
+        let serial = BigNum::from_u32(1).unwrap().to_asn1_integer().unwrap();
+        let not_before = Asn1Time::days_from_now(0).unwrap();
+        let not_after = Asn1Time::days_from_now(1).unwrap();
+
+        let mut certificate = X509::builder().unwrap();
+        certificate.set_version(2).unwrap();
+        certificate.set_serial_number(&serial).unwrap();
+        certificate.set_subject_name(&name).unwrap();
+        certificate.set_issuer_name(&name).unwrap();
+        certificate.set_not_before(&not_before).unwrap();
+        certificate.set_not_after(&not_after).unwrap();
+        certificate.set_pubkey(&key).unwrap();
+        certificate.sign(&key, MessageDigest::sha256()).unwrap();
+
+        (
+            CertificateDer::from(certificate.build().to_der().unwrap()),
+            PrivatePkcs8KeyDer::from(key.private_key_to_pkcs8().unwrap()).into(),
+        )
     }
 
     /// Plays the server's side: VeNCrypt 0.2 offering X509Vnc, TLS, a challenge; returns how
