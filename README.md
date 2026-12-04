@@ -12,8 +12,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A desktop terminal for local and remote development on Linux and macOS, built with Rust and
-Tauri 2. It opens straight into your local shell and keeps your servers next to it: SSH terminals,
-files, services, containers and logs, with nothing installed on the remote side.
+Tauri 2. The Hosts screen brings together your saved connections, workspaces, and local terminal.
+Connected workspaces include SSH terminals, files, services, containers, and logs.
 
 The [user guide](USER_GUIDE.md) covers everything in detail, and the [changelog](CHANGELOG.md)
 lists what each release adds.

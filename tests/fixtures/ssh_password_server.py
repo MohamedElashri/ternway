@@ -13,6 +13,36 @@ import threading
 import time
 
 import paramiko
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed448 import Ed448PublicKey
+
+
+class FixtureEd448(paramiko.PKey):
+    def __init__(self, msg):
+        self.public_blob = None
+        if msg.get_text() != "ssh-ed448":
+            raise paramiko.SSHException("Invalid Ed448 key")
+        self.public = msg.get_binary()
+        self.key = Ed448PublicKey.from_public_bytes(self.public)
+
+    def get_name(self):
+        return "ssh-ed448"
+
+    def asbytes(self):
+        msg = paramiko.Message()
+        msg.add_string(self.get_name())
+        msg.add_string(self.public)
+        return msg.asbytes()
+
+    def verify_ssh_sig(self, data, msg):
+        if msg.get_text() != self.get_name():
+            return False
+        try:
+            self.key.verify(msg.get_binary(), data)
+            return True
+        except InvalidSignature:
+            return False
+
 
 MODE = sys.argv[1]
 PASSWORD = " fixture SSH password "
@@ -272,7 +302,7 @@ class Server(paramiko.ServerInterface):
         return False
 
     def check_auth_publickey(self, username, key):
-        accepted = MODE == "publickey" and username == "qa" and STATE is not None and key.get_base64() == (STATE / "client.pub").read_text().split()[1]
+        accepted = MODE in ("publickey", "publickey-ed448") and username == "qa" and STATE is not None and key.get_base64() == (STATE / "client.pub").read_text().split()[1]
         if STATE is not None:
             with (STATE / "auth.log").open("a") as log:
                 log.write("accepted\n" if accepted else "rejected\n")
@@ -292,7 +322,7 @@ class Server(paramiko.ServerInterface):
         return paramiko.OPEN_SUCCEEDED
 
     def get_allowed_auths(self, username):
-        if MODE == "publickey":
+        if MODE in ("publickey", "publickey-ed448"):
             return "publickey"
         return "keyboard-interactive" if MODE == "keyboard" else "password,keyboard-interactive"
 
@@ -418,6 +448,9 @@ def forward(channel, destination):
 
 def serve(client):
     transport = paramiko.Transport(client)
+    if MODE == "publickey-ed448":
+        transport._key_info = {**transport._key_info, "ssh-ed448": FixtureEd448}
+        transport._preferred_pubkeys = (*transport._preferred_pubkeys, "ssh-ed448")
     channels = []
     try:
         transport.add_server_key(KEY)

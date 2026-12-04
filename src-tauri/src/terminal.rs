@@ -521,7 +521,10 @@ pub fn close_server(sessions: &TerminalSessions, server_id: &str) {
             session_ids
                 .into_iter()
                 .filter_map(|session_id| sessions.remove(&session_id))
-                .map(|session| session.sender)
+                .map(|session| {
+                    session.unacked.stop();
+                    session.sender
+                })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
@@ -554,7 +557,10 @@ pub fn close_remote(sessions: &TerminalSessions) {
             session_ids
                 .into_iter()
                 .filter_map(|session_id| sessions.remove(&session_id))
-                .map(|session| session.sender)
+                .map(|session| {
+                    session.unacked.stop();
+                    session.sender
+                })
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();

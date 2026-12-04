@@ -293,6 +293,7 @@ mod tests {
             alias: "dev-route".into(),
             config_path: None,
             share_connection: true,
+            ..crate::models::OpenSshConfig::default()
         });
         assert_eq!(
             vscode_arguments(&profile, "/").unwrap(),

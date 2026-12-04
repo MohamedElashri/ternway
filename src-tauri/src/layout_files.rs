@@ -131,7 +131,7 @@ pub(crate) fn save(
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
         return Err("Use a workspace name of 1–80 characters".into());
     }
-    if !matches!(layout.get("version").and_then(|v| v.as_u64()), Some(1 | 2))
+    if !matches!(layout.get("version").and_then(|v| v.as_u64()), Some(1 | 2 | 3))
         || !layout.get("groups").is_some_and(|v| v.is_array())
     {
         return Err("Invalid workspace layout".into());

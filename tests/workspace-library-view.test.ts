@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
-import { renderWorkspaceRows } from "../src/app/workspace-library-view.ts";
+import { renderWorkspaceCards, renderWorkspaceRows } from "../src/app/workspace-library-view.ts";
 
 test("saved workspace rows escape names and show actual split layout", () => {
   const leaf = (id: string) => ({ kind: "leaf", terminalId: id });
@@ -19,4 +19,21 @@ test("unsupported layouts remain visible without an unsafe open action", () => {
   const document = new JSDOM(html).window.document;
   assert.equal(document.querySelector("button"), null);
   assert.match(document.body.textContent!, /cannot be opened/);
+});
+
+test("inline layout cards count their panes and show only current host names", () => {
+  const layout = {
+    version: 3, workspaces: [{ id: "ws", serverId: "primary" }, { id: "gone", serverId: "missing" }],
+    groups: [{ workspace: "ws", title: "SSH", focusedId: "a",
+      root: { kind: "split", direction: "right", ratio: .5, first: { kind: "leaf", terminalId: "a" }, second: { kind: "leaf", terminalId: "b" } },
+      panes: { b: { serverId: "secondary" } } }],
+  };
+  const hosts = [{ id: "primary", name: "<primary>" }, { id: "secondary", name: "Secondary" }];
+  const html = renderWorkspaceCards([{ version: 1, id: "layout", name: "Deploy", layout }], hosts);
+  const dom = new JSDOM(html);
+  const document = dom.window.document;
+  assert.equal(document.querySelector("button")?.dataset.workspaceId, "layout");
+  assert.equal(document.querySelector("small")?.textContent, "2 panes");
+  assert.deepEqual([...document.querySelectorAll("code")].map(label => label.textContent), ["<primary>", "Secondary"]);
+  dom.window.close();
 });

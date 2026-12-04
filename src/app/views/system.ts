@@ -14,6 +14,7 @@ import { activeCapabilities, activeServer, activeTerminalGroup, activeTerminalGr
 import type { DashboardCardName } from "../types";
 import { renderUnsupported } from "./admin";
 import { workspaceMenu, workspaceMenuItem } from "../workspace-menu";
+import { remoteFileSelection, renderFileSelectionActions, renderLocalFiles } from "../file-panes";
 
 export function renderDashboard(): string {
   if (!state.dashboard) return renderViewLoading();
@@ -127,7 +128,10 @@ export function renderFiles(): string {
     workspaceMenuItem("Upload files…", "file", 'data-action="upload-file"') +
     workspaceMenuItem("Upload folder…", "folder", 'data-action="upload-folder"'), "Upload", "button button-primary");
   const history = directoryHistories.get(state.activeWorkspaceTabId ?? "");
-  return `<section class="files-workspace" aria-label="Files">
+  return `<section class="files-workspace files-browser" aria-label="Files">
+    ${renderFileSelectionActions()}
+    <div class="files-panes">${renderLocalFiles()}<section class="files-side remote-files" aria-label="Remote files">
+    <div class="file-pane-heading"><h2>${escapeHtml(activeServer()?.name ?? "Remote")}</h2></div>
     <div class="files-toolbar">
       <div class="file-path-controls">
         <button type="button" class="icon-button" data-action="file-back" aria-label="Back one directory" title="Back"${history?.target(-1) ? "" : " disabled"}>${icon("back")}</button>
@@ -141,10 +145,10 @@ export function renderFiles(): string {
         <label class="toggle-control"><input type="checkbox" data-field="show-hidden" ${state.showHidden ? "checked" : ""}/><span></span>Show hidden</label>
         <button class="icon-button" type="button" data-action="refresh" aria-label="Refresh files" title="Refresh files">${icon("refresh")}</button>
       </div>
-      <div class="table-scroll tool-table-scroll" data-table-path="${escapeHtml(state.remotePath)}" role="region" aria-label="Files" tabindex="0"><table aria-label="Remote files"><thead><tr><th>Name</th><th class="table-number">Size</th><th>Modified</th><th>Permissions</th><th class="table-number">Owner</th><th aria-label="Actions"></th></tr></thead>
-        <tbody>${rows}<tr data-file-empty ${count ? "hidden" : ""}><td colspan="6"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty."}</div></td></tr></tbody></table></div>
+      <div class="table-scroll tool-table-scroll" data-table-path="${escapeHtml(state.remotePath)}" role="region" aria-label="Files" tabindex="0"><table aria-label="Remote files"><thead><tr><th aria-label="Selection"></th><th>Name</th><th class="table-number">Size</th><th>Modified</th><th>Permissions</th><th class="table-number">Owner</th><th aria-label="Actions"></th></tr></thead>
+        <tbody>${rows}<tr data-file-empty ${count ? "hidden" : ""}><td colspan="7"><div class="empty-table">${state.remoteFiles.length ? "No matching files." : "This folder is empty."}</div></td></tr></tbody></table></div>
       ${state.filesHaveMore ? renderCollectionFooter(true, state.remoteFiles.length, "files") : `<div class="collection-footer"><span data-file-count>${fileCount(count)}</span><span class="files-drop-hint">Drop files or folders here to upload</span></div>`}
-    </div>${renderCommandResults()}</section>`;
+    </div></section></div>${renderCommandResults()}</section>`;
 }
 
 function fileCount(count: number): string { return `${count} ${count === 1 ? "item" : "items"}`; }
@@ -179,7 +183,7 @@ function renderFileRow(file: RemoteFile, hidden: boolean): string {
   const isDir = file.kind === "directory";
   const path = escapeHtml(file.path);
   const actions = workspaceMenu(`Actions for ${file.name}`, "more", null);
-  return `<tr data-file-row="${escapeHtml(file.name.toLowerCase())}" data-remote-path="${path}" ${hidden ? "hidden" : ""}><td><button type="button" class="file-name-button${isDir ? " directory" : ""}" data-file-${isDir ? "path" : "edit"}="${path}">${icon(isDir ? "folder" : "file")}<strong>${escapeHtml(file.name)}</strong>${file.kind === "symlink" ? "<small>symlink</small>" : ""}</button></td>
+  return `<tr data-file-row="${escapeHtml(file.name.toLowerCase())}" data-remote-path="${path}" ${hidden ? "hidden" : ""}${file.kind === "symlink" ? "" : ` draggable="true" data-file-drag="remote" data-file-drag-path="${path}"`}><td>${remoteFileSelection(file)}</td><td><button type="button" class="file-name-button${isDir ? " directory" : ""}" data-file-${isDir ? "path" : "edit"}="${path}">${icon(isDir ? "folder" : "file")}<strong>${escapeHtml(file.name)}</strong>${file.kind === "symlink" ? "<small>symlink</small>" : ""}</button></td>
     <td class="table-number muted-text">${isDir ? "—" : formatBytes(file.sizeBytes)}</td><td class="muted-text">${formatDate(file.modifiedAt)}</td>
     <td class="mono muted-text">${escapeHtml(file.permissions ?? "—")}</td><td class="table-number muted-text">${file.uid ?? "—"}:${file.gid ?? "—"}</td><td>${actions}</td></tr>`;
 }

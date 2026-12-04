@@ -75,6 +75,7 @@ pub struct ExecOutput {
 pub struct SshClient {
     session: Option<Session>,
     native: Option<ServerProfile>,
+    direct_peer: Option<std::net::IpAddr>,
     cancellation: Option<Arc<AtomicBool>>,
     capabilities: Option<ServerCapabilities>,
     container_runtime: Option<String>,
@@ -101,6 +102,7 @@ impl SshClient {
             return Ok(Self {
                 session: None,
                 native: Some(profile.clone()),
+                direct_peer: None,
                 cancellation: cancellation.cloned(),
                 capabilities: None,
                 container_runtime: None,
@@ -113,7 +115,7 @@ impl SshClient {
             return Err("Bastion chains are limited to 16 profiles".to_string());
         }
         visited.push(profile.id.clone());
-        let session = open_session(profile, cancellation, store, visited)?;
+        let (session, direct_peer) = open_session(profile, cancellation, store, visited)?;
         verify_host_key(&session, profile)?;
         authenticate_with_cancellation(&session, profile, store, cancellation)?;
         session.set_keepalive(true, KEEPALIVE_INTERVAL_SECONDS);
@@ -122,6 +124,7 @@ impl SshClient {
         Ok(Self {
             session: Some(session),
             native: None,
+            direct_peer,
             cancellation: None,
             capabilities: None,
             container_runtime: None,
@@ -130,6 +133,10 @@ impl SshClient {
 
     fn set_cancellation(&mut self, cancellation: Option<Arc<AtomicBool>>) {
         self.cancellation = cancellation;
+    }
+
+    pub(crate) fn direct_peer(&self) -> Option<std::net::IpAddr> {
+        self.direct_peer
     }
 
     fn clear_cancellation(&mut self) {
@@ -459,7 +466,7 @@ fn open_session(
     cancellation: Option<&Arc<AtomicBool>>,
     store: &Store,
     visited: &mut Vec<String>,
-) -> Result<Session, String> {
+) -> Result<(Session, Option<std::net::IpAddr>), String> {
     ensure_not_cancelled(cancellation)?;
     let tcp = if let Some(jump_host_id) = profile.jump_host_id.as_deref() {
         let jump_profile = store
@@ -475,6 +482,11 @@ fn open_session(
     } else {
         direct_stream(profile, cancellation)?
     };
+    let direct_peer = if profile.jump_host_id.is_none() {
+        tcp.peer_addr().ok().map(|address| address.ip())
+    } else {
+        None
+    };
     ensure_not_cancelled(cancellation)?;
     tcp.set_read_timeout(Some(COMMAND_TIMEOUT)).ok();
     tcp.set_write_timeout(Some(COMMAND_TIMEOUT)).ok();
@@ -486,7 +498,7 @@ fn open_session(
         .handshake()
         .map_err(|error| format!("SSH handshake failed: {error}"))?;
     ensure_not_cancelled(cancellation)?;
-    Ok(session)
+    Ok((session, direct_peer))
 }
 
 fn direct_stream(
@@ -843,19 +855,19 @@ fn authenticate_with_cancellation(session: &Session, profile: &ServerProfile, st
             let passphrase = store
                 .get_secret(&profile.id, "key-passphrase")?
                 .map(Zeroizing::new);
-            session
-                .userauth_pubkey_file(
+            let passphrase = passphrase.as_deref().map(String::as_str);
+            let result = if let Some(key) = crate::ssh_ed448::load(&key_path, passphrase) {
+                crate::ssh_ed448::authenticate(session, &profile.username, &key)
+            } else {
+                session.userauth_pubkey_file(
                     &profile.username,
                     None,
                     &key_path,
-                    passphrase.as_deref().map(|value| value.as_str()),
+                    passphrase,
                 )
-                .map_err(|error| {
-                    format!(
-                        "SSH key authentication failed for {}: {error}",
-                        profile.name
-                    )
-                })?;
+                .map_err(|error| error.to_string())
+            };
+            result.map_err(|error| format!("SSH key authentication failed for {}: {error}", profile.name))?;
         }
     }
     if !session.authenticated() {
@@ -1000,7 +1012,7 @@ pub fn accept_host_key(
         // Establish the transport again without authenticating to the target.
         // Bastion hops are still authenticated and verified by `open_session`.
         let mut visited = vec![candidate.id.clone()];
-        let session = open_session(&candidate, None, store, &mut visited)?;
+        let (session, _) = open_session(&candidate, None, store, &mut visited)?;
         let Some((key, _)) = session.host_key() else {
             return Err("The SSH server did not present a host key".to_string());
         };
@@ -1089,7 +1101,7 @@ pub fn replace_host_key(
             continue;
         }
         let mut visited = vec![candidate.id.clone()];
-        let session = open_session(&candidate, None, store, &mut visited)?;
+        let (session, _) = open_session(&candidate, None, store, &mut visited)?;
         let Some((key, _)) = session.host_key() else {
             return Err("The SSH server did not present a host key".to_string());
         };
@@ -1166,6 +1178,31 @@ pub fn with_client<T, F>(
     store: &Store,
     server_id: &str,
     operation_id: Option<&str>,
+    operation: F,
+) -> Result<T, String>
+where
+    F: FnOnce(&mut SshClient, &ServerProfile) -> Result<T, String>,
+{
+    with_client_for(store, server_id, operation_id, true, operation)
+}
+
+pub(crate) fn with_monitor_client<T, F>(
+    store: &Store,
+    server_id: &str,
+    operation_id: &str,
+    operation: F,
+) -> Result<T, String>
+where
+    F: FnOnce(&mut SshClient, &ServerProfile) -> Result<T, String>,
+{
+    with_client_for(store, server_id, Some(operation_id), false, operation)
+}
+
+fn with_client_for<T, F>(
+    store: &Store,
+    server_id: &str,
+    operation_id: Option<&str>,
+    record_connection: bool,
     operation: F,
 ) -> Result<T, String>
 where
@@ -1278,7 +1315,7 @@ where
     };
     match &result {
         Err(_) if !connection_usable => invalidate_cached(server_id, &profile_key, &client),
-        Ok(_) => {
+        Ok(_) if record_connection => {
             let _ = store.mark_connected(server_id);
         }
         _ => {}

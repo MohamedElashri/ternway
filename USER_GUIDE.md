@@ -22,6 +22,13 @@ Remote features detect what each server supports instead of assuming a distribut
 
 ## Workspace navigation
 
+The native **File**, **Edit**, **View**, **Window**, and **Help** menus are available
+above the workspace on Linux and in the system menu bar on macOS. On Linux, open
+**Edit → Preferences** or press **Ctrl+,**. **Help → About Ternway** shows the build
+information. On macOS, **Ternway → Settings** (**⌘,**) and **Ternway → About Ternway**
+live in the application menu. The labeled button beside Transfers opens the same settings
+from the workspace.
+
 Click **Ternway** to open workspace home and find local shells, saved layouts,
 favorites, and recent connections. Home keeps open tabs and sessions available.
 The command bar finds hosts, tabs, and commands. Settings and Transfers sit
@@ -131,7 +138,8 @@ Use **Refresh devices** after making changes in the active tailnet.
 
 ## Workspaces and tabs
 
-Ternway starts in your local shell. Choosing a saved host opens its workspace in **Terminal**.
+A fresh Ternway window opens to **Hosts**. Choose **Local terminal** to start a local shell,
+or select a saved host and choose **Connect** to open its workspace in **Terminal**.
 The top row switches between workspaces. The tabs inside Terminal switch between that
 workspace’s shells. For a connected managed host, use **Files**, **Overview** and **Logs**
 directly from the host header. **Tools** groups processes, services, containers, tunnels
@@ -139,6 +147,25 @@ and the other server views. Unsupported tools show a reason in the menu.
 
 Use **Search commands** in the top bar to find a command, saved host or open shell.
 **Transfers** opens the shared transfer queue while you keep working in the current view.
+
+Open **Hosts** from the sidebar or the Ternway mark to browse the library while sessions
+stay open. Select a host card for its connection and file actions. Use **Select hosts**
+and **Open in splits** to open two to four hosts in one terminal layout. Each pane
+identifies its host. The workspace’s Files and server tools use its first host.
+**Quick connect** opens a one-off session with the system SSH client.
+
+Use the terminal’s **Terminal actions** menu to list, create or attach tmux sessions on
+the current host. Closing the tmux pane detaches the client. Reconnecting a tmux pane
+reattaches by its exact session name. **Open in Eternal Terminal**
+uses the local `et` client and an `etserver` listening on TCP 2022 on the remote host.
+ET uses the system SSH client for authentication.
+**Mosh** opens a built-in client from Hosts or the Terminal actions menu. The host needs
+`mosh-server`, and the client needs direct UDP reachability on ports 60000–61000, even
+when the SSH login goes through a jump host. For OpenSSH aliases, establish a shared
+Ternway terminal first so Mosh can reuse its authenticated connection.
+**Open X11 shell** starts an OpenSSH session with untrusted X11 forwarding. Launch an X
+program from that shell to show its window on your local X server. On macOS, start XQuartz
+first. Through a jump host, use an OpenSSH alias with `ProxyJump`.
 
 Close any local terminal with its **×**, including the last one. Ternway leaves an empty terminal
 workspace until you choose **New terminal**. The **×** on the **Local** workspace closes all its
@@ -175,11 +202,37 @@ alternate OpenSSH config are excluded. Connections that inherit SSH routing or a
 stay local. Deleting a profile locally leaves its Git
 record available to import again.
 
+## Files and folder sync
+
+Choose **Files** for side-by-side local and remote SFTP panes, or **Dock Files** to keep
+the terminal beside them. Use the dock control to move Files below the terminal or expand
+the Files view. Each file pane keeps its own path and back/forward history. Select rows
+and use **Upload** or **Download**, or drag them to the other pane. These transfers use
+the shared queue. Selecting a remote text file opens an editor tab. If the file changes
+on the server before a save, use **Review server version** to read the latest copy.
+**Keep my draft** updates the version that the next save will check. **Use server version**
+loads the reviewed copy into the editor.
+
+**Sync folder** compares file contents between the open local and remote directories.
+Choose **Local to remote** or **Remote to local** and review the new, changed and
+destination-only files. Sync keeps destination-only files and rechecks reviewed contents
+before committing each transfer.
+Folder sync skips unfinished Ternway transfers and paths blocked by a file or symlink.
+Preview scans up to 1,000 entries per directory tree.
+
+From **Hosts → FTPS**, enter an explicit TLS or implicit TLS endpoint. Ternway verifies
+the server with system trust or a CA certificate file you supply. The FTPS browser uses
+the system curl client and supports individual file uploads and downloads. Credentials
+are kept in memory for the open browser. FTPS transfers run in that browser.
+
 ## Proxmox and Kubernetes inventory
 
 Expand **Discover resources** on a managed SSH connection. **Discover Proxmox guests**
 reads the cluster's VMs and LXC guests through `pvesh`. The SSH user needs permission
-to list those resources. **Discover Kubernetes** uses `kubectl` and the kubeconfig
+to list those resources. **Open console** opens a guest through its Proxmox HTTPS API.
+Enter a token with `VM.Console` permission, and supply your cluster CA if the system
+doesn't already trust it. To enter a guest address manually, use **Remote desktop**
+in Hosts and choose **Proxmox console**. **Discover Kubernetes** uses `kubectl` and the kubeconfig
 available to that SSH user. Choose a context and namespace to list pods. If access to
 the namespace list is restricted, type a namespace and press Tab to load it.
 
@@ -191,10 +244,14 @@ host itself, use `127.0.0.1` and its remote port. **Open** binds a temporary loo
 port and forwards it over the SSH connection. **Stop tunnel** closes it. Disconnecting
 the host or quitting Ternway also closes its service tunnels.
 
-Linux opens desktop sessions with Remmina and its RDP or VNC plugin. macOS opens VNC
-in Screen Sharing and RDP in the app associated with `.rdp` files, such as Windows App.
-Enter desktop credentials in the client. A shared, authenticated terminal is required
-before opening shortcuts on linked OpenSSH connections.
+Saved RDP and VNC shortcuts open in Ternway. **Remote desktop** in Hosts also supports
+direct TLS or a saved SSH route. RDP also supports an HTTPS RD Gateway. Verify the
+desktop's TLS fingerprint before connecting. A shared, authenticated terminal is
+required for routes through linked OpenSSH connections. The RDP form lets you request
+up to four displays and enable remote audio. Use the viewer's clipboard buttons to
+send local text or copy text from the remote desktop.
+Use **Actual size** to scroll a large desktop at native resolution. Press
+**Control+Alt+Shift+Escape** in the remote canvas to return keyboard focus to the viewer controls.
 
 ## Desktop launch shortcuts
 
@@ -333,13 +390,32 @@ library backups. Use the same menu to rename or remove them.
 extension and its own SSH authentication. Install the extension and the local `code` command.
 Use an OpenSSH alias from the default SSH config for a custom port or jump host.
 
-## Reusable scripts
+## Server monitor
 
-In **Commands**, choose **Save command** to save a command or shell script for the
-current connection or for every server. Add optional parameter labels, one per line.
-The run dialog shows the target and asks for those values each time. The script runs
-in `sh` and receives the values as positional arguments `$1`, `$2`, and so on.
-Plain saved commands remain available to insert into a terminal from the command palette.
+Open **Server monitor** from the rail or from a selected host’s actions on **Hosts**.
+Star the hosts you want to watch, then choose **Refresh watched**. To check a single
+host, select its name and choose **Check now**. **Auto-check** runs a check of watched
+hosts every minute while that Ternway window is open.
+
+The table shows CPU, RAM, swap, root disk usage, load, and the last 24 checks in the
+current window. Select a host for uptime, temperature, and filesystem details when
+the host provides those readings. Use **Thresholds** to set the CPU, RAM, swap, and
+root disk percentages that mark a reading as warning or critical. The watch list and
+thresholds are saved per connection library on this device. If a check needs SSH
+authentication or host-key review, open the host’s terminal to complete it.
+
+## Snippets and reusable scripts
+
+Open **Snippets** from the rail to search, create, and edit your saved shell commands,
+including commands you previously saved in **Commands**. Assign a snippet to one host
+or make it available to all hosts. To run it, review the command, choose a host, and
+select **Run on host**. The output and exit status appear on the Snippets page.
+For a single-line command without parameters, choose **Insert in terminal** to put it
+at the prompt for review. Saved commands are also available from the terminal’s
+command palette.
+
+Add optional parameter labels, one per line. A script runs in `sh` and receives the
+values as positional arguments `$1`, `$2`, and so on.
 
 Enable **Accept remote paths from Files** to use the script in the remote file browser.
 Choose **Run script** in **Files**, select up to 64 visible files or folders, and run it
@@ -427,7 +503,7 @@ background = 3a1418
 
 ## Safety and privacy
 
-Ternway runs on your computer and talks to servers over SSH only. Secrets are encrypted locally.
+Ternway runs on your computer and uses encrypted connections to your servers. Saved secrets are encrypted locally.
 Disruptive operations such as firewall changes, account deletion or service actions ask for
 confirmation first; keep an independent recovery path before changing remote access or critical services.
 
@@ -438,6 +514,19 @@ or copy build details when reporting an issue. Copied details contain only the
 version, OS/architecture, build type and source commit.
 
 ## SSH agents
+
+Open **Keys** from the sidebar to see local key files, SSH-agent identities and linked
+user certificates. **Generate key** opens `ssh-keygen` in a terminal for Ed25519, ECDSA,
+RSA and FIDO2 keys. Use the OpenSSH connection’s **Keys, certificates and agent forwarding**
+settings to choose an identity file, user certificate or per-host forwarding preference.
+The installed OpenSSH client and the security key provider handle FIDO2 signing.
+
+Managed connections can use Ed448 PKCS#8 private key files in PEM form to sign in to a
+server that accepts `ssh-ed448`. Choose **Private key** and enter its path. This feature
+covers user authentication.
+
+Use **Port forwarding** in the sidebar to see rules across the current library. Expand a
+rule’s **OpenSSH command** to copy its forwarding arguments.
 
 In Settings → SSH identities, the default endpoint is `env:SSH_AUTH_SOCK`.
 Ternway resolves it from the application's environment each time it connects.

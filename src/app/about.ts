@@ -2,6 +2,8 @@ import terminalNotices from "../../THIRD_PARTY_NOTICES.md?raw";
 import githubThemeLicense from "../../licenses/GitHub-Theme-MIT.txt?raw";
 import primerLicense from "../../licenses/Primer-Primitives-MIT.txt?raw";
 import paletteNotices from "../../licenses/Palette-Notices.txt?raw";
+import vncNotices from "../../src-tauri/src/vnc/engine/NOTICE?raw";
+import vncLicense from "../../src-tauri/src/vnc/engine/LICENSE-MIT?raw";
 import { invoke } from "@tauri-apps/api/core";
 import { BRAND, buildSummary, type BuildMetadata } from "./brand";
 import { escapeHtml } from "./format";
@@ -24,6 +26,7 @@ export function renderAboutContent(embedded = false): string {
     <details class="theme-credits"><summary>GitHub theme and Primer licenses</summary><p>Built-in GitHub palettes are adapted from GitHub’s official themes and Primer Primitives.</p><pre>${escapeHtml(githubThemeLicense)}\n${escapeHtml(primerLicense)}</pre></details>
     <details class="theme-credits"><summary>Additional color palette licenses</summary><pre>${escapeHtml(paletteNotices)}</pre></details>
     <details class="theme-credits"><summary>Terminal engine licenses</summary><pre>${escapeHtml(terminalNotices)}</pre></details>
+    <details class="theme-credits"><summary>VNC engine license</summary><pre>${escapeHtml(vncNotices)}\n${escapeHtml(vncLicense)}</pre></details>
     <div class="about-footer"><button class="button button-quiet" data-action="copy-build-info" ${metadata ? "" : "disabled"}>Copy build details</button><button class="button button-quiet" data-action="check-updates">Check for updates…</button></div>
     ${embedded ? "" : `<div class="modal-actions"><button class="button button-quiet" data-action="credential-settings">Settings</button><button class="button button-primary" data-action="close-modal">Done</button></div>`}
   </div>`;

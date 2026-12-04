@@ -3,11 +3,12 @@ use crate::ssh::{
     bounded_output, command_error, detect_capabilities, ensure_not_cancelled, execute_privileged,
     execute_privileged_bounded, execute_privileged_long, execute_privileged_posix_script_bounded,
     execute_privileged_with_input, is_permission_error, is_permission_message,
-    parse_capabilities_probe, quote_shell, with_client, MAX_LOG_OUTPUT_BYTES,
+    parse_capabilities_probe, quote_shell, with_client, with_monitor_client, MAX_LOG_OUTPUT_BYTES,
 };
 use crate::storage::Store;
 use chrono::Utc;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use ssh2::{ErrorCode, FileStat, RenameFlags};
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -42,6 +43,7 @@ kernel_value=$(uname -r 2>/dev/null)
 printf 'hostname\t%s\n' "${hostname_value:-unknown}"
 printf 'kernel\t%s\n' "${kernel_value:-unknown}"
 
+if [ "${1:-}" != monitor ]; then
 marker capabilities
 printf 'distro\t'
 os_release=
@@ -76,6 +78,7 @@ for name in apt-get dnf yum zypper pacman apk; do
   if command -v "$name" >/dev/null 2>&1; then printf '%s' "$name"; break; fi
 done
 printf '\n'
+fi
 
 marker memory
 cat /proc/meminfo 2>/dev/null || true
@@ -84,9 +87,17 @@ marker storage
 df -Pk 2>/dev/null || df -kP 2>/dev/null || true
 
 marker uptime
-awk '{print int($1); exit}' /proc/uptime 2>/dev/null || printf '0\n'
-cat /proc/loadavg 2>/dev/null || printf '0 0 0\n'
+awk '{print int($1); exit}' /proc/uptime 2>/dev/null || printf '\n'
+cat /proc/loadavg 2>/dev/null || true
 
+if [ "${1:-}" = monitor ]; then
+  marker temperature
+  for zone in /sys/class/thermal/thermal_zone*/temp; do
+    if [ -r "$zone" ]; then cat "$zone" 2>/dev/null; fi
+  done
+fi
+
+if [ "${1:-}" != monitor ]; then
 marker network
 network_value=
 if command -v ip >/dev/null 2>&1; then
@@ -94,6 +105,7 @@ if command -v ip >/dev/null 2>&1; then
 fi
 if [ -z "$network_value" ]; then network_value=$(hostname -I 2>/dev/null || true); fi
 printf '%s\n' "$network_value"
+fi
 
 if ! sleep 0.25 2>/dev/null; then sleep 1 2>/dev/null || true; fi
 marker cpu
@@ -257,6 +269,70 @@ pub fn dashboard(
             },
             DashboardCard::Network { interfaces },
         ])
+    })
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct MonitorSample {
+    hostname: Option<String>,
+    cpu_percent: Option<f64>,
+    memory: Option<MemoryStats>,
+    swap: Option<SwapStats>,
+    disks: Vec<DiskUsage>,
+    load: Option<f64>,
+    uptime_seconds: Option<u64>,
+    temperature_c: Option<f64>,
+}
+
+pub(crate) fn monitor_sample(
+    store: &Store,
+    server_id: &str,
+    operation_id: &str,
+) -> Result<MonitorSample, String> {
+    with_monitor_client(store, server_id, operation_id, |client, _| {
+        let output = client.exec_posix_script_bounded(
+            OVERVIEW_SCRIPT,
+            &["monitor"],
+            MAX_OVERVIEW_OUTPUT_BYTES,
+        )?;
+        parse_monitor_sample(&output)
+    })
+}
+
+fn parse_monitor_sample(output: &str) -> Result<MonitorSample, String> {
+    let sections = parse_overview_sections(output);
+    let profile = parse_keyed_section(section(&sections, "profile"));
+    let cpu = parse_keyed_section(section(&sections, "cpu"));
+    let memory = parse_memory(section(&sections, "memory"));
+    let swap = parse_swap(section(&sections, "memory"));
+    let mut uptime = section(&sections, "uptime").lines();
+    let uptime_seconds = uptime.next().and_then(|value| value.trim().parse().ok());
+    let load = uptime.next()
+        .and_then(|line| line.split_whitespace().next()?.parse::<f64>().ok())
+        .filter(|value| value.is_finite() && *value >= 0.0);
+    let cpu_percent = cpu.get("before").zip(cpu.get("after"))
+        .and_then(|(before, after)| cpu_utilization(before, after));
+    let temperature_c = section(&sections, "temperature").lines()
+        .filter_map(|line| line.trim().parse::<i32>().ok())
+        .filter(|value| (-40_000..=150_000).contains(value))
+        .max()
+        .map(|value| f64::from(value) / 1000.0);
+    let disks = parse_disks(section(&sections, "storage"));
+    if cpu_percent.is_none() && memory.total_bytes == 0 && swap.total_bytes == 0
+        && uptime_seconds.is_none() && load.is_none() && temperature_c.is_none() && disks.is_empty()
+    {
+        return Err("The host did not report supported system metrics.".into());
+    }
+    Ok(MonitorSample {
+        hostname: profile.get("hostname").map(|name| name.trim().to_owned()),
+        cpu_percent,
+        memory: (memory.total_bytes > 0).then_some(memory),
+        swap: (swap.total_bytes > 0).then_some(swap),
+        disks,
+        load,
+        uptime_seconds,
+        temperature_c,
     })
 }
 
@@ -1791,27 +1867,28 @@ fn parse_load_averages(value: &str) -> [f64; 3] {
 }
 
 fn parse_cpu_utilization(before: &str, after: &str) -> f64 {
+    cpu_utilization(before, after).unwrap_or_default()
+}
+
+fn cpu_utilization(before: &str, after: &str) -> Option<f64> {
     let parse_row = |value: &str| {
         value
             .split_whitespace()
-            .filter_map(|field| field.parse::<u64>().ok())
-            .collect::<Vec<_>>()
+            .take(8)
+            .map(|field| field.parse::<u64>().ok())
+            .collect::<Option<Vec<_>>>()
     };
-    let before = parse_row(before);
-    let after = parse_row(after);
-    if before.len() < 5 || after.len() < 5 {
-        return 0.0;
+    let before = parse_row(before)?;
+    let after = parse_row(after)?;
+    if before.len() < 5 || before.len() != after.len() {
+        return None;
     }
-    let total_a: u64 = before.iter().sum();
-    let total_b: u64 = after.iter().sum();
-    let idle_a = before.get(3).copied().unwrap_or(0) + before.get(4).copied().unwrap_or(0);
-    let idle_b = after.get(3).copied().unwrap_or(0) + after.get(4).copied().unwrap_or(0);
-    let total = total_b.saturating_sub(total_a);
+    let deltas = before.iter().zip(&after).map(|(before, after)| after.checked_sub(*before)).collect::<Option<Vec<_>>>()?;
+    let total = deltas.iter().try_fold(0_u64, |sum, delta| sum.checked_add(*delta))?;
     if total == 0 {
-        0.0
+        None
     } else {
-        ((total.saturating_sub(idle_b.saturating_sub(idle_a))) as f64 / total as f64 * 100.0)
-            .clamp(0.0, 100.0)
+        Some((total - deltas[3] - deltas[4]) as f64 / total as f64 * 100.0)
     }
 }
 
@@ -2597,33 +2674,59 @@ pub fn read_file(
     path: &str,
     operation_id: Option<&str>,
 ) -> Result<String, String> {
+    read_text_file(store, server_id, path, operation_id, false)
+}
+
+pub(crate) fn read_text_file(
+    store: &Store,
+    server_id: &str,
+    path: &str,
+    operation_id: Option<&str>,
+    require_regular: bool,
+) -> Result<String, String> {
     let path = remote_path(path);
     with_client(store, server_id, operation_id, |client, _| {
-        client.check_cancelled()?;
         let sftp = client.sftp()?;
-        let mut file = sftp
-            .open(&path)
-            .map_err(|error| format!("Could not open {}: {error}", path.display()))?;
-        let mut bytes = Vec::new();
-        let mut buffer = [0u8; 128 * 1024];
-        loop {
-            client.check_cancelled()?;
-            let size = file
-                .read(&mut buffer)
-                .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
-            if size == 0 {
-                break;
-            }
-            bytes.extend_from_slice(&buffer[..size]);
-            if bytes.len() > 5 * 1024 * 1024 {
-                return Err("This editor is limited to files smaller than 5 MB".to_string());
-            }
-        }
+        let bytes = read_editor_bytes(&sftp, &path, require_regular, || client.check_cancelled())?;
         if bytes.contains(&0) {
             return Err("That file looks binary and cannot be previewed in the editor".to_string());
         }
-        Ok(String::from_utf8_lossy(&bytes).to_string())
+        if require_regular {
+            String::from_utf8(bytes).map_err(|_| "The file must be UTF-8 to use the text editor".into())
+        } else {
+            Ok(String::from_utf8_lossy(&bytes).into_owned())
+        }
     })
+}
+
+fn read_editor_bytes(
+    sftp: &crate::remote_fs::RemoteFs,
+    path: &Path,
+    require_regular: bool,
+    check_cancelled: impl Fn() -> Result<(), String>,
+) -> Result<Vec<u8>, String> {
+    check_cancelled()?;
+    if require_regular {
+        let stat = sftp.lstat(path).map_err(|error| format!("Could not inspect {}: {error}", path.display()))?;
+        if !is_regular_file(stat.perm) { return Err("Choose a regular file to edit".into()); }
+    }
+    let mut file = sftp.open(path).map_err(|error| format!("Could not open {}: {error}", path.display()))?;
+    let mut bytes = Vec::new();
+    let mut buffer = [0u8; 128 * 1024];
+    loop {
+        check_cancelled()?;
+        let size = file.read(&mut buffer).map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+        if size == 0 { break; }
+        bytes.extend_from_slice(&buffer[..size]);
+        if bytes.len() > 5 * 1024 * 1024 {
+            return Err("This editor is limited to files smaller than 5 MB".into());
+        }
+    }
+    Ok(bytes)
+}
+
+pub(crate) fn editor_revision(content: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(content))
 }
 
 /// The modification time and size of a remote file, used to notice edits made by others.
@@ -2649,6 +2752,17 @@ pub fn write_file(
     content: &str,
     operation_id: Option<&str>,
 ) -> Result<(), String> {
+    write_file_if_current(store, server_id, path, content, None, operation_id)
+}
+
+pub(crate) fn write_file_if_current(
+    store: &Store,
+    server_id: &str,
+    path: &str,
+    content: &str,
+    expected: Option<(&str, &str)>,
+    operation_id: Option<&str>,
+) -> Result<(), String> {
     if content.len() > 5 * 1024 * 1024 {
         return Err("This editor is limited to files smaller than 5 MB".to_string());
     }
@@ -2656,6 +2770,19 @@ pub fn write_file(
     with_client(store, server_id, operation_id, |client, _| {
         client.check_cancelled()?;
         let sftp = client.sftp()?;
+        let check_version = || -> Result<(), String> {
+            if let Some((revision, route)) = expected {
+                if crate::transfer_queue::route_key(store, server_id)? != route {
+                    return Err("The connection changed. Open the file again before saving.".into());
+                }
+                let bytes = read_editor_bytes(&sftp, &path, true, || client.check_cancelled())?;
+                if editor_revision(&bytes) != revision {
+                    return Err("The remote file changed since it was opened. Your edits are still in the editor.".into());
+                }
+            }
+            Ok(())
+        };
+        check_version()?;
         let original_permissions = sftp
             .stat(&path)
             .ok()
@@ -2711,7 +2838,7 @@ pub fn write_file(
             let _ = sftp.unlink(&temporary_path);
             return Err(error);
         }
-        if let Err(error) = client.check_cancelled() {
+        if let Err(error) = client.check_cancelled().and_then(|_| check_version()) {
             let _ = sftp.unlink(&temporary_path);
             return Err(error);
         }
@@ -2813,7 +2940,11 @@ pub fn file_action(
     })
 }
 
-pub struct TransferOptions<'a> { pub operation_id: Option<&'a str>, pub queue_id: Option<&'a str> }
+pub struct TransferOptions<'a> {
+    pub operation_id: Option<&'a str>,
+    pub queue_id: Option<&'a str>,
+    pub(crate) sync: Option<&'a crate::folder_sync::SyncGuard>,
+}
 
 pub fn upload_path(
     store: &Store,
@@ -2826,7 +2957,7 @@ pub fn upload_path(
 ) -> Result<TransferProgress, String> {
     let operation_id = options.operation_id;
     let queue_id = options.queue_id;
-    let source = resolve_local_path(local_path);
+    let source = if options.sync.is_some() { PathBuf::from(local_path) } else { resolve_local_path(local_path) };
     if !source.exists() {
         return Err("The local upload source does not exist".to_string());
     }
@@ -2863,7 +2994,11 @@ pub fn upload_path(
         let cancellation = client.cancellation_token();
         let sftp = client.sftp()?;
         ensure_not_cancelled(cancellation.as_ref())?;
-        let remote_root = remote_path(remote_path_value);
+        let remote_root = if options.sync.is_some() { PathBuf::from(remote_path_value) } else { remote_path(remote_path_value) };
+        if let Some(sync) = options.sync {
+            crate::folder_sync::verify_local(&source, sync.local_hash.as_deref(), cancellation.as_ref())?;
+            crate::folder_sync::remote_parents(&sftp, &remote_root, true)?;
+        }
         let remote_destination = if metadata.is_dir() {
             remote_root
         } else {
@@ -2873,7 +3008,7 @@ pub fn upload_path(
                 .ok_or_else(|| "Choose a local file to upload".to_string())?;
             remote_root.join(name)
         };
-        if !overwrite {
+        if !overwrite && options.sync.is_none() {
             let (paths, count) = upload_conflicts(
                 &sftp,
                 &source,
@@ -2911,6 +3046,7 @@ pub fn upload_path(
                 0,
                 overwrite,
                 cancellation.as_ref(),
+                options.sync,
             )
         }
     });
@@ -2958,6 +3094,7 @@ pub fn download_path(
 ) -> Result<TransferProgress, String> {
     let operation_id = options.operation_id;
     let queue_id = options.queue_id;
+    let sync = options.sync;
     let remote_source = remote_path(remote_source);
     let local_target = resolve_local_path(local_target);
     let transfer_id = queue_id.map(str::to_owned).unwrap_or_else(|| Uuid::new_v4().to_string());
@@ -2971,9 +3108,18 @@ pub fn download_path(
         let cancellation = client.cancellation_token();
         let sftp = client.sftp()?;
         ensure_not_cancelled(cancellation.as_ref())?;
+        if let Some(sync) = sync {
+            let parent = remote_source.parent().ok_or("Choose a remote sync file")?;
+            crate::folder_sync::remote_parents(&sftp, parent, false)?;
+            crate::folder_sync::verify_remote(&sftp, &remote_source, sync.remote_hash.as_deref(), cancellation.as_ref())?;
+            crate::folder_sync::verify_local(&local_target, sync.local_hash.as_deref(), cancellation.as_ref())?;
+        }
         let stat = sftp
             .stat(&remote_source)
             .map_err(|error| format!("Could not inspect remote source: {error}"))?;
+        if sync.is_some() && !is_regular_file(stat.perm) {
+            return Err("The remote sync source changed. Preview the folder again.".into());
+        }
         let is_dir = is_directory(stat.perm);
         let (total_bytes, total_files) =
             remote_totals(&sftp, &remote_source, is_dir, cancellation.as_ref())?;
@@ -3021,7 +3167,7 @@ pub fn download_path(
                 .map_err(|error| format!("Could not finish download: {error}"))?;
             result
         } else {
-            if local_target.exists() {
+            if sync.is_none() && local_target.exists() {
                 return Err(format!(
                     "The download destination already exists: {}",
                     local_target.display()
@@ -3030,7 +3176,11 @@ pub fn download_path(
             let parent = local_target
                 .parent()
                 .ok_or_else(|| "The download destination must have a parent folder".to_string())?;
-            ensure_local_directory(parent, &mut created_directories)?;
+            if sync.is_some() {
+                crate::folder_sync::local_parents(parent, true, &mut created_directories)?;
+            } else {
+                ensure_local_directory(parent, &mut created_directories)?;
+            }
             file_staging_created = true;
             let result = download_file(
                 &sftp,
@@ -3044,8 +3194,26 @@ pub fn download_path(
                 0,
                 cancellation.as_ref(),
             )?;
-            crate::transfer_queue::commit_download(&file_staging, &local_target)
-                .map_err(|error| format!("Could not finish download: {error}"))?;
+            let replace = if let Some(sync) = sync {
+                let expected = sync.remote_hash.as_deref().ok_or("The preview has no remote file hash")?;
+                crate::folder_sync::verify_local(&file_staging, Some(expected), cancellation.as_ref())?;
+                crate::folder_sync::remote_parents(&sftp, remote_source.parent().ok_or("Missing source folder")?, false)?;
+                crate::folder_sync::verify_remote(&sftp, &remote_source, Some(expected), cancellation.as_ref())?;
+                crate::folder_sync::local_parents(parent, false, &mut created_directories)?;
+                crate::folder_sync::verify_local(&local_target, sync.local_hash.as_deref(), cancellation.as_ref())?;
+                if sync.local_hash.is_some() {
+                    let permissions = fs::symlink_metadata(&local_target).map_err(|error| error.to_string())?.permissions();
+                    fs::set_permissions(&file_staging, permissions).map_err(|error| error.to_string())?;
+                }
+                sync.local_hash.is_some()
+            } else { false };
+            ensure_not_cancelled(cancellation.as_ref())?;
+            if replace {
+                fs::rename(&file_staging, &local_target).map_err(|error| format!("Could not replace the reviewed local file: {error}"))?;
+            } else {
+                crate::transfer_queue::commit_download(&file_staging, &local_target)
+                    .map_err(|error| format!("Could not finish download: {error}"))?;
+            }
             result
         };
         Ok((result.0, result.1, total_bytes, total_files))
@@ -3134,6 +3302,7 @@ fn cleanup_created_directories(created: &[PathBuf]) {
 }
 
 fn remote_path(value: &str) -> PathBuf {
+    if value.starts_with('/') { return PathBuf::from(value); }
     let value = value.trim();
     if value.is_empty() {
         PathBuf::from(".")
@@ -3143,6 +3312,7 @@ fn remote_path(value: &str) -> PathBuf {
 }
 
 fn resolve_local_path(value: &str) -> PathBuf {
+    if Path::new(value).is_absolute() { return PathBuf::from(value); }
     let value = value.trim();
     if value == "~" {
         dirs::home_dir().unwrap_or_else(|| PathBuf::from(value))
@@ -3269,6 +3439,7 @@ fn upload_directory(
             completed_files,
             overwrite,
             cancellation,
+            None,
         )?;
         completed_bytes = bytes;
         completed_files = files;
@@ -3288,13 +3459,17 @@ fn upload_file(
     mut completed_files: u64,
     overwrite: bool,
     cancellation: Option<&Arc<AtomicBool>>,
+    sync: Option<&crate::folder_sync::SyncGuard>,
 ) -> Result<(u64, u64), String> {
     ensure_not_cancelled(cancellation)?;
     if let Some(parent) = destination
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
     {
-        ensure_remote_directory(sftp, parent)?;
+        if sync.is_none() { ensure_remote_directory(sftp, parent)?; }
+    }
+    if let Some(sync) = sync {
+        crate::folder_sync::verify_remote(sftp, destination, sync.remote_hash.as_deref(), cancellation)?;
     }
     let mut input = File::open(source)
         .map_err(|error| format!("Could not read {}: {error}", source.display()))?;
@@ -3371,6 +3546,10 @@ fn upload_file(
             )
         })?;
         drop(output);
+        if let Some(sync) = sync {
+            crate::folder_sync::verify_remote(sftp, &temporary_path, sync.local_hash.as_deref(), cancellation)
+                .map_err(|error| if error == crate::ssh::OPERATION_CANCELLED { error } else { format!("Could not verify the uploaded checkpoint: {error}") })?;
+        }
         if let Some(permissions) = original_permissions {
             sftp.setstat(
                 &temporary_path,
@@ -3393,6 +3572,12 @@ fn upload_file(
         Ok(())
     })();
     write_result?;
+    ensure_not_cancelled(cancellation)?;
+    if let Some(sync) = sync {
+        crate::folder_sync::verify_local(source, sync.local_hash.as_deref(), cancellation)?;
+        if let Some(parent) = destination.parent() { crate::folder_sync::remote_parents(sftp, parent, false)?; }
+        crate::folder_sync::verify_remote(sftp, destination, sync.remote_hash.as_deref(), cancellation)?;
+    }
     ensure_not_cancelled(cancellation)?;
     if let Err(error) = rename_staging(sftp, &temporary_path, destination, overwrite) {
         return Err(format!(

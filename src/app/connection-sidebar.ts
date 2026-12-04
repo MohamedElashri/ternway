@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { connectionDrop, folderDrop, orderedFolderPaths } from "./connection-drop";
 import { folderPath } from "./connection-folders";
 import { movedConnectionOrder } from "./connection-order";
-import { render, renderConnectionSidebar } from "./render";
+import { render, renderConnectionSidebar, updateHostsResults } from "./render";
 import { setError } from "./session";
 import { root, state } from "./state";
 import { updateWorkspaceTabAppearance } from "./tab-view";
@@ -11,6 +11,7 @@ import { LibraryQueue } from "./library-queue";
 import { revealConnectionFolder } from "./connection-groups";
 import { installSidebarDrag } from "./sidebar-drag";
 import { applySnapshot, invalidateSnapshot } from "./workspace";
+import { updateSavedWorkspaceCards } from "./workspace-library";
 
 type LibrarySnapshot = Pick<AppStateSnapshot, "servers" | "connectionOrder" | "connectionFolders" | "connectionFolderDefaults" | "connectionFolderOrder" | "defaultConnectionFolder" | "identities">;
 const library = new LibraryQueue<LibrarySnapshot>(
@@ -25,6 +26,8 @@ const library = new LibraryQueue<LibrarySnapshot>(
       return;
     }
     renderConnectionSidebar();
+    updateHostsResults(true);
+    updateSavedWorkspaceCards();
     if (!state.openServerTabs.length) return;
     const servers = new Map(snapshot.servers.map(server => [server.id, server]));
     for (const workspace of state.openServerTabs) {

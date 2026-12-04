@@ -4,6 +4,7 @@ export const BRAND = {
   author: "Mohamed Elashri",
   website: "https://melashri.net/software/ternway/",
   source: "https://github.com/MohamedElashri/ternway",
+  guide: "https://github.com/MohamedElashri/ternway/blob/main/USER_GUIDE.md",
   issues: "https://github.com/MohamedElashri/ternway/issues",
   releases: "https://github.com/MohamedElashri/ternway/releases",
   license: "https://github.com/MohamedElashri/ternway/blob/main/LICENSE",

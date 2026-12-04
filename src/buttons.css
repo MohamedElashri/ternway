@@ -1,13 +1,15 @@
 /* Shared control styling; compact tools keep their own layout dimensions. */
+#app[data-color-theme="ternway-dark"] { --accent-hover: #ff9547; }
+#app[data-color-theme="ternway-light"] { --accent-hover: #e05a00; --accent-ink: var(--accent-strong); }
 button { font-family: var(--font-ui); -webkit-tap-highlight-color: transparent; }
-:where(button, [role="button"], [role="tab"]):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:where(button, [role="button"], [role="tab"]):focus-visible { outline: 2px solid var(--accent-ink, var(--accent)); outline-offset: 2px; }
 button:disabled { cursor: not-allowed; }
 .button { height: 34px; min-height: 34px; padding: 0 12px; gap: 7px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--paper); color: var(--ink); font-size: 0.75rem; font-weight: 500; line-height: 1; box-shadow: none; transition: background-color .12s, border-color .12s, color .12s; }
 .button:hover { transform: none; box-shadow: none; border-color: var(--line-strong); background: var(--canvas-deep); color: var(--ink); }
 .button:active:not(:disabled) { background: color-mix(in srgb, var(--canvas-deep) 85%, var(--muted)); }
 .button:disabled { opacity: .45; transform: none; box-shadow: none; }
 .button-primary { border-color: var(--accent); background: var(--accent); color: var(--on-accent); font-weight: 600; }
-.button-primary:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 92%, #000); color: var(--on-accent); }
+.button-primary:hover { border-color: var(--accent); background: var(--accent-hover, color-mix(in srgb, var(--accent) 92%, #000)); color: var(--on-accent); }
 .button-primary:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 84%, #000); }
 .button-quiet { border-color: var(--line); background: transparent; color: var(--muted); }
 .button-quiet:hover { border-color: var(--line-strong); background: var(--canvas-deep); color: var(--ink); }

@@ -10,7 +10,7 @@ import { errorText, OperationCancelledError } from "../command-client";
 import { confirm, requestTextInput } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, invokeCommand, setError } from "../session";
-import { connectedServerIds, DASHBOARD_OVERVIEW_TIMEOUT_MS, dashboardSnapshots, directoryHistories, DOCKER_PAGE_SIZE, FILE_PAGE_SIZE, platform, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, SERVICE_PAGE_SIZE, state } from "../state";
+import { connectedServerIds, DASHBOARD_OVERVIEW_TIMEOUT_MS, dashboardSnapshots, directoryHistories, DOCKER_PAGE_SIZE, FILE_PAGE_SIZE, hostHealth, platform, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, SERVICE_PAGE_SIZE, state } from "../state";
 import { dismissTransferToast, syncTransferToast } from "../toasts";
 import type { DashboardCardName, DashboardState, DockerSection } from "../types";
 import { loadActiveView, viewRequestIsCurrent } from "../workspace";
@@ -39,6 +39,7 @@ export async function loadDashboard(serverId: string, version: number): Promise<
     discoverHostDetails(serverId);
     if (!viewRequestIsCurrent(serverId, "dashboard", version) || state.dashboard !== targetDashboard) return;
     for (const card of cards) applyDashboardCard(card);
+    hostHealth.set(serverId, { memory: targetDashboard.memory?.memory.percent, disk: targetDashboard.storage?.disks.find(disk => disk.mount === "/")?.percent });
   } catch (error) {
     if (error instanceof OperationCancelledError || errorText(error).toLowerCase().includes("operation cancelled")) throw error;
     if (!viewRequestIsCurrent(serverId, "dashboard", version) || state.dashboard !== targetDashboard) return;
@@ -211,27 +212,6 @@ export async function goToDirectory(): Promise<void> {
     return;
   }
   await navigateFiles(path);
-}
-
-export async function openEditor(path: string): Promise<void> {
-  if (!state.activeServerId) return;
-  const serverId = state.activeServerId;
-  const version = state.navigationVersion;
-  render();
-  try {
-    const content = await invokeCommand<string>("read_remote_file", { serverId, path });
-    if (state.activeServerId !== serverId || state.activeView !== "files" || state.navigationVersion !== version) return;
-    state.editorPath = path; state.editorContent = content; state.editorDirty = false; state.modal = "editor"; render();
-  } catch (error) { setError(error); }
-}
-
-export async function saveEditorForm(form: HTMLFormElement): Promise<void> {
-  if (!state.activeServerId) return;
-  const content = String(new FormData(form).get("content") ?? state.editorContent);
-  try {
-    await invokeCommand("write_remote_file", { serverId: state.activeServerId, path: state.editorPath, content });
-    state.editorContent = content; state.editorDirty = false; state.modal = null; await loadFiles();
-  } catch (error) { setError(error); }
 }
 
 export async function createFolder(form: HTMLFormElement): Promise<void> {

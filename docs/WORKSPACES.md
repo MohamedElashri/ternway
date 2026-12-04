@@ -18,6 +18,8 @@ windows. Disabling automatic session saving also excludes extra windows from sta
 Named layouts can still be opened explicitly.
 
 Layouts reference saved connection IDs. Deleted connections are skipped during restoration.
+Layouts created with **Hosts → Select hosts → Open in splits** retain the saved host
+of each pane, including when a secondary host differs from the workspace’s first host.
 Version 1 local layouts migrate to the idle restore behavior. Unsupported or damaged layouts
 are reported and kept for recovery. Layout trees, file sizes and file names are validated;
 layout files use owner-only permissions. Saved history may contain sensitive terminal output;

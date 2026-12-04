@@ -71,6 +71,7 @@ pub(crate) fn run(
     command_id: &str,
     values: &[String],
     paths: &[String],
+    expected_command: Option<&str>,
     operation_id: Option<&str>,
 ) -> Result<CommandResult, String> {
     let script = store
@@ -78,6 +79,9 @@ pub(crate) fn run(
         .into_iter()
         .find(|script| script.id == command_id)
         .ok_or("That saved script is no longer available for this host.")?;
+    if expected_command.is_some_and(|expected| expected != script.command) {
+        return Err("This snippet changed. Refresh Snippets and review it before running.".into());
+    }
     let launch = invocation(&script, values, paths)?;
     with_client(store, server_id, operation_id, |client, profile| {
         let output = client.exec_with_input(&launch, Some(script.command.as_bytes()))?;

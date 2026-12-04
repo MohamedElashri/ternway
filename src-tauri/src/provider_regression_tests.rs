@@ -208,6 +208,7 @@ fn exercise_saved_script_arguments(store: &crate::storage::Store, server_id: &st
             &saved.id,
             std::slice::from_ref(&value),
             &paths,
+            Some(&saved.command),
             None,
         )
         .unwrap();
@@ -222,7 +223,10 @@ fn exercise_saved_script_arguments(store: &crate::storage::Store, server_id: &st
         "{} SSH script runs with 65 arguments each, p95 {p95:?}",
         elapsed.len()
     );
-    assert!(saved_script::run(store, server_id, &saved.id, &[], &paths, None).is_err());
+    assert!(saved_script::run(store, server_id, &saved.id, &[], &paths, None, None).is_err());
+    assert!(store.list_library_commands().unwrap().iter().any(|entry| entry.id == saved.id));
+    let stale = saved_script::run(store, server_id, &saved.id, &["qa".into()], &paths, Some("echo previous"), None).unwrap_err();
+    assert!(stale.contains("This snippet changed"));
     let other_server = store.save_server(
         &serde_json::from_value(serde_json::json!({
             "name": "Other QA host", "host": "other.example.invalid", "username": "qa", "port": 22
@@ -234,6 +238,7 @@ fn exercise_saved_script_arguments(store: &crate::storage::Store, server_id: &st
         &saved.id,
         &["qa".into()],
         &paths,
+        None,
         None,
     )
     .unwrap_err();
@@ -251,6 +256,22 @@ fn overview_keeps_the_root_filesystem_even_after_many_temporary_mounts() {
     assert_eq!(disks.len(), 20);
     assert_eq!(disks[0].mount, "/");
     assert_eq!(disks[0].used_bytes, 25_000 * 1024);
+}
+
+#[test]
+fn monitor_distinguishes_missing_metrics_from_zeros_and_reads_valid_temperatures() {
+    let sample = parse_monitor_sample(concat!(
+        "__TERNWAY_OVERVIEW_V1__cpu\n",
+        "before\t1 0 0 5 0 0 0 0\nafter\t1 0 0 10 0 0 0 0\n",
+        "__TERNWAY_OVERVIEW_V1__uptime\n0\n0.00 0.02 0.01\n",
+        "__TERNWAY_OVERVIEW_V1__temperature\n42000\ninvalid\n47500\n999999\n",
+    )).unwrap();
+    assert_eq!(sample.cpu_percent, Some(0.0));
+    assert_eq!(sample.uptime_seconds, Some(0));
+    assert_eq!(sample.load, Some(0.0));
+    assert_eq!(sample.temperature_c, Some(47.5));
+    assert!(sample.memory.is_none() && sample.swap.is_none() && sample.disks.is_empty());
+    assert!(parse_monitor_sample("__TERNWAY_OVERVIEW_V1__profile\nhostname\tFixture").is_err());
 }
 
 #[test]

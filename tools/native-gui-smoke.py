@@ -73,7 +73,7 @@ def read(script, *args):
     return execute(script,*args,idempotent=True)
 
 def invoke(command, **args):
-    read_only = command in {'get_state','list_workspaces','list_transfer_jobs','terminal_activities','read_clipboard_text','preview_library_backup','read_remote_file','list_remote_files','plugin:window|is_decorated','plugin:window|is_resizable'}
+    read_only = command in {'get_state','list_workspaces','list_transfer_jobs','terminal_activities','read_clipboard_text','preview_library_backup','read_remote_file','list_remote_files','plugin:window|is_decorated','plugin:window|is_resizable','plugin:app|identifier'}
     result = request("POST", f"/session/{session}/execute/async", {"script": "const done=arguments[arguments.length-1]; window.__TAURI_INTERNALS__.invoke(arguments[0],arguments[1]).then(value=>done({ok:true,value}),error=>done({ok:false,error}));", "args": [command, args]},idempotent=read_only)
     if not result["ok"]:
         raise RuntimeError(str(result["error"]))
@@ -208,6 +208,8 @@ try:
     def check_startup_size():
         size = wait(lambda: read("return {width:window.innerWidth,height:window.innerHeight};"), "startup window geometry")
         assert 1100 <= size['width'] <= 1440 and 700 <= size['height'] <= 900, size
+    wait(lambda: shown('.workspace-home'), 'fresh window opens to Hosts')
+    click('.workspace-home [data-action=open-local]')
     wait(lambda: element('.ghostty-input'), 'initial local shell')
     pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
     click('[data-action=workspace-home]')
@@ -413,7 +415,7 @@ try:
 
     assert sections[-1] == "About", sections
     assert read("return document.querySelector('#app').dataset.colorTheme;") == 'ternway-dark'
-    theme_backgrounds = [('ternway-dark','#0d1117'), ('ternway-light','#ffffff'), ('github-light','#ffffff'), ('github-dark','#0d1117'), ('github-dark-dimmed','#22272e'), ('github-light-high-contrast','#ffffff'), ('github-dark-high-contrast','#0a0c10'), ('github-light-colorblind','#ffffff'), ('github-dark-colorblind','#0d1117'), ('dracula','#282a36')]
+    theme_backgrounds = [('ternway-dark','#0a0a0b'), ('ternway-light','#f5f5f5'), ('github-light','#ffffff'), ('github-dark','#0d1117'), ('github-dark-dimmed','#22272e'), ('github-light-high-contrast','#ffffff'), ('github-dark-high-contrast','#0a0c10'), ('github-light-colorblind','#ffffff'), ('github-dark-colorblind','#0d1117'), ('dracula','#282a36')]
     def saved_theme_is(theme_id):
         values = [line.partition('=')[2].strip().strip('"') for line in (config / 'config').read_text().splitlines()
                   if line.partition('=')[0].strip() == 'app-theme']
@@ -658,7 +660,7 @@ try:
         def measured():
             return read("const work=[...document.querySelectorAll('.workspace-tab')].map(el=>{const r=el.getBoundingClientRect();return {height:r.height,top:r.top};});const terms=[...document.querySelectorAll('.term-tab')].map(el=>el.getBoundingClientRect().height);const visible=[...document.querySelectorAll('.workspace-tabs .workspace-tab.active,.terminal-tab-list .term-tab.active')].every(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});return {work,terms,visible,nested:document.querySelectorAll('button button').length};")
         geometry = wait(lambda: (value if (value:=measured())['visible'] else None), 'selected tab and close control stay visible after resize')
-        assert geometry['work'] and all(abs(tab['height']-39)<1 for tab in geometry['work']), geometry
+        assert geometry['work'] and all(abs(tab['height']-31)<1 for tab in geometry['work']), geometry
         assert max(tab['top'] for tab in geometry['work'])-min(tab['top'] for tab in geometry['work'])<1, geometry
         assert all(abs(height-31)<1 for height in geometry['terms']), geometry
         assert geometry['nested']==0, geometry
@@ -710,7 +712,7 @@ try:
             const session = document.querySelector('.term-tab.active');
             const strip = session.closest('.terminal-session-bar').getBoundingClientRect();
             const tab = session.getBoundingClientRect();
-            return getComputedStyle(workspace).borderTopWidth === '2px'
+            return getComputedStyle(workspace).borderLeftWidth === '2px'
                 && getComputedStyle(session).backgroundColor !== getComputedStyle(session.closest('.terminal-session-bar')).backgroundColor
                 && tab.top >= strip.top && tab.bottom <= strip.bottom;
         """), 'workspace accent and session surface distinguish the two tab bars'
@@ -793,6 +795,7 @@ try:
     assert any(row['name']=='renamed.txt' for row in listing['items'])
     select_server_view('files')
     native_directory_review.run(globals(), server_id)
+    native_directory_review.review_workspace(globals(), server_id)
     scroll_folder = fixture_root / 'files' / 'qa-scroll'
     scroll_folder.mkdir()
     for index in range(24):
@@ -851,7 +854,7 @@ try:
     assert shown('.workspace-menu [data-file-download="/qa-files/renamed.txt"]')
     click('.workspace-menu [data-file-edit="/qa-files/renamed.txt"]')
     wait(lambda: read("return document.querySelector('[data-field=editor-content]')?.value===arguments[0];", content), 'file edit from the action menu')
-    click('.modal-editor [data-action="close-modal"]')
+    click('.file-tab [data-action="close-editor"]')
     click('.breadcrumbs [data-file-path="/"]')
     check('file filtering retains the caret, updates the result count, and opens the correct file from its action menu')
     wait(lambda: shown('.file-name-button[data-file-path="/qa-files"]'), 'parent folder load completes')
@@ -1035,8 +1038,8 @@ try:
     sidebar_restart_config = native_sidebar_review.prepare_restart(globals())
 
     # Quit exercises the same all-window save barrier used by updater restart.
+    data_dir = root / "data" / invoke("plugin:app|identifier")
     execute("setTimeout(()=>window.__TAURI_INTERNALS__.invoke('request_app_quit'),0); return true;")
-    data_dir = root / "data" / "dev.elashri.ternway.ci"
     wait(lambda: (data_dir / "windows.json").exists() and len(json.loads((data_dir / "windows.json").read_text())) == 2, "window restore manifest")
     wait(lambda: (data_dir / "session.json").exists() and len(list((data_dir / "sessions").glob('*.json'))) >= 1, "every window saved before exit")
     def app_exited():

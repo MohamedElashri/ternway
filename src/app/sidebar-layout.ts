@@ -7,6 +7,7 @@ interface Gesture { original: number; start: number; width: number; maximum: num
 
 const COMPACT_WIDTH = 48;
 const COMPACT_BREAKPOINT = 800;
+const LIBRARY_WIDTH = 164;
 const MIN_WORKSPACE_WIDTH = 320;
 
 export function sidebarSeparator(): string {
@@ -94,22 +95,24 @@ export class SidebarLayout {
     this.sync();
   }
 
-  private measure(): { width: number; maximum: number; narrow: boolean; dockTransfers: boolean } {
+  private measure(): { width: number; maximum: number; narrow: boolean; library: boolean; dockTransfers: boolean } {
     const viewport = this.root.ownerDocument.defaultView!.innerWidth;
     const narrow = viewport <= COMPACT_BREAKPOINT;
+    const library = Boolean(this.root.querySelector(".library-shell"));
     const maximum = Math.min(CONNECTION_SIDEBAR_WIDTH.max, Math.max(CONNECTION_SIDEBAR_WIDTH.min, viewport - MIN_WORKSPACE_WIDTH));
-    const width = narrow || this.preference.collapsed ? COMPACT_WIDTH : Math.min(this.preference.width, maximum);
-    return { width, maximum, narrow, dockTransfers: !narrow && viewport - width >= 880 };
+    const width = narrow ? COMPACT_WIDTH : library ? LIBRARY_WIDTH : this.preference.collapsed ? COMPACT_WIDTH : Math.min(this.preference.width, maximum);
+    return { width, maximum, narrow, library, dockTransfers: !narrow && viewport - width >= 880 };
   }
 
   sync(): void {
     const shell = this.root.querySelector<HTMLElement>(".app-shell");
     const panel = shell?.querySelector<HTMLElement>(".server-rail");
     if (!shell || !panel) return;
-    const { width, maximum, narrow, dockTransfers } = this.measure();
-    if (!narrow) this.overlay = false;
+    const { width, maximum, narrow, library, dockTransfers } = this.measure();
+    if (!narrow && !library) this.overlay = false;
     const compact = width === COMPACT_WIDTH && !this.overlay;
-    const resize = !compact && !this.overlay;
+    const showTree = this.overlay || (!compact && !library);
+    const resize = showTree && !this.overlay;
     const attribute = (element: Element, name: string, value: string) => {
       if (element.getAttribute(name) !== value) element.setAttribute(name, value);
     };
@@ -117,8 +120,12 @@ export class SidebarLayout {
     attribute(shell, "data-dock-transfers", String(dockTransfers));
     attribute(panel, "data-compact", String(compact));
     attribute(panel, "data-overlay", String(this.overlay));
-    panel.querySelectorAll<HTMLElement>("[data-sidebar-expanded]").forEach(element => { if (element.hidden !== compact) element.hidden = compact; });
-    panel.querySelectorAll<HTMLElement>("[data-sidebar-compact]").forEach(element => { if (element.hidden === compact) element.hidden = !compact; });
+    const showCompact = !library && compact;
+    panel.querySelectorAll<HTMLElement>("[data-sidebar-expanded]").forEach(element => { if (element.hidden === showTree) element.hidden = !showTree; });
+    panel.querySelectorAll<HTMLElement>("[data-sidebar-compact]").forEach(element => { if (element.hidden === showCompact) element.hidden = !showCompact; });
+    const management = panel.querySelector<HTMLElement>("[data-library-rail]");
+    const showManagement = library && !this.overlay;
+    if (management && management.hidden === showManagement) management.hidden = !showManagement;
     const toggles = [...panel.querySelectorAll<HTMLButtonElement>("[data-sidebar-toggle]")];
     for (const toggle of toggles) {
       const label = `${compact ? "Expand" : "Collapse"} connections`;
@@ -134,12 +141,16 @@ export class SidebarLayout {
     attribute(handle, "aria-valuenow", String(width));
     attribute(handle, "aria-valuetext", `${width} pixels`);
     const active = this.root.ownerDocument.activeElement;
-    if (active && panel.contains(active) && active.closest("[hidden]")) toggles.find(toggle => !toggle.closest("[hidden]"))?.focus({ preventScroll: true });
+    if (active && panel.contains(active) && active.closest("[hidden]")) {
+      const next = library && !this.overlay ? management?.querySelector<HTMLElement>("[data-sidebar-search]") : toggles.find(toggle => !toggle.closest("[hidden]"));
+      next?.focus({ preventScroll: true });
+    }
   }
 
   toggle(): void {
     this.cancel();
-    if (this.measure().narrow) {
+    const { narrow, library } = this.measure();
+    if (narrow || library) {
       if (this.overlay) this.dismissOverlay(); else this.search();
     } else {
       this.preference.collapsed = !this.preference.collapsed;
@@ -150,7 +161,8 @@ export class SidebarLayout {
 
   search(): void {
     this.cancel();
-    if (this.measure().narrow) this.overlay = true;
+    const { narrow, library } = this.measure();
+    if (narrow || library) this.overlay = true;
     else if (this.preference.collapsed) {
       this.preference.collapsed = false;
       this.save("collapsed", false);

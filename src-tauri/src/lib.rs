@@ -1,3 +1,4 @@
+mod app_menu;
 #[cfg(unix)]
 mod agent_transport;
 mod appimage;
@@ -15,11 +16,14 @@ mod identities;
 mod interface_fonts;
 mod infrastructure;
 mod local_pty;
+mod local_files;
 mod desktop_windows;
+mod desktop_screen;
 mod layout_files;
 mod launch_shortcuts;
 mod log_stream;
 mod models;
+mod mosh;
 mod openssh;
 mod openssh_pool;
 mod providers;
@@ -31,6 +35,8 @@ mod transfer_queue;
 mod connection_library;
 mod connection_folders;
 mod folder_defaults;
+mod folder_sync;
+mod ftps;
 mod connection_sidebar;
 mod library_backup;
 mod library_profiles;
@@ -38,11 +44,15 @@ mod remote_fs;
 mod sftp_wire;
 mod remote_integration;
 mod ssh;
+mod ssh_ed448;
+mod secret;
+mod vnc;
 mod ssh_config;
 mod saved_script;
 #[cfg(test)]
 mod ssh_test_fixture;
 mod service_shortcuts;
+mod session_tools;
 mod storage;
 mod tailscale;
 mod terminal;
@@ -261,6 +271,7 @@ fn change_master_password(
 ) -> Result<CredentialStatus, AppError> {
     let current_password = Zeroizing::new(current_password);
     let new_password = Zeroizing::new(new_password);
+    desktop_screen::close_routed(None);
     tunnels::stop_all();
     log_stream::close_all(&state.log_streams);
     terminal::close_remote(&state.terminals);
@@ -273,6 +284,7 @@ fn change_master_password(
 #[tauri::command(async)]
 fn reset_credentials(state: State<'_, AppState>, master_password: String) -> Result<(), AppError> {
     let master_password = Zeroizing::new(master_password);
+    desktop_screen::close_routed(None);
     tunnels::stop_all();
     log_stream::close_all(&state.log_streams);
     terminal::close_remote(&state.terminals);
@@ -445,6 +457,7 @@ fn close_server_activity(state: &AppState, server_ids: &[String]) -> Result<(), 
             tunnels::stop(&id)?;
         }
         log_stream::close_server(&state.log_streams, server_id);
+        desktop_screen::close_routed(Some(server_id));
         terminal::close_server(&state.terminals, server_id);
         ssh::disconnect_server(server_id)?;
     }
@@ -756,7 +769,11 @@ fn run_quick_action(
 fn get_saved_commands(
     state: State<'_, AppState>,
     server_id: Option<String>,
+    library: Option<bool>,
 ) -> Result<Vec<SavedCommand>, AppError> {
+    if library == Some(true) {
+        return Ok(state.store.list_library_commands()?);
+    }
     Ok(state.store.list_saved_commands(server_id.as_deref())?)
 }
 
@@ -795,9 +812,10 @@ fn run_saved_script(
     command_id: String,
     values: Vec<String>,
     paths: Vec<String>,
+    expected_command: Option<String>,
     operation_id: Option<String>,
 ) -> Result<CommandResult, AppError> {
-    Ok(saved_script::run(&state.store, &server_id, &command_id, &values, &paths, operation_id.as_deref())?)
+    Ok(saved_script::run(&state.store, &server_id, &command_id, &values, &paths, expected_command.as_deref(), operation_id.as_deref())?)
 }
 
 #[tauri::command(async)]
@@ -806,6 +824,36 @@ fn get_tunnels(
     server_id: String,
 ) -> Result<Vec<TunnelConfig>, AppError> {
     Ok(state.store.list_tunnels(&server_id)?)
+}
+
+#[tauri::command(async)]
+fn list_library_tunnels(state: State<'_, AppState>) -> Result<serde_json::Value, AppError> {
+    let tunnels = state.store.list_tunnels_for(None)?;
+    let statuses = tunnels::statuses(&tunnels.iter().map(|tunnel| tunnel.id.clone()).collect::<Vec<_>>());
+    Ok(serde_json::json!({ "tunnels": tunnels, "statuses": statuses }))
+}
+
+#[tauri::command(async)]
+fn inspect_ssh_key(state: State<'_, AppState>, path: String, certificate: bool) -> Result<String, AppError> {
+    let allowed = if certificate {
+        state.store.list_servers()?.iter().any(|server| server.open_ssh.as_ref()
+            .and_then(|reference| reference.certificate_path.as_deref()) == Some(path.as_str()))
+    } else {
+        scan_ssh_material()?.0.iter().any(|key| key.path == path)
+    };
+    if !allowed { return Err("The key is no longer in the library".to_string().into()); }
+    if !certificate {
+        if let Some(key) = ssh_ed448::load(std::path::Path::new(&path), None) {
+            return Ok(ssh_ed448::fingerprint(&key)?);
+        }
+    }
+    let mut command = std::process::Command::new("/usr/bin/ssh-keygen");
+    command.env("LC_ALL", "C");
+    command.args(if certificate { ["-L", "-f"] } else { ["-l", "-f"] });
+    command.arg(path);
+    let output = child_process::run(command, None, 32 * 1024, std::time::Duration::from_secs(5), None)?;
+    if output.exit_code != 0 { return Err(output.stderr.trim().to_owned().into()); }
+    Ok(output.stdout)
 }
 
 #[tauri::command(async)]
@@ -931,6 +979,15 @@ fn get_dashboard(
         &server_id,
         operation_id.as_deref(),
     )?)
+}
+
+#[tauri::command(async)]
+fn get_monitor_sample(
+    state: State<'_, AppState>,
+    server_id: String,
+    operation_id: String,
+) -> Result<providers::MonitorSample, AppError> {
+    Ok(providers::monitor_sample(&state.store, &server_id, &operation_id)?)
 }
 
 #[tauri::command(async)]
@@ -1248,12 +1305,29 @@ fn read_remote_file(
     path: String,
     operation_id: Option<String>,
 ) -> Result<String, AppError> {
-    Ok(providers::read_file(
+    Ok(providers::read_file(&state.store, &server_id, &path, operation_id.as_deref())?)
+}
+
+#[tauri::command(async)]
+fn open_remote_text(
+    state: State<'_, AppState>,
+    server_id: String,
+    path: String,
+    operation_id: Option<String>,
+) -> Result<serde_json::Value, AppError> {
+    let route = transfer_queue::route_key(&state.store, &server_id)?;
+    let content = providers::read_text_file(
         &state.store,
         &server_id,
         &path,
         operation_id.as_deref(),
-    )?)
+        true,
+    )?;
+    if transfer_queue::route_key(&state.store, &server_id)? != route {
+        return Err("The connection changed while the file was opening. Open it again.".to_string().into());
+    }
+    let revision = providers::editor_revision(content.as_bytes());
+    Ok(serde_json::json!({ "content": content, "revision": revision, "route": route }))
 }
 
 #[tauri::command(async)]
@@ -1264,13 +1338,28 @@ fn write_remote_file(
     content: String,
     operation_id: Option<String>,
 ) -> Result<(), AppError> {
-    Ok(providers::write_file(
+    Ok(providers::write_file(&state.store, &server_id, &path, &content, operation_id.as_deref())?)
+}
+
+#[tauri::command(async)]
+fn save_remote_text(
+    state: State<'_, AppState>,
+    server_id: String,
+    path: String,
+    content: String,
+    revision: String,
+    route: String,
+    operation_id: Option<String>,
+) -> Result<String, AppError> {
+    providers::write_file_if_current(
         &state.store,
         &server_id,
         &path,
         &content,
+        Some((&revision, &route)),
         operation_id.as_deref(),
-    )?)
+    )?;
+    Ok(providers::editor_revision(content.as_bytes()))
 }
 
 #[tauri::command(async)]
@@ -1311,7 +1400,7 @@ fn upload_path(
         &remote_path,
         overwrite,
         app,
-        providers::TransferOptions { operation_id: operation_id.as_deref(), queue_id: None },
+        providers::TransferOptions { operation_id: operation_id.as_deref(), queue_id: None, sync: None },
     )?)
 }
 
@@ -1330,7 +1419,7 @@ fn download_path(
         &remote_path,
         &local_path,
         app,
-        providers::TransferOptions { operation_id: operation_id.as_deref(), queue_id: None },
+        providers::TransferOptions { operation_id: operation_id.as_deref(), queue_id: None, sync: None },
     )?)
 }
 
@@ -1388,6 +1477,7 @@ fn disconnect_server(state: State<'_, AppState>, server_id: String) -> Result<()
         tunnels::stop(&id)?;
     }
     log_stream::close_server(&state.log_streams, &server_id);
+    desktop_screen::close_routed(Some(&server_id));
     terminal::close_server(&state.terminals, &server_id);
     state.store.forget_session_password(&server_id);
     Ok(ssh::disconnect_server(&server_id)?)
@@ -1401,19 +1491,21 @@ fn start_terminal(
     request: TerminalRequest,
     engine_id: String,
     operation_id: Option<String>,
+    mosh_session: Option<bool>,
+    x11_session: Option<bool>,
 ) -> Result<TerminalStarted, AppError> {
     let engine=app.state::<ghostty::EngineService>();
     let output=engine.bind(window.label(),&engine_id)?;
-    let started = terminal::start(
+    let start = if mosh_session.unwrap_or_default() { mosh::start }
+        else if x11_session.unwrap_or_default() { openssh::start_x11 } else { terminal::start };
+    let started = start(
         output,
         state.store.clone(),
         state.terminals.clone(),
         request,
         operation_id.as_deref(),
     )?;
-    desktop_windows::own(&app, window.label(), &started.session_id)?;
-    engine.activate(engine_id,state.terminals.clone(),started.session_id.clone())?;
-    Ok(started)
+    mount_started_terminal(&app, window.label(), &state.terminals, engine_id, started)
 }
 
 #[tauri::command]
@@ -1431,8 +1523,23 @@ fn start_local_terminal(
         state.terminals.clone(),
         request,
     )?;
-    desktop_windows::own(&app, window.label(), &started.session_id)?;
-    engine.activate(engine_id,state.terminals.clone(),started.session_id.clone())?;
+    mount_started_terminal(&app, window.label(), &state.terminals, engine_id, started)
+}
+
+fn mount_started_terminal(
+    app: &AppHandle,
+    window: &str,
+    terminals: &TerminalSessions,
+    engine_id: String,
+    started: TerminalStarted,
+) -> Result<TerminalStarted, AppError> {
+    let result = desktop_windows::own(app, window, &started.session_id).and_then(|()| {
+        app.state::<ghostty::EngineService>().activate(engine_id, terminals.clone(), started.session_id.clone())
+    });
+    if let Err(error) = result {
+        let _ = terminal::close(terminals, &started.session_id);
+        return Err(error.into());
+    }
     Ok(started)
 }
 
@@ -1819,6 +1926,8 @@ fn scan_ssh_material() -> Result<(Vec<SshKey>, Vec<SshConfigEntry>), String> {
                     name: name.to_string(),
                     kind: if name.starts_with("id_ed25519") {
                         "Ed25519"
+                    } else if name.starts_with("id_ed448") {
+                        "Ed448"
                     } else if name.starts_with("id_rsa") {
                         "RSA"
                     } else if name.starts_with("id_ecdsa") {
@@ -1912,81 +2021,12 @@ pub fn run() {
         .manage(config::ConfigWatcher::default())
         .manage(ghostty::EngineService::default())
         .manage(remote_edit::RemoteEdits::default())
+        .manage(ftps::Sessions::default())
         .setup(|app| {
             #[cfg(target_os = "linux")]
             terminal_window::watch_desktop_theme(app.handle().clone());
-            let menu = tauri::menu::Menu::default(app.handle())?;
-            for (index, item) in menu.items()?.into_iter().enumerate() {
-                if let tauri::menu::MenuItemKind::Submenu(submenu) = item {
-                    let is_about_menu = if cfg!(target_os = "macos") {
-                        index == 0
-                    } else {
-                        submenu.text()? == "Help"
-                    };
-                    if is_about_menu {
-                        submenu.remove_at(0)?;
-                        submenu.prepend(&tauri::menu::MenuItem::with_id(
-                            app,
-                            "about-ternway",
-                            "About Ternway",
-                            true,
-                            None::<&str>,
-                        )?)?;
-                        submenu.insert(
-                            &tauri::menu::MenuItem::with_id(
-                                app,
-                                "check-updates",
-                                "Check for updates…",
-                                true,
-                                None::<&str>,
-                            )?,
-                            1,
-                        )?;
-                        if cfg!(target_os = "macos") {
-                            submenu.set_text("Ternway")?;
-                            submenu.insert(
-                                &tauri::menu::MenuItem::with_id(
-                                    app,
-                                    "settings-ternway",
-                                    "Settings…",
-                                    true,
-                                    Some("CmdOrCtrl+,"),
-                                )?,
-                                2,
-                            )?;
-                            // The default macOS Quit item terminates Cocoa directly, bypassing
-                            // the asynchronous window-close session save.
-                            submenu.remove_at(submenu.items()?.len() - 1)?;
-                            submenu.append(&tauri::menu::MenuItem::with_id(
-                                app,
-                                "quit-ternway",
-                                "Quit Ternway",
-                                true,
-                                Some("CmdOrCtrl+Q"),
-                            )?)?;
-                        }
-                    }
-                }
-            }
-            app.set_menu(menu)?;
-            app.on_menu_event(|app, event| {
-                if event.id().as_ref() == "quit-ternway" {
-                    let _ = desktop_windows::request_quit(app);
-                    return;
-                }
-                let event_name = match event.id().as_ref() {
-                    "about-ternway" => "show-about",
-                    "settings-ternway" => "show-settings",
-                    "check-updates" => "check-updates",
-                    _ => return,
-                };
-                if let Some(window) = desktop_windows::focused(app) {
-                    let _ = window.show();
-                    let _ = window.unminimize();
-                    let _ = window.set_focus();
-                    let _ = window.emit_to(window.label(), event_name, ());
-                }
-            });
+            app.set_menu(app_menu::build(app.handle())?)?;
+            app.on_menu_event(app_menu::handle);
             let profiles = library_profiles::LibraryProfiles::open(app.path().app_local_data_dir()?)
                 .map_err(std::io::Error::other)?;
             let data_dir = profiles.active_path();
@@ -2074,6 +2114,7 @@ pub fn run() {
             replace_host_key,
             accept_host_key,
             get_dashboard,
+            get_monitor_sample,
             refresh_remote_host,
             get_server_capabilities,
             get_disk_snapshot,
@@ -2115,6 +2156,10 @@ pub fn run() {
             service_shortcuts::delete_service_shortcut,
             run_saved_script,
             get_tunnels,
+            list_library_tunnels,
+            inspect_ssh_key,
+            session_tools::list_tmux_sessions,
+            session_tools::eternal_terminal_command,
             save_tunnel,
             delete_tunnel,
             get_tunnel_statuses,
@@ -2132,22 +2177,37 @@ pub fn run() {
             start_log_stream,
             close_log_stream,
             get_ports,
+            local_files::list_local_files,
+            ftps::connect_ftps,
+            ftps::list_ftps,
+            ftps::transfer_ftps,
+            ftps::disconnect_ftps,
+            folder_sync::preview_folder_sync,
             list_remote_files,
             directory_bookmarks::list_directory_bookmarks,
             directory_bookmarks::set_directory_bookmark,
             open_remote_directory_in_vscode,
             read_remote_file,
             write_remote_file,
+            open_remote_text,
+            save_remote_text,
             remote_file_action,
             transfer_queue::list_transfer_jobs,
             transfer_queue::transfer_queue_notice,
             transfer_queue::enqueue_transfer,
+            transfer_queue::enqueue_folder_sync,
             transfer_queue::transfer_job_action,
             transfer_queue::run_transfer_job,
             transfer_queue::pause_running_transfer,
             upload_path,
             download_path,
             start_terminal,
+            desktop_screen::desktop_screen_start,
+            desktop_screen::desktop_screen_frame,
+            desktop_screen::desktop_screen_input,
+            desktop_screen::desktop_screen_clipboard,
+            desktop_screen::desktop_screen_audio,
+            desktop_screen::desktop_screen_close,
             start_local_terminal,
             terminal_input,
             terminal_resize,

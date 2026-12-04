@@ -150,10 +150,6 @@ fn take_owned(owners: &Mutex<HashMap<String, String>>, label: &str) -> Vec<Strin
         .unwrap_or_default()
 }
 fn observe(app: &AppHandle, window: &WebviewWindow) {
-    // Linux uses native window decorations and in-app Settings/About. Keep the
-    // GTK menubar hidden so there is only one titlebar above the workspace.
-    #[cfg(target_os = "linux")]
-    let _ = window.hide_menu();
     let app = app.clone();
     let label = window.label().to_owned();
     window.on_window_event(move |event| {
@@ -171,6 +167,8 @@ fn observe(app: &AppHandle, window: &WebviewWindow) {
             let _ = persist(&app);
         }
         app.state::<crate::ghostty::EngineService>().close_window(label.clone());
+        app.state::<crate::ftps::Sessions>().close(&label);
+        crate::desktop_screen::close_window(&label);
         let app_state = app.state::<crate::AppState>();
         for id in take_owned(&state.owners, &label) {
             let _ = crate::terminal::close(&app_state.terminals, &id);

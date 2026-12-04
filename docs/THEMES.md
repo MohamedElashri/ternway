@@ -6,8 +6,10 @@ workspace and terminal colors. Select the swatch to use it.
 
 **Theme mode → Follow system** lets you choose a light and a dark palette independently.
 In manual mode the light/dark shortcut remembers the last selected theme in each mode.
-The default themes are Ternway Light and Ternway Dark, which combine Ternway's sea-blue
-workspace colors with the original GitHub Light and Dark terminal palettes.
+Ternway Light pairs ZestSSH’s Daylight workspace with its Light terminal palette.
+Ternway Dark pairs Graphite with Zest Night. Both use the same orange accent.
+Existing installations using either Ternway preset get the updated colors automatically.
+The preset IDs stay the same, so manual selections and system-mode preferences still apply.
 
 ## Custom themes
 
@@ -30,10 +32,13 @@ theme names also work as terminal-only overrides, for example `theme = GitHub Da
 priority.
 
 Ternway maps palette colors to workspace controls and adjusts text and accents for contrast.
+Some ANSI colors from ZestSSH’s Light palette are darkened to retain readability.
 The built-in light palettes provide at least 4.5:1 contrast for each of the 16 ANSI colors
 against the terminal background. GitHub Light High Contrast provides at least 7:1.
 
 ## Sources and licenses
+
+The Ternway Light and Dark defaults adapt [ZestSSH’s Daylight and Graphite themes](https://docs.zestssh.com/features/customization/themes/).
 
 GitHub workspace colors and ANSI palettes are adapted from [GitHub's official VS Code
 themes](https://github.com/primer/github-vscode-theme) and the [Primer Primitives

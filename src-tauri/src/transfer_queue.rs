@@ -19,6 +19,8 @@ pub struct Job {
     pub local_path: String,
     pub remote_path: String,
     pub overwrite: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sync: Option<crate::folder_sync::SyncGuard>,
     pub status: String,
     pub error: Option<String>,
 }
@@ -270,6 +272,7 @@ pub fn enqueue_transfer(
         local_path,
         remote_path,
         overwrite: false,
+        sync: None,
         status: "queued".into(),
         error: None,
     };
@@ -283,6 +286,63 @@ pub fn enqueue_transfer(
     })?;
     let _ = app.emit("transfer-queue-changed", ());
     Ok(job)
+}
+
+#[tauri::command(async)]
+pub(crate) fn enqueue_folder_sync(
+    app: AppHandle,
+    queue: State<'_, TransferQueue>,
+    state: State<'_, AppState>,
+    plan: crate::folder_sync::Plan,
+) -> Result<usize, String> {
+    if plan.entries.len() > crate::folder_sync::MAX_FILES
+        || !crate::folder_sync::absolute_folder(&plan.source)
+        || !crate::folder_sync::absolute_folder(&plan.destination)
+    {
+        return Err("Invalid folder sync preview".into());
+    }
+    if route_key(&state.store, &plan.server_id)? != plan.route {
+        return Err("The connection changed. Preview the folder again.".into());
+    }
+    let mut batch = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let pull = plan.direction == crate::folder_sync::Direction::Pull;
+    for entry in plan.entries {
+        if !crate::folder_sync::plain_relative(&entry.relative) || !seen.insert(entry.relative.clone()) {
+            return Err("Invalid folder sync entry".into());
+        }
+        let local = plan.source.join(&entry.relative);
+        let parent = entry.relative.parent().ok_or("Missing destination folder")?;
+        let remote = plan.destination.join(if pull { &entry.relative } else { parent });
+        let (source, destination) = if pull { (&entry.guard.remote_hash, &entry.guard.local_hash) }
+            else { (&entry.guard.local_hash, &entry.guard.remote_hash) };
+        let valid_hash = |hash: &String| hash.len() == 64 && hash.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        if !source.as_ref().is_some_and(valid_hash) || !destination.as_ref().is_none_or(valid_hash) {
+            return Err("The sync preview has an invalid file hash".into());
+        }
+        let job = Job {
+            connection_key: plan.route.clone(),
+            id: uuid::Uuid::new_v4().to_string(),
+            server_id: plan.server_id.clone(),
+            direction: if pull { "download".into() } else { "upload".into() },
+            local_path: local.to_str().ok_or("Invalid local path")?.into(),
+            remote_path: remote.to_str().ok_or("Invalid remote path")?.into(),
+            overwrite: destination.is_some(),
+            sync: Some(entry.guard),
+            status: "queued".into(),
+            error: None,
+        };
+        validate(&job)?;
+        batch.push(job);
+    }
+    let count = batch.len();
+    queue.update(|jobs| {
+        if jobs.len() + count > 1024 { return Err("Transfer history is full; remove completed entries first".into()); }
+        jobs.extend(batch);
+        Ok(())
+    })?;
+    let _ = app.emit("transfer-queue-changed", ());
+    Ok(count)
 }
 
 #[tauri::command]
@@ -388,6 +448,7 @@ pub fn run_transfer_job(
             crate::providers::TransferOptions {
                 operation_id: Some(&operation_id),
                 queue_id: Some(&id),
+                sync: job.sync.as_ref(),
             },
         )
     } else {
@@ -400,6 +461,7 @@ pub fn run_transfer_job(
             crate::providers::TransferOptions {
                 operation_id: Some(&operation_id),
                 queue_id: Some(&id),
+                sync: job.sync.as_ref(),
             },
         )
     };
@@ -475,6 +537,7 @@ mod tests {
             local_path: "/tmp/local".into(),
             remote_path: "/tmp/remote".into(),
             overwrite: false,
+            sync: None,
             status: "running".into(),
             error: None,
         };

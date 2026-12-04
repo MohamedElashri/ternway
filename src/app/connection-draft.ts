@@ -31,7 +31,12 @@ export function connectionDraft(data: Pick<FormData, "get">, id?: string): Recor
     identityId: authMethod === "sshAgent" ? identityId || undefined : undefined,
     id, name: text("name").trim() || host, host, username, port, authMethod,
     keyPath: authMethod === "privateKey" ? keyPath : undefined,
-    openSsh: linked ? { alias: host, configPath: text("openSshConfigPath").trim() || undefined, shareConnection: text("openSshSharing") !== "config" } : undefined,
+    openSsh: linked ? {
+      alias: host, configPath: text("openSshConfigPath").trim() || undefined, shareConnection: text("openSshSharing") !== "config",
+      ...(text("openSshIdentityPath").trim() ? { identityPath: text("openSshIdentityPath").trim() } : {}),
+      ...(text("openSshCertificatePath").trim() ? { certificatePath: text("openSshCertificatePath").trim() } : {}),
+      ...(text("openSshForwardAgent") === "yes" ? { forwardAgent: true } : text("openSshForwardAgent") === "no" ? { forwardAgent: false } : {}),
+    } : undefined,
     jumpHostId: linked ? undefined : text("jumpHostId").trim() || undefined,
     groupName: folderPath(text("groupName")) || undefined,
     tags: [...new Set(text("tags").split(",").map(tag => tag.trim()).filter(Boolean))],

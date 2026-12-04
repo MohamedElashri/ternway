@@ -3012,6 +3012,14 @@ libssh2_sftp_rename_ex(LIBSSH2_SFTP *sftp, const char *source_filename,
     int rc;
     if(!sftp)
         return LIBSSH2_ERROR_BAD_USE;
+    /* SFTP v3 cannot transmit overwrite flags. Use the advertised POSIX
+     * extension when callers request atomic replacement. */
+    if(sftp->version < 5 && sftp->posix_rename_version == 1 &&
+       (flags & LIBSSH2_SFTP_RENAME_OVERWRITE) &&
+       (flags & LIBSSH2_SFTP_RENAME_ATOMIC))
+        return libssh2_sftp_posix_rename_ex(sftp, source_filename,
+                                           source_filename_len,
+                                           dest_filename, dest_filename_len);
     BLOCK_ADJUST(rc, sftp->channel->session,
                  sftp_rename(sftp, source_filename, source_filename_len,
                              dest_filename, dest_filename_len, flags));

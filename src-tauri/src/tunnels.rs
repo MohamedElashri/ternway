@@ -152,6 +152,13 @@ pub fn stop_all() {
     }
 }
 
+pub(crate) fn discard_service(id: &str) {
+    let _ = stop(id);
+    if let Ok(mut runtimes) = runtimes().lock() {
+        runtimes.remove(id);
+    }
+}
+
 pub fn statuses(ids: &[String]) -> Vec<TunnelStatus> {
     let Ok(states) = runtimes().lock() else {
         return vec![];

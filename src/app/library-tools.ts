@@ -7,6 +7,7 @@ import { confirm, requestTextInput } from "./modals";
 import { refreshSnapshot } from "./workspace";
 import { invokeCommand } from "./session";
 import { showToast } from "./toasts";
+import { confirmCloseFileEditors, forgetFileEditors } from "./file-editor";
 interface Recovery { id: string; serverId: string; remotePath: string; localPath: string }
 let recoveries: Recovery[] = [];
 export async function openLibraryTools(): Promise<void> { recoveries = await invoke("list_remote_edit_recoveries"); await refreshSnapshot(false); state.modal = "library-tools"; render(); }
@@ -28,7 +29,10 @@ export async function restoreLibraryBackup(): Promise<void> {
   const path = await backupPath(false); if (!path) return;
   const preview = await invoke<{connections: number; identities: number; includesSecrets: boolean; checksum: string}>("preview_library_backup", { path });
   if (!await confirm(`Restore ${preview.connections} connections and ${preview.identities} identities? This replaces your current library and saved credentials. ${preview.includesSecrets ? "The backup includes an encrypted vault; unlock with its original master password." : "This backup has no saved passwords."} An automatic backup of your current library and encrypted vault is saved first. Active remote sessions will disconnect.`, { title: "Restore library backup", kind: "warning", confirmLabel: "Restore library" })) return;
+  if (!await confirmCloseFileEditors("Restore library backup")) return;
+  const workspaces = state.openServerTabs.map(tab => tab.id);
   const recovery = await invoke<string>("restore_library_backup", { path, checksum: preview.checksum });
+  for (const id of workspaces) forgetFileEditors(id);
   await openLibraryTools(); showToast(`Library restored. Previous library saved at ${recovery}`, "success");
 }
 export async function retryEditRecovery(id: string, serverId: string): Promise<void> { await invokeCommand("retry_remote_edit_recovery", { id, serverId, overwrite: false }); await openLibraryTools(); }

@@ -9,6 +9,7 @@ const defaults: SidebarLayoutConfig = { sidebarWidth: 260, sidebarCollapsed: fal
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 function fixture(persist?: (key: string, value: string) => Promise<void>) {
   const dom = new JSDOM(`<div id="app"><div class="app-shell"><aside class="server-rail" data-sidebar="connections">
+    <div data-library-rail hidden><button data-sidebar-search>Open connection tree</button></div>
     <div data-sidebar-expanded><input data-field="server-search"/><div class="server-list"><button>Server</button></div><button data-sidebar-toggle="connections">Hide</button><button data-sidebar-reset="connections">Reset</button></div>
     <div data-sidebar-compact hidden><button data-sidebar-toggle="connections">Expand</button><button data-sidebar-search>Search</button><button data-action="add-server">New connection</button><button>Settings</button></div>
     ${sidebarSeparator()}</aside><main class="content-area"><div class="terminal-host"><canvas></canvas></div><input value="draft"/></main></div></div>`);
@@ -153,7 +154,7 @@ test("narrow windows use a temporary search overlay and restore the desktop widt
   f.viewport(640);
   const panel = f.root.querySelector(".server-rail")!;
   assert.equal(panel.getAttribute("data-compact"), "true");
-  f.click("[data-sidebar-search]");
+  f.click("[data-sidebar-compact] [data-sidebar-search]");
   assert.equal(panel.getAttribute("data-overlay"), "true");
   assert.equal(f.dom.window.document.activeElement, f.root.querySelector('[data-field="server-search"]'));
   f.dom.window.document.activeElement!.dispatchEvent(new f.dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -172,4 +173,27 @@ test('unchanged layout sync avoids all retained-subtree mutations and uses only 
   assert.deepEqual(f.operations, ['read', 'read']);
   assert.equal(observer.takeRecords().length, 0, 'unchanged preferences must not invalidate retained library ancestors or replace toggle text');
   observer.disconnect(); f.dom.window.close();
+});
+
+test("the library rail opens the connection tree without changing the saved sidebar preference", () => {
+  const f = fixture();
+  const shell = f.root.querySelector<HTMLElement>(".app-shell")!;
+  const rail = f.root.querySelector<HTMLElement>("[data-library-rail]")!;
+  const tree = f.root.querySelector<HTMLElement>("[data-sidebar-expanded]")!;
+  shell.classList.add("library-shell");
+  f.layout.sync();
+  assert.equal(rail.hidden, false);
+  assert.equal(tree.hidden, true);
+  assert.equal(f.handle().hidden, true);
+  f.click("[data-library-rail] [data-sidebar-search]");
+  assert.equal(rail.hidden, true);
+  assert.equal(tree.hidden, false);
+  assert.equal(f.dom.window.document.activeElement, tree.querySelector("input"));
+  f.layout.dismissOverlay();
+  assert.equal(f.dom.window.document.activeElement, rail.querySelector("button"));
+  shell.classList.remove("library-shell");
+  f.layout.sync();
+  assert.equal(f.handle().getAttribute("aria-valuenow"), "260");
+  assert.deepEqual(f.writes, []);
+  f.dom.window.close();
 });

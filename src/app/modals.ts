@@ -14,8 +14,12 @@ import { libraryToolsContent } from "./library-tools";
 import { workspaceLibraryContent } from "./workspace-library";
 import { renderAboutContent } from "./about";
 import { icon } from "../icons";
+import { folderSyncReview } from "./file-panes";
+import { tmuxSessionList } from "./session-tools";
+import { renderFtps } from "./ftps";
+import { renderDesktopScreen } from "./desktop-screen";
 import type { ServerProfile } from "../types";
-import { escapeHtml, formatBytes } from "./format";
+import { escapeHtml } from "./format";
 import { render } from "./render";
 import { enhanceSelects } from "./select-controls";
 import { renderUpdateSection } from "./updater";
@@ -67,8 +71,11 @@ export function renderModal(): string {
   if (state.modal === "host-details") return renderHostDetailsModal();
   if (state.modal === "workspace-tab-rename") return renderWorkspaceTabRenameModal();
   if (state.modal === "service") return renderServiceModal();
-  if (state.modal === "editor") return renderEditorModal();
   if (state.modal === "folder") return renderFolderModal();
+  if (state.modal === "folder-sync") return renderModalShell("Sync folders", "", folderSyncReview(), "modal-service");
+  if (state.modal === "tmux") return renderModalShell("tmux sessions", "Closing a tmux pane detaches its client and leaves the remote session running.", tmuxSessionList(), "modal-service");
+  if (state.modal === "ftps") return renderModalShell("FTPS", "", renderFtps(), "modal-service");
+  if (state.modal === "desktop-screen") return renderModalShell("Remote desktop", "", renderDesktopScreen(), "modal-desktop-screen");
   if (state.modal === "docker") return renderDockerModal();
   if (state.modal === "input-prompt") return renderTextInputModal();
   if (state.modal === "compose-scale") return renderComposeScaleModal();
@@ -227,20 +234,28 @@ export function renderPackageDetailsModal(): string {
 
 export function renderCommandModal(): string {
   const command = state.editingCommand;
-  return renderModalShell(command ? "Edit saved command" : "Save a command", "", `<form class="modal-body form-stack" data-form="command" data-connection-id="${escapeHtml(command?.id ?? "new")}">
+  const snippets = !state.activeWorkspaceTabId && state.libraryPage === "snippets";
+  const title = snippets ? command ? "Edit snippet" : "New snippet" : command ? "Edit saved command" : "Save a command";
+  return renderModalShell(title, "", `<form class="modal-body form-stack" data-form="${snippets ? "snippet" : "command"}" data-connection-id="${escapeHtml(command?.id ?? "new")}">
     <label class="field"><span>Name</span><input name="name" required value="${escapeHtml(command?.name ?? "")}" placeholder="Show service status" /></label>
     <label class="field"><span>Command or shell script</span><textarea name="command" required rows="6" spellcheck="false" placeholder="systemctl status nginx">${escapeHtml(command?.command ?? "")}</textarea></label>
     <label class="field"><span>Parameter labels <small>Optional</small></span><textarea name="parameters" rows="3" spellcheck="false" placeholder="Service name">${escapeHtml(command?.parameters?.join("\n") ?? "")}</textarea><small class="field-hint">Add one label per line. The script receives values as <code>$1</code>, <code>$2</code>, and so on.</small></label>
     <label class="favorite-check"><input type="checkbox" name="acceptsPaths" ${command?.acceptsPaths ? "checked" : ""} /><span></span>Accept remote paths from Files</label>
     <p class="field-hint">Selected paths follow any parameter values in the script’s argument list. Scripts with arguments run using <code>sh</code>.</p>
-    <label class="favorite-check"><input type="checkbox" name="global" ${command && !command.serverId ? "checked" : ""}/><span></span>Available on every server</label>
-    <div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save command</button></div>
+    ${snippets ? `<label class="field"><span>Available on</span><select name="serverId"><option value="">All hosts</option>${state.snapshot.servers.map(host => `<option value="${escapeHtml(host.id)}"${host.id === command?.serverId ? " selected" : ""}>${escapeHtml(host.name)}</option>`).join("")}</select></label>`
+      : `<label class="favorite-check"><input type="checkbox" name="global" ${command && !command.serverId ? "checked" : ""}/><span></span>Available on every server</label>`}
+    ${snippets ? '<p class="monitor-error" data-snippet-error role="alert" hidden></p>' : ""}
+    <div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary" type="submit">Save ${snippets ? "snippet" : "command"}</button></div>
   </form>`);
 }
 
 export function renderTunnelModal(): string {
   const tunnel = state.editingTunnel;
-  return renderModalShell(tunnel ? "Edit SSH tunnel" : "Add SSH tunnel", "Tunnels remain active while Ternway is running or until you stop them.", `<form class="modal-body form-stack" data-form="tunnel"><label class="field"><span>Name</span><input name="name" required value="${escapeHtml(tunnel?.name ?? "")}" placeholder="Production database"/></label><label class="field"><span>Type</span><select name="kind"><option value="local" ${tunnel?.kind === "local" ? "selected" : ""}>Local forwarding</option><option value="remote" ${tunnel?.kind === "remote" ? "selected" : ""}>Remote forwarding</option><option value="socks" ${tunnel?.kind === "socks" ? "selected" : ""}>SOCKS5 proxy</option></select></label><div class="form-grid"><label class="field"><span>Bind host</span><input name="bindHost" required value="${escapeHtml(tunnel?.bindHost ?? "127.0.0.1")}"/></label><label class="field"><span>Bind port</span><input name="bindPort" type="number" min="1" max="65535" required value="${tunnel?.bindPort ?? 5433}"/></label><label class="field"><span>Target host</span><input name="targetHost" value="${escapeHtml(tunnel?.targetHost ?? "127.0.0.1")}" placeholder="Ignored for SOCKS"/></label><label class="field"><span>Target port</span><input name="targetPort" type="number" min="1" max="65535" value="${tunnel?.targetPort ?? 5432}"/></label></div><div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save tunnel</button></div></form>`, "modal-small");
+  const hostId = tunnel?.serverId ?? state.activeServerId;
+  const host = state.snapshot.servers.find(server => server.id === hostId);
+  const hostField = host ? `<p class="field-hint">SSH host · ${escapeHtml(host.name)}</p>` :
+    `<label class="field"><span>SSH host</span><select name="serverId" required><option value="">Choose a host</option>${state.snapshot.servers.map(server => `<option value="${escapeHtml(server.id)}">${escapeHtml(server.name)}</option>`).join("")}</select></label>`;
+  return renderModalShell(tunnel ? "Edit SSH tunnel" : "Add SSH tunnel", "", `<form class="modal-body form-stack" data-form="tunnel">${hostField}<label class="field"><span>Name</span><input name="name" required value="${escapeHtml(tunnel?.name ?? "")}" placeholder="Production database"/></label><label class="field"><span>Type</span><select name="kind"><option value="local" ${tunnel?.kind === "local" ? "selected" : ""}>Reach a remote service (Local)</option><option value="remote" ${tunnel?.kind === "remote" ? "selected" : ""}>Share a local service (Remote)</option><option value="socks" ${tunnel?.kind === "socks" ? "selected" : ""}>Browse through the host (SOCKS5)</option></select></label><div class="form-grid"><label class="field"><span>Bind host</span><input name="bindHost" required value="${escapeHtml(tunnel?.bindHost ?? "127.0.0.1")}"/></label><label class="field"><span>Bind port</span><input name="bindPort" type="number" min="1" max="65535" required value="${tunnel?.bindPort ?? 5433}"/></label><label class="field"><span>Target host</span><input name="targetHost" value="${escapeHtml(tunnel?.targetHost ?? "127.0.0.1")}" placeholder="Ignored for SOCKS"/></label><label class="field"><span>Target port</span><input name="targetPort" type="number" min="1" max="65535" value="${tunnel?.targetPort ?? 5432}"/></label></div><div class="modal-actions"><button type="button" class="button button-quiet" data-action="close-modal">Cancel</button><button class="button button-primary">Save tunnel</button></div></form>`, "modal-small");
 }
 
 export function renderServerModal(): string {
@@ -328,7 +343,15 @@ function renderAuthFields(server: ServerProfile | null, auth: ServerProfile["aut
     case "openSsh":
       return `<label class="field"><span>OpenSSH host alias</span><input name="openSshAlias" required autofocus value="${escapeHtml(server?.openSsh?.alias ?? "")}" placeholder="work-server" autocapitalize="none" spellcheck="false"/></label>
         <label class="field"><span>SSH config file <small>Optional</small></span><input name="openSshConfigPath" value="${escapeHtml(server?.openSsh?.configPath ?? "")}" placeholder="~/.ssh/config" spellcheck="false"/></label>
-        <label class="field"><span>Connection sharing</span><select name="openSshSharing"><option value="shared">Share with Files and SSH tunnels</option><option value="config" ${server?.openSsh?.shareConnection === false ? "selected" : ""}>Use configured multiplexing (terminal only)</option></select><small class="field-hint">OpenSSH handles authentication in the terminal.</small></label>`;
+        <label class="field"><span>Connection sharing</span><select name="openSshSharing"><option value="shared">Share with Files and SSH tunnels</option><option value="config" ${server?.openSsh?.shareConnection === false ? "selected" : ""}>Use configured multiplexing (terminal only)</option></select><small class="field-hint">OpenSSH handles authentication in the terminal.</small></label>
+        <details class="connection-options"${server?.openSsh?.identityPath || server?.openSsh?.certificatePath || server?.openSsh?.forwardAgent !== undefined ? " open" : ""}>
+          <summary>${icon("chevron")} Keys, certificates and agent forwarding</summary>
+          <div class="form-stack">
+            <label class="field"><span>Identity file <small>Optional</small></span><input name="openSshIdentityPath" value="${escapeHtml(server?.openSsh?.identityPath ?? "")}" placeholder="~/.ssh/id_ed25519" spellcheck="false"/></label>
+            <label class="field"><span>OpenSSH user certificate <small>Optional</small></span><input name="openSshCertificatePath" value="${escapeHtml(server?.openSsh?.certificatePath ?? "")}" placeholder="~/.ssh/id_ed25519-cert.pub" spellcheck="false"/></label>
+            <label class="field"><span>Agent forwarding</span><select name="openSshForwardAgent"><option value="">Use SSH config</option><option value="no"${server?.openSsh?.forwardAgent === false ? " selected" : ""}>Off</option><option value="yes"${server?.openSsh?.forwardAgent === true ? " selected" : ""}>On for this host</option></select><small class="field-hint">On lets this host request signatures from your local agent.</small></label>
+          </div>
+        </details>`;
     case "sshAgent":
       return `<label class="field"><span>SSH identity</span><select name="identityId" required><option value="">Choose an identity…</option>${state.snapshot.identities.filter(identity => identity.provider === "sshAgent").map(identity => `<option value="${escapeHtml(identity.id)}" ${server?.identityId === identity.id ? "selected" : ""}>${escapeHtml(identity.name)} (${escapeHtml(identity.username)})</option>`).join("")}</select><small class="field-hint">The identity provides the username. Manage identities in Settings → Connections.</small></label>`;
     case "privateKey":
@@ -367,10 +390,6 @@ export function syncPasswordSource(form: HTMLFormElement): void {
 export function renderServiceModal(): string {
   if (!state.serviceDetails) return renderModalShell("Service details", "Loading the unit profile…", `<div class="modal-body"><div class="view-loading"><div class="spinner"></div></div></div>`, "modal-service");
   return renderModalShell(escapeHtml(state.serviceDetails.name), "Unit properties and its latest journal entries.", `<div class="modal-body service-details"><div class="service-properties">${state.serviceDetails.properties.map(([key, value]) => `<div><span>${escapeHtml(key)}</span><strong>${escapeHtml(value)}</strong></div>`).join("")}</div>${state.serviceDetails.unitFile ? `<div class="unit-file"><span>Unit file</span><code>${escapeHtml(state.serviceDetails.unitFile)}</code></div>` : ""}<div class="detail-log-label">Recent journal</div><pre class="log-output detail-log">${escapeHtml(state.serviceDetails.journal || "No recent journal entries.")}</pre><div class="modal-actions"><button class="button button-quiet" data-action="close-modal">Close</button><div class="modal-actions-right"><button class="button button-quiet" data-service-action="enable" data-service="${escapeHtml(state.serviceDetails.name)}">Enable</button><button class="button button-primary" data-service-action="restart" data-service="${escapeHtml(state.serviceDetails.name)}">${icon("restart")} Restart</button></div></div></div>`, "modal-service");
-}
-
-export function renderEditorModal(): string {
-  return renderModalShell("Edit remote file", escapeHtml(state.editorPath), `<form class="modal-body editor-modal-body" data-form="editor"><textarea name="content" data-field="editor-content" spellcheck="false">${escapeHtml(state.editorContent)}</textarea><div class="editor-footer"><span class="editor-status">${state.editorDirty ? "Unsaved changes" : "Saved"} · ${formatBytes(new Blob([state.editorContent]).size)}</span><div class="modal-actions-right"><button type="button" class="button button-quiet" data-action="close-editor">Cancel</button><button type="submit" class="button button-primary" ${state.editorDirty ? "" : "disabled"}>${icon("check")} Save remotely</button></div></div></form>`, "modal-editor");
 }
 
 export function renderFolderModal(): string {
