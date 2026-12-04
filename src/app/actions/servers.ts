@@ -1,4 +1,5 @@
 import { confirmTerminalClose } from "../terminal-close";
+import { confirmCloseFileEditors } from "../file-editor";
 import { connectionDraft } from "../connection-draft";
 import { saveConnection } from "../connection-save";
 import { invoke } from "@tauri-apps/api/core";
@@ -279,6 +280,8 @@ export async function deleteServer(serverId: string): Promise<void> {
     : "";
   const proceed = await confirm(`Remove “${server.name}” and its encrypted saved credentials?${routeWarning}`, { title: "Remove connection", kind: "warning" });
   if (!proceed) return;
+  const workspaces = new Set(state.openServerTabs.filter(tab => tab.serverId === serverId).map(tab => tab.id));
+  if (!await confirmCloseFileEditors("Remove connection", workspaces)) return;
   try {
     cancelCurrentOperation();
     const currentActive = activeServer();

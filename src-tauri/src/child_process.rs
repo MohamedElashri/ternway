@@ -15,6 +15,7 @@ pub(crate) fn run(
     timeout: Duration,
     cancelled: Option<&Arc<AtomicBool>>,
 ) -> Result<ExecOutput, String> {
+    let input = input.map(zeroize::Zeroizing::new);
     crate::appimage::apply_std(&mut command);
     let mut child = command
         .stdin(Stdio::piped())

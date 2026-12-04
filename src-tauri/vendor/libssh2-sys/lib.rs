@@ -550,6 +550,21 @@ extern "C" {
         privatekey: *const c_char,
         passphrase: *const c_char,
     ) -> c_int;
+    pub fn libssh2_userauth_publickey(
+        sess: *mut LIBSSH2_SESSION,
+        username: *const c_char,
+        publickeydata: *const u8,
+        publickeydata_len: size_t,
+        sign: unsafe extern "C" fn(
+            *mut LIBSSH2_SESSION,
+            *mut *mut u8,
+            *mut size_t,
+            *const u8,
+            size_t,
+            *mut *mut c_void,
+        ) -> c_int,
+        context: *mut *mut c_void,
+    ) -> c_int;
     pub fn libssh2_userauth_publickey_frommemory(
         sess: *mut LIBSSH2_SESSION,
         username: *const c_char,

@@ -60,7 +60,14 @@ export const remoteOperationLabels: Record<string, string> = {
   run_saved_command: "Running the saved command…",
   run_saved_script: "Running the saved script…",
   start_tunnel: "Starting the SSH tunnel…",
+  connect_ftps: "Connecting over FTPS…",
+  list_ftps: "Reading the FTPS folder…",
+  transfer_ftps: "Transferring the FTPS file…",
+  preview_folder_sync: "Comparing local and remote files…",
+  open_remote_text: "Opening the remote file…",
+  save_remote_text: "Saving the remote file…",
   open_desktop_shortcut: "Opening the remote desktop tunnel…",
+  desktop_screen_start: "Opening the remote desktop connection…",
   open_service_shortcut: "Opening the service tunnel…",
 };
 

@@ -758,6 +758,18 @@ impl Store {
         &self,
         server_id: Option<&str>,
     ) -> Result<Vec<crate::models::SavedCommand>, String> {
+        self.read_saved_commands(server_id, false)
+    }
+
+    pub fn list_library_commands(&self) -> Result<Vec<crate::models::SavedCommand>, String> {
+        self.read_saved_commands(None, true)
+    }
+
+    fn read_saved_commands(
+        &self,
+        server_id: Option<&str>,
+        library: bool,
+    ) -> Result<Vec<crate::models::SavedCommand>, String> {
         let connection = self
             .connection
             .lock()
@@ -765,10 +777,10 @@ impl Store {
         let mut statement = connection.prepare(
             "SELECT id, server_id, name, command, COALESCE(labels_json, '[]'), COALESCE(accepts_paths, 0)
              FROM saved_commands LEFT JOIN saved_command_inputs ON command_id = saved_commands.id
-             WHERE server_id IS NULL OR server_id = ?1 ORDER BY name COLLATE NOCASE"
+             WHERE ?2 OR server_id IS NULL OR server_id = ?1 ORDER BY name COLLATE NOCASE, id"
         ).map_err(|error| format!("Could not read saved commands: {error}"))?;
         let rows = statement
-            .query_map([server_id], |row| {
+            .query_map(params![server_id, library], |row| {
                 Ok(crate::models::SavedCommand {
                     id: row.get(0)?,
                     server_id: row.get(1)?,
@@ -868,11 +880,18 @@ impl Store {
         &self,
         server_id: &str,
     ) -> Result<Vec<crate::models::TunnelConfig>, String> {
+        self.list_tunnels_for(Some(server_id))
+    }
+
+    pub(crate) fn list_tunnels_for(
+        &self,
+        server_id: Option<&str>,
+    ) -> Result<Vec<crate::models::TunnelConfig>, String> {
         let connection = self
             .connection
             .lock()
             .map_err(|_| "ternway database lock was poisoned".to_string())?;
-        let mut statement = connection.prepare("SELECT id, server_id, name, kind, bind_host, bind_port, target_host, target_port FROM tunnels WHERE server_id=?1 ORDER BY name COLLATE NOCASE")
+        let mut statement = connection.prepare("SELECT id, server_id, name, kind, bind_host, bind_port, target_host, target_port FROM tunnels WHERE (?1 IS NULL OR server_id=?1) ORDER BY name COLLATE NOCASE, id")
             .map_err(|error| format!("Could not read tunnels: {error}"))?;
         let rows = statement
             .query_map([server_id], |row| {

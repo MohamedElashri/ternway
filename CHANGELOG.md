@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-04
+
+- Refresh Hosts and the workspace with native menus, visible Preferences, and new light and dark defaults that also apply on upgrade.
+- Add a server monitor with watched hosts and thresholds, plus searchable command snippets.
+- Add built-in Mosh, Eternal Terminal launch, tmux session controls, multi-host splits, and X11 forwarding. Expand SSH key support with Ed448, OpenSSH certificates, and FIDO2 identities.
+- Browse SFTP side by side, edit remote text in place, preview and sync folders, and connect over FTPS.
+- Open VNC, RDP, and Proxmox consoles in Ternway. RDP supports RD Gateway, up to four displays, remote audio, and two-way text clipboard.
+
 ## 0.7.0 - 2026-12-03
 
 - Redesign the workspace, tabs, connection library, and Settings. Add a workspace home, bulk tab closing, 20 new themes, and custom palettes.

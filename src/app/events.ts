@@ -23,6 +23,8 @@ import { openLibraryTools, applyBulkConnections, exportLibraryBackup, restoreLib
 import { closeTransferQueue, openTransferQueue, pauseTransfer, refreshTransferQueue, transferAction, runQueue, toggleTransferHistory } from "./transfer-queue";
 import { updateScriptRunForm } from "./saved-scripts";
 import { togglePalette } from "./palette";
+import { filterSnippets, runSnippet, saveSnippet, snippetsAction } from "./snippets";
+import { saveMonitorThresholds, selectMonitoredHost, serverMonitorAction } from "./server-monitor";
 import { showToast } from "./toasts";
 import { clearClipboardHistory } from "./terminal";
 import { composingText } from "./keybindings";
@@ -39,12 +41,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { addAuthorizedKey, closeModal, copyText, deleteSavedCommand, deleteTunnel, forwardPort, openFileScript, removeAuthorizedKey, runComposeAction, runFirewallAction, runQuickAction, runSavedCommand, saveCommandForm, saveTunnelForm, submitComposeScaleForm, submitFirewallForm, submitScriptRunForm, toggleTunnel } from "./actions/admin";
 import { createDocker, createDockerResource, dockerAction, ensureDockerContainersForLogs, loadDockerLogs, openDockerTerminal, openInspect, openServiceDetails, pullDockerImage, runProcessAction, runServiceAction } from "./actions/containers";
 import { loadLogFileChoices, loadLogViewer, logViewerForScope, setLogFollowing, stopLogViewer, updateLogTargetLabel, updateLogViewerDom } from "./actions/logs";
-import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, goToDirectory, loadMoreActiveView, navigateFiles, openEditor, saveEditorForm, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
+import { changeRemoteMode, changeRemoteOwner, createFolder, deleteRemote, downloadRemote, editInLocalEditor, goToDirectory, loadMoreActiveView, navigateFiles, selectDockerSection, uploadLocal, uploadLocalFolder } from "./actions/remote";
+import { closeEditor, openEditor, resolveEditorReview, reviewRemoteVersion, saveEditorForm, selectEditorTab, updateEditorDraft } from "./file-editor";
+import { attachTmux, generateSshKey, openEternalTerminal, openMosh, openTmuxSessions, openX11, quickConnect } from "./session-tools";
+import { chooseFtpsCa, connectFtps, openFtps, transferFtps, visitFtps } from "./ftps";
+import { chooseProxmoxCa, connectDesktopScreen, copyDesktopClipboard, openDesktopScreen, openProxmoxConsole, stageDesktopCertificate, toggleDesktopScale, updateDesktopScreenForm } from "./desktop-screen";
 import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServer, deleteGroup, deleteServer, disconnectActiveServer, duplicateServer, openPackageDetails, resetCredentialsForm, resetUserPasswordForm, runCronAction, runPackageAction, runUserAction, saveCronForm, saveServerForm, saveWorkspaceTabRenameForm, submitMasterPasswordForm } from "./actions/servers";
-import { formatBytes } from "./format";
 import { saveFolderDefaults, syncFolderInheritance } from "./folder-defaults";
 import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
-import { groupKey, render, renderConnectionSidebar, renderSettingsDialog } from "./render";
+import { groupKey, render, renderConnectionSidebar, renderSettingsDialog, updateHostsResults } from "./render";
 import { closeCustomSelects, syncCustomSelect } from "./select-controls";
 import { cancelCurrentOperation, finishHostKeyPrompt, finishSshPasswordPrompt, setError } from "./session";
 import { activeCapabilities, activeTerminalTabByWorkspace, appWindow, createLogViewer, DEFAULT_INTERFACE_SCALE, root, state } from "./state";
@@ -53,7 +58,8 @@ import { dismissToast, setInterfaceScale, stepInterfaceScale } from "./toasts";
 import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, LogSource, LogTarget, LogViewerState, View } from "./types";
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
 import { filterFileRows } from "./views/system";
-import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, loadActiveView, loadAdministrationTab, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showWorkspaceHome } from "./workspace";
+import { applyFolderSync, changeFileSelection, chooseLocalFolder, filterLocalFiles, loadLocalFiles, previewFolderSync, showHiddenLocalFiles, transferFileSelection } from "./file-panes";
+import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, dockFiles, loadActiveView, loadAdministrationTab, loadLibraryTunnels, openSelectedHostSplits, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showWorkspaceHome } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -332,11 +338,110 @@ export function renameWorkspaceTab(id: string): void {
 /** Runs a `data-action`; `target` carries extra data attributes for actions that need them. */
 export async function runAction(action: string, target: HTMLElement = document.createElement("button")): Promise<void> {
   switch (action) {
+    case "snippet-refresh":
+    case "snippet-select":
+    case "snippet-new":
+    case "snippet-edit":
+    case "snippet-copy":
+    case "snippet-delete": await snippetsAction(action, target); break;
+    case "monitor-auto":
+    case "monitor-refresh":
+    case "monitor-watch":
+    case "monitor-check":
+    case "monitor-detail":
+    case "monitor-close":
+    case "monitor-filter": await serverMonitorAction(action, target); break;
     case "remote-host-details": if (target.dataset.remoteHostId) openHostDetails(target.dataset.remoteHostId); break;
     case "refresh-host-details": await refreshHostDetails(); break;
     case "check-host-public-ip": await refreshHostDetails(true); break;
     case "copy-host-address": if (target.dataset.address) await copyText(target.dataset.address); break;
     case "workspace-home": await showWorkspaceHome(); break;
+    case "library-page": {
+      const page = target.dataset.libraryPage;
+      if (page === "hosts" || page === "keys" || page === "forwarding" || page === "snippets" || page === "monitor") await showWorkspaceHome(page);
+      break;
+    }
+    case "open-snippets": await showWorkspaceHome("snippets"); break;
+    case "open-server-monitor":
+      if (target.dataset.libraryHost) selectMonitoredHost(target.dataset.libraryHost);
+      await showWorkspaceHome("monitor");
+      break;
+    case "refresh-forwarding": await loadLibraryTunnels(); break;
+    case "quick-connect": await quickConnect(); break;
+    case "open-ftps": openFtps(); break;
+    case "ftps-choose-ca": await chooseFtpsCa(); break;
+    case "open-desktop-screen": openDesktopScreen(target.dataset.libraryHost); break;
+    case "desktop-copy": await copyDesktopClipboard(false); break;
+    case "desktop-paste": await copyDesktopClipboard(true); break;
+    case "desktop-scale": toggleDesktopScale(target); break;
+    case "desktop-stage-certificate": stageDesktopCertificate(); break;
+    case "desktop-proxmox-ca": await chooseProxmoxCa(); break;
+    case "open-proxmox-console": {
+      const { resourceHost, node, vmKind, vmid } = target.dataset;
+      const host = state.snapshot.servers.find(item => item.id === resourceHost);
+      if (host && node && vmid && (vmKind === "qemu" || vmKind === "lxc")) openProxmoxConsole(host.host, node, vmKind, Number(vmid));
+      else if (!resourceHost) openProxmoxConsole();
+      break;
+    }
+    case "ftps-folder": if (target.dataset.ftpsPath) await visitFtps(target.dataset.ftpsPath); break;
+    case "ftps-upload": await transferFtps(true); break;
+    case "ftps-download": await transferFtps(false, target.dataset.ftpsPath); break;
+    case "generate-ssh-key": await generateSshKey(); break;
+    case "tmux-sessions": await openTmuxSessions(); break;
+    case "attach-tmux": if (target.dataset.tmuxId) await attachTmux(target.dataset.tmuxId); break;
+    case "new-tmux": await attachTmux(); break;
+    case "eternal-terminal": await openEternalTerminal(); break;
+    case "open-mosh": await openMosh(target.dataset.libraryHost); break;
+    case "open-x11": await openX11(); break;
+    case "inspect-local-key": {
+      if (!target.dataset.keyPath) break;
+      const certificate = target.dataset.certificate === "true";
+      try {
+        const detail = await invoke<string>("inspect_ssh_key", { path: target.dataset.keyPath, certificate });
+        await message(detail.trim(), { title: certificate ? "OpenSSH certificate" : "SSH fingerprint" });
+      } catch (error) { setError(error); }
+      break;
+    }
+    case "hosts-favorites":
+      state.hostsView.favoritesOnly = !state.hostsView.favoritesOnly;
+      updateHostsResults();
+      root.querySelector<HTMLElement>('[aria-label="Filter hosts"]')?.focus({ preventScroll: true });
+      break;
+    case "select-library-hosts":
+      state.hostsView.selectedHosts = state.hostsView.selectedHosts ? undefined : [];
+      updateHostsResults();
+      root.querySelector<HTMLElement>(state.hostsView.selectedHosts ? '[data-select-library-host]:not(:disabled)' : '[aria-label="Filter hosts"]')?.focus({ preventScroll: true });
+      break;
+    case "filter-library-group":
+    case "clear-library-group": {
+      const group = target.dataset.hostGroup ?? state.hostsView.folder;
+      state.hostsView.folder = action === "clear-library-group" || group === state.hostsView.folder ? undefined : group;
+      state.hostsView.selectedId = null;
+      updateHostsResults();
+      [...root.querySelectorAll<HTMLButtonElement>("[data-host-group]")].find(button => button.dataset.hostGroup === group)?.focus({ preventScroll: true });
+      break;
+    }
+    case "sort-library-hosts": {
+      const sort = target.dataset.hostSort;
+      if (sort !== "recent" && sort !== "name" && sort !== "library") break;
+      state.hostsView.sort = sort;
+      updateHostsResults();
+      break;
+    }
+    case "open-host-splits": await openSelectedHostSplits(); break;
+    case "inspect-library-host":
+    case "close-library-host": {
+      const id = target.dataset.libraryHost ?? state.hostsView.selectedId;
+      state.hostsView.selectedId = target.dataset.libraryHost ?? null;
+      updateHostsResults();
+      const card = [...root.querySelectorAll<HTMLButtonElement>(".host-card")].find(button => button.dataset.libraryHost === id);
+      if (state.hostsView.selectedId) root.querySelector<HTMLButtonElement>(".hosts-inspector [data-server-id]")?.focus();
+      else (card ?? root.querySelector<HTMLInputElement>('[data-field="hosts-search"]'))?.focus({ preventScroll: true });
+      break;
+    }
+    case "library-host-files":
+      if (target.dataset.libraryHost) await dockFiles(target.dataset.libraryHost);
+      break;
     case "find-connection":
       state.connectionFilter = "all";
       renderConnectionSidebar();
@@ -513,7 +618,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "copy-build-info": await copyText(aboutBuildSummary()); break;
     case "open-project-link": {
       const key = target.dataset.projectLink;
-      if (key === "website" || key === "source" || key === "issues" || key === "releases" || key === "license" || key === "support") {
+      if (key === "website" || key === "source" || key === "guide" || key === "issues" || key === "releases" || key === "license" || key === "support") {
         await openUrl(BRAND[key]).catch(setError);
       }
       break;
@@ -577,7 +682,15 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "dismiss-toast": dismissToast(); break;
     case "reject-host-key": finishHostKeyPrompt(false); break;
     case "trust-host-key": finishHostKeyPrompt(true); break;
-    case "close-editor": closeModal(); break;
+    case "file-browser-tab": selectEditorTab(null); break;
+    case "file-editor-tab": if (target.dataset.editorId) selectEditorTab(target.dataset.editorId); break;
+    case "close-editor": if (target.dataset.editorId) await closeEditor(target.dataset.editorId); break;
+    case "editor-review-remote": await reviewRemoteVersion(); break;
+    case "editor-resolve-review": {
+      const choice = target.dataset.editorChoice;
+      if (choice === "reload" || choice === "keep" || choice === "dismiss") await resolveEditorReview(choice);
+      break;
+    }
     case "cancel-operation": cancelCurrentOperation(); break;
     case "cancel-transfer": {
       const id = target.dataset.transferId ?? state.transfer?.transferId;
@@ -668,6 +781,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "interface-scale-increase": await stepInterfaceScale(1); break;
     case "interface-scale-reset": await setInterfaceScale(DEFAULT_INTERFACE_SCALE); break;
     case "open-local": await selectLocalWorkspace(); break;
+    case "dock-files": await dockFiles(); break;
     case "toggle-dock": await toggleTerminalDock(); break;
     case "dock-position": toggleDockPosition(); break;
     case "open-config": await invoke("open_config_file").catch(setError); break;
@@ -694,6 +808,16 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "upload-folder": await uploadLocalFolder(); break;
     case "file-back": await navigateFiles(-1); break;
     case "file-forward": await navigateFiles(1); break;
+    case "choose-local-folder": await chooseLocalFolder(); break;
+    case "local-folder": if (target.dataset.path) await loadLocalFiles(target.dataset.path); break;
+    case "local-back": await loadLocalFiles(-1); break;
+    case "local-forward": await loadLocalFiles(1); break;
+    case "refresh-local-files": await loadLocalFiles(); break;
+    case "more-local-files": await loadLocalFiles(undefined, true); break;
+    case "upload-selection": await transferFileSelection("upload"); break;
+    case "download-selection": await transferFileSelection("download"); break;
+    case "preview-folder-sync": await previewFolderSync(target.dataset.syncDirection === "pull" ? "pull" : "push"); break;
+    case "apply-folder-sync": await applyFolderSync(); break;
     case "go-to-directory": await goToDirectory(); break;
     case "bookmark-directory": await bookmarkCurrentDirectory(); break;
     case "remove-directory-bookmark": await removeDirectoryBookmark(); break;
@@ -758,6 +882,11 @@ export function handleInput(event: Event): void {
     state.serverQuery = input.value;
     if (root.querySelector(".server-list")) renderConnectionSidebar();
     else render();
+  } else if (input.dataset.field === "hosts-search") {
+    state.hostsView.query = input.value;
+    updateHostsResults();
+  } else if (input.dataset.field === "snippet-search") {
+    filterSnippets(input.value);
   } else if (input.dataset.field === "service-search") {
     const query = input.value.toLowerCase();
     root.querySelectorAll<HTMLElement>("[data-service-row]").forEach((row) => { row.hidden = !row.dataset.serviceRow!.toLowerCase().includes(query); });
@@ -765,13 +894,10 @@ export function handleInput(event: Event): void {
     state.remoteFileSearch = input.value;
     const panel = input.closest(".file-table-panel");
     if (panel) filterFileRows(panel, input.value);
+  } else if (input.dataset.field === "local-file-search") {
+    filterLocalFiles(input.value);
   } else if (input.dataset.field === "editor-content") {
-    state.editorContent = input.value;
-    state.editorDirty = true;
-    const saveButton = root.querySelector<HTMLButtonElement>('form[data-form="editor"] button[type="submit"]');
-    if (saveButton) saveButton.disabled = false;
-    const status = root.querySelector<HTMLElement>(".editor-status");
-    if (status) status.textContent = `Unsaved changes · ${formatBytes(new Blob([state.editorContent]).size)}`;
+    updateEditorDraft(input as HTMLTextAreaElement);
   } else if (input.dataset.field === "log-service") {
     const viewer = logViewerForScope(input.dataset.logScope);
     if (viewer) { viewer.target.service = input.value || undefined; updateLogTargetLabel(viewer); }
@@ -819,7 +945,25 @@ async function saveInterfaceFont(id: string): Promise<void> {
 }
 
 export function handleChange(event: Event): void {
+  const fileInput = event.target as HTMLInputElement;
+  const selectedHost = fileInput.dataset.selectLibraryHost;
+  if (selectedHost && state.hostsView.selectedHosts) {
+    const selected = state.hostsView.selectedHosts.filter(id => id !== selectedHost);
+    state.hostsView.selectedHosts = fileInput.checked && selected.length < 4 ? [...selected, selectedHost] : selected;
+    updateHostsResults();
+    [...root.querySelectorAll<HTMLInputElement>("[data-select-library-host]")].find(input => input.dataset.selectLibraryHost === selectedHost)?.focus();
+    return;
+  }
+  if (fileInput.dataset.fileSelection !== undefined && fileInput.dataset.fileSide) {
+    changeFileSelection(fileInput.dataset.fileSide, fileInput.dataset.fileSelection, fileInput.checked);
+    return;
+  }
+  if (fileInput.dataset.field === "local-show-hidden") {
+    void showHiddenLocalFiles(fileInput.checked);
+    return;
+  }
   const input = event.target as HTMLInputElement | HTMLSelectElement;
+  if (input instanceof HTMLSelectElement && input.form?.dataset.form === "desktop-screen") { updateDesktopScreenForm(input); return; }
   if (input.dataset.themeColor) { updateCustomThemeColor(input); return; }
   if (input.hasAttribute("data-theme-base")) { resetCustomThemeBase(input as HTMLSelectElement); return; }
   if (input.name === "inheritAppearance") {
@@ -898,7 +1042,11 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   event.preventDefault();
   const form = event.target as HTMLFormElement;
   const kind = form.dataset.form;
-  if (kind === "config-settings") await saveConfigForm(form);
+  if (kind === "quick-connect-hosts") await quickConnect(String(new FormData(form).get("destination") ?? ""));
+  else if (kind === "monitor-thresholds") saveMonitorThresholds(form);
+  else if (kind === "snippet") await saveSnippet(form);
+  else if (kind === "snippet-run") await runSnippet(form, (event.submitter as HTMLButtonElement | null)?.value ?? "run");
+  else if (kind === "config-settings") await saveConfigForm(form);
   else if (kind === "custom-theme") {
     const editor = state.customThemeEditor;
     if (!editor || editor.saving) return;
@@ -944,8 +1092,10 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
   else if (kind === "change-password") await changeMasterPasswordForm(form);
   else if (kind === "reset-credentials") await resetCredentialsForm(form);
   else if (kind === "server") await saveServerForm(form, false);
+  else if (kind === "ftps") await connectFtps(form);
+  else if (kind === "desktop-screen") await connectDesktopScreen(form);
   else if (kind === "folder-defaults") await saveFolderDefaults(form);
-  else if (kind === "editor") await saveEditorForm(form);
+  else if (kind === "editor") await saveEditorForm();
   else if (kind === "folder") await createFolder(form);
   else if (kind === "docker") await createDocker(form);
   else if (kind === "input-prompt") finishTextInput(String(new FormData(form).get("value") ?? ""));
@@ -964,6 +1114,13 @@ export async function handleSubmit(event: SubmitEvent): Promise<void> {
 }
 
 export function handleKeydown(event: KeyboardEvent): void {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s"
+    && (event.target as HTMLElement).matches('[data-field="editor-content"]')) {
+    event.preventDefault();
+    event.stopPropagation();
+    void saveEditorForm();
+    return;
+  }
   const themeTab = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-theme-picker-mode], [data-appearance-page]");
   if (themeTab && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
     const tabs = [...themeTab.parentElement!.querySelectorAll<HTMLButtonElement>("[role=tab]")];

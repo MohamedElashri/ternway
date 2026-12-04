@@ -42,7 +42,7 @@ function infrastructure(server: ServerProfile, resources: HostResources): string
     <button class="host-resource-group-heading" type="button" ${hostAction(server, "discover-proxmox")} ${disabled}>${resources.proxmox ? "Refresh Proxmox guests" : "Discover Proxmox guests"}</button>
     ${resources.proxmoxError ? `<p class="host-resource-status" role="status">${escapeHtml(resources.proxmoxError)}</p>` : ""}
     ${resources.proxmox ? resources.proxmox.length ? `<ul>${resources.proxmox.map(guest =>
-      `<li class="host-infrastructure-row"><strong>${escapeHtml(guest.name || String(guest.vmid))}</strong><small>${guest.type === "qemu" ? "VM" : "LXC"} ${guest.vmid} · ${escapeHtml(guest.node)} · ${escapeHtml(guest.status ?? "Unknown")}</small></li>`).join("")}</ul>`
+      `<li class="host-infrastructure-row"><strong>${escapeHtml(guest.name || String(guest.vmid))}</strong><small>${guest.type === "qemu" ? "VM" : "LXC"} ${guest.vmid} · ${escapeHtml(guest.node)} · ${escapeHtml(guest.status ?? "Unknown")}</small><button type="button" class="button button-quiet" ${hostAction(server, "open-proxmox-console")} data-node="${escapeHtml(guest.node)}" data-vm-kind="${guest.type}" data-vmid="${guest.vmid}">Open console</button></li>`).join("")}</ul>`
       : '<p class="host-resource-status">No Proxmox guests</p>' : ""}
     <button class="host-resource-group-heading" type="button" ${hostAction(server, "discover-kubernetes")} ${disabled}>${cluster ? "Refresh Kubernetes" : "Discover Kubernetes"}</button>
     ${resources.kubernetesError ? `<p class="host-resource-status" role="status">${escapeHtml(resources.kubernetesError)}</p>` : ""}

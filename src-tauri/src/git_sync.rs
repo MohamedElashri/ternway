@@ -53,6 +53,7 @@ impl Profile {
                         alias: alias.clone(),
                         config_path: None,
                         share_connection: true,
+                        ..OpenSshConfig::default()
                     })
                     .is_ok()
             })
@@ -352,7 +353,8 @@ fn read_local(db: &Connection) -> Result<Local, String> {
             else {
                 continue;
             };
-            if reference.config_path.is_some() {
+            if reference.config_path.is_some() || reference.identity_path.is_some()
+                || reference.certificate_path.is_some() || reference.forward_agent.is_some() {
                 continue;
             }
             Some(reference.alias)
@@ -488,6 +490,7 @@ fn apply_profile(db: &Connection, id: &str, profile: &Profile, exists: bool) -> 
                 alias: alias.clone(),
                 config_path: None,
                 share_connection: true,
+                ..OpenSshConfig::default()
             };
             let json = serde_json::to_string(&reference).map_err(|error| error.to_string())?;
             db.execute(

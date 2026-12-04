@@ -458,7 +458,7 @@ export function themeName(value: string, dark: boolean): string {
   return (dark ? variants.dark : variants.light) ?? variants.dark ?? variants.light ?? value;
 }
 
-/** GitHub Dark is the initial fallback; the selected workspace preset is layered at runtime. */
+/** The built-in dark palette supplies the initial fallback until preferences load. */
 export const DEFAULT_THEME: TerminalTheme = { ...themePreset(DEFAULT_THEME_ID).terminal };
 
 export interface TerminalTheme {

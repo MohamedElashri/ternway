@@ -23,7 +23,7 @@ fn default_shared_ssh() -> bool {
 }
 
 /// A live reference, never a flattened copy of OpenSSH configuration.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenSshConfig {
     #[serde(default = "default_shared_ssh")]
@@ -31,6 +31,12 @@ pub struct OpenSshConfig {
     pub alias: String,
     /// None lets OpenSSH load both its normal user and system configuration.
     pub config_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward_agent: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

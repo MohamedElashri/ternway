@@ -16,6 +16,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { TerminalStarted, TerminalTab } from "../types";
 import { errorText, OperationCancelledError } from "./command-client";
+import { quoteShellArgument } from "./format";
 import type { KeyAction } from "./keybindings";
 import { transferUpload } from "./actions/remote";
 import { completions, wordBeforeCursor } from "./completion";
@@ -246,8 +247,28 @@ type Placement =
   | { kind: "restore"; group: TerminalGroup; id: string; pane: SavedPane };
 
 /** Opens a terminal in a new tab of the active workspace (local shell or SSH session). */
-export async function openNewTerminal(command?: string, title?: string, profile?: string): Promise<void> {
-  await openTerminal({ kind: "tab" }, command, title, profile);
+export async function openNewTerminal(command?: string, title?: string, profile?: string, serverId?: string): Promise<void> {
+  await openTerminal({ kind: "tab" }, command, title, profile, { serverId });
+}
+
+export async function openLocalTool(command: string, title: string): Promise<void> {
+  await openTerminal({ kind: "tab" }, command, title, undefined, { serverId: LOCAL_SERVER_ID, toolSession: true });
+}
+
+export async function openMoshTerminal(serverId: string): Promise<void> {
+  await openTerminal({ kind: "tab" }, undefined, "Mosh", undefined, { serverId, transport: "mosh" });
+}
+export async function openX11Terminal(serverId: string): Promise<void> {
+  await openTerminal({ kind: "tab" }, undefined, "X11", undefined, { serverId, transport: "x11" });
+}
+export async function openTmuxTerminal(serverId: string, name: string, create: boolean): Promise<void> {
+  const command = create ? `tmux new-session -s ${quoteShellArgument(name)}` : undefined;
+  await openTerminal({ kind: "tab" }, command, `tmux · ${name}`, undefined, { serverId, tmuxSession: name });
+}
+
+export async function splitTerminalOnHost(from: TerminalTab, serverId: string, direction: "right" | "down"): Promise<TerminalTab | undefined> {
+  await openTerminal({ kind: "split", from, direction }, undefined, undefined, undefined, { serverId });
+  return state.terminalTabs.find(tab => tab.groupId === from.groupId && tab.serverId === serverId);
 }
 
 /**
@@ -285,19 +306,19 @@ function remoteWorkingDirectory(placement: Placement, serverId: string): string 
   return source?.serverId === serverId ? source.cwd : undefined;
 }
 
-async function openTerminal(placement: Placement, command?: string, title?: string, requestedProfile?: string, extra: { serverId?: string; remoteEditId?: string } = {}): Promise<void> {
+async function openTerminal(placement: Placement, command?: string, title?: string, requestedProfile?: string, extra: { serverId?: string; remoteEditId?: string; toolSession?: boolean; transport?: TerminalTab["transport"]; tmuxSession?: string } = {}): Promise<void> {
   const workspaceTabId = placement.kind === "tab" ? state.activeWorkspaceTabId
     : placement.kind === "split" ? placement.from.workspaceTabId
     : placement.kind === "restore" ? placement.group.workspaceTabId
     : placement.tab.workspaceTabId;
-  const serverId = extra.serverId ?? (workspaceTabId === LOCAL_WORKSPACE_ID ? LOCAL_SERVER_ID
+  const serverId = extra.serverId ?? (placement.kind === "restore" ? placement.pane.serverId : undefined) ?? (workspaceTabId === LOCAL_WORKSPACE_ID ? LOCAL_SERVER_ID
     : placement.kind === "tab" || placement.kind === "restore" ? state.activeServerId
     : placement.kind === "split" ? placement.from.serverId : placement.tab.serverId);
   if (!workspaceTabId || !serverId) return;
   const local = serverId === LOCAL_SERVER_ID;
   const server = state.snapshot.servers.find((item) => item.id === serverId);
   // Splits keep their pane's profile; SSH tabs pick one by match-host.
-  const profile = placement.kind === "split" ? placement.from.profile : placement.kind === "replace" ? placement.tab.profile
+  const profile = placement.kind === "split" && placement.from.serverId === serverId ? placement.from.profile : placement.kind === "replace" ? placement.tab.profile
     : placement.kind === "restore" ? placement.pane.profile
     : requestedProfile ?? (server ? profileForServer(server) : undefined);
   const cols = focusedSurface()?.cols ?? 110;
@@ -322,8 +343,12 @@ async function openTerminal(placement: Placement, command?: string, title?: stri
     if (placement.kind === "split") group.zoomed = false;
   }
   // A split runs the given command (an editor) or a plain shell, even next to a container exec pane.
-  const tabCommand = command;
-  const tab: TerminalTab = { id, serverId, workspaceTabId, groupId: group.id, profile, title: group.title, command: tabCommand, phase: local ? "launching" : "authenticating", connecting: true, sessionId: id, remoteEditId: extra.remoteEditId };
+  const tmuxSession = extra.tmuxSession ?? (placement.kind === "restore" ? placement.pane.tmuxSession
+    : placement.kind === "replace" ? placement.tab.tmuxSession : undefined);
+  const tabCommand = command ?? (tmuxSession ? `tmux attach-session -t ${quoteShellArgument(`=${tmuxSession}`)}` : undefined);
+  const transport = extra.transport ?? (placement.kind === "restore" ? placement.pane.transport
+    : placement.kind === "replace" ? placement.tab.transport : placement.kind === "split" && placement.from.serverId === serverId && !command ? placement.from.transport : undefined);
+  const tab: TerminalTab = { id, serverId, workspaceTabId, groupId: group.id, profile, title: group.title, command: tabCommand, phase: local ? "launching" : "authenticating", connecting: true, sessionId: id, remoteEditId: extra.remoteEditId, toolSession: extra.toolSession, transport, tmuxSession };
   const config = profileConfig(profile);
   const localRequest = { sessionId: id, cols, rows, cwd: localWorkingDirectory(placement, profile), command: tabCommand ?? config.command, env: config.env, shellIntegration: config.shellIntegration };
   if (placement.kind === "replace") disposeTerminalSurfaces([placement.tab]);
@@ -339,14 +364,14 @@ async function openTerminal(placement: Placement, command?: string, title?: stri
       if (!local && workspaceTabId !== state.activeWorkspaceTabId) throw new OperationCancelledError();
       const started = local
         ? await invoke<TerminalStarted>("start_local_terminal", { request: localRequest, engineId })
-        : await invokeCommand<TerminalStarted>("start_terminal", { request: { ...freshSessionRequest(id, serverId, cols, rows, config.remoteShellIntegration && !tabCommand, remoteWorkingDirectory(placement, serverId)), command: tabCommand }, engineId });
+        : await invokeCommand<TerminalStarted>("start_terminal", { request: { ...freshSessionRequest(id, serverId, cols, rows, config.remoteShellIntegration && !tabCommand, remoteWorkingDirectory(placement, serverId)), command: tabCommand }, engineId, moshSession: transport === "mosh", x11Session: transport === "x11" });
       if (!state.terminalTabs.includes(tab)) {
         await invoke("close_terminal", { sessionId: started.sessionId }).catch(() => undefined);
         return;
       }
-      if (!local && !tab.closed && server?.authMethod !== "openSsh") connectedServerIds.add(serverId);
+      if (!local && !tab.closed && transport !== "x11" && server?.authMethod !== "openSsh") connectedServerIds.add(serverId);
       tab.sessionId = started.sessionId; tab.connecting = false;
-      if (!tab.closed) tab.phase = server?.authMethod === "openSsh" ? server.openSsh?.shareConnection === false ? "interactive" : "authenticating" : "ready";
+      if (!tab.closed) tab.phase = transport === "x11" ? "interactive" : !transport && server?.authMethod === "openSsh" ? server.openSsh?.shareConnection === false ? "interactive" : "authenticating" : "ready";
       if (!local && tab.phase === "ready") discoverHostDetails(serverId);
       // The terminal may have been fitted to its real size while the session was opening.
       if (surface.cols !== cols || surface.rows !== rows) void invoke("terminal_resize", { request: { sessionId: tab.sessionId, cols: surface.cols, rows: surface.rows } }).catch(() => undefined);
@@ -474,7 +499,7 @@ export function queueTerminalInput(sessionId: string, data: string): void {
 /** Restarts the focused pane's session in the same place. */
 export async function reconnectTerminal(): Promise<void> {
   const current = state.terminalTabs.find((tab) => tab.id === state.activeTerminalTabId);
-  if (!current) return;
+  if (!current || current.toolSession) return;
   try {
     await reconnectSession(current, {
       close: sessionId => invoke("close_terminal", { sessionId }),
@@ -520,13 +545,19 @@ export async function snapshotSession(): Promise<SavedSession> {
   const groups: SavedSession["groups"] = [];
   const snapshots: Promise<void>[] = [];
   let activeGroup = 0;
+  let multiHost = false;
   for (const group of state.terminalGroups) {
     let root: PaneNode | null = structuredClone(group.root);
     const panes: Record<string, SavedPane> = {};
     for (const id of leaves(group.root)) {
       const tab = state.terminalTabs.find(item => item.id === id);
-      if (!tab || tab.remoteEditId) { root = root && removeLeaf(root, id); continue; }
-      const pane: SavedPane = { cwd: tab.cwd, profile: tab.profile };
+      if (!tab || tab.remoteEditId || tab.toolSession) { root = root && removeLeaf(root, id); continue; }
+      const pane: SavedPane = { cwd: tab.cwd, profile: tab.profile, transport: tab.transport, tmuxSession: tab.tmuxSession };
+      const workspaceHost = state.openServerTabs.find(workspace => workspace.id === group.workspaceTabId)?.serverId;
+      if (workspaceHost && tab.serverId !== LOCAL_SERVER_ID && tab.serverId !== workspaceHost) {
+        pane.serverId = tab.serverId;
+        multiHost = true;
+      }
       panes[id] = pane;
       const surface = terminalSurfaces.get(id);
       if (surface && state.terminalConfig.config.saveScrollback) snapshots.push(surface.snapshot(SNAPSHOT_LINES).then(text => { pane.snapshot = text; }));
@@ -535,7 +566,7 @@ export async function snapshotSession(): Promise<SavedSession> {
     if (state.activeTerminalTabId && leaves(root).includes(state.activeTerminalTabId)) activeGroup = groups.length;
     groups.push({ workspace: group.workspaceTabId, title: group.title, customTitle: group.customTitle, root, focusedId: panes[group.focusedId] ? group.focusedId : leaves(root)[0], panes });
   }
-  const saved: SavedSession = { version: 2, activeGroup, activeWorkspace: state.activeWorkspaceTabId ?? undefined, localOpen: state.localWorkspaceOpen, workspaces: state.openServerTabs.map(tab => ({ ...tab })), groups };
+  const saved: SavedSession = { version: multiHost ? 3 : 2, activeGroup, activeWorkspace: state.activeWorkspaceTabId ?? undefined, localOpen: state.localWorkspaceOpen, workspaces: state.openServerTabs.map(tab => ({ ...tab })), groups };
   await Promise.all(snapshots);
   return saved;
 }
@@ -554,10 +585,16 @@ export async function restoreSession(value: unknown): Promise<void> {
   for (const savedGroup of saved.groups) {
     const workspaceTabId = workspaceIds.get(savedGroup.workspace ?? LOCAL_WORKSPACE_ID);
     if (!workspaceTabId) continue;
+    let restoredRoot: PaneNode | null = savedGroup.root;
+    for (const id of leaves(savedGroup.root)) {
+      const serverId = savedGroup.panes[id]?.serverId;
+      if (serverId && !state.snapshot.servers.some(server => server.id === serverId) && restoredRoot) restoredRoot = removeLeaf(restoredRoot, id);
+    }
+    if (!restoredRoot) continue;
     state.activeWorkspaceTabId = workspaceTabId;
     state.activeServerId = state.openServerTabs.find(tab => tab.id === workspaceTabId)?.serverId ?? null;
     const ids = new Map<string, string>();
-    const root = mapLeaves(savedGroup.root, oldId => { const id = crypto.randomUUID(); ids.set(oldId, id); return id; });
+    const root = mapLeaves(restoredRoot, oldId => { const id = crypto.randomUUID(); ids.set(oldId, id); return id; });
     const group: TerminalGroup = { id: crypto.randomUUID(), workspaceTabId, title: savedGroup.title, customTitle: savedGroup.customTitle, root, focusedId: ids.get(savedGroup.focusedId) ?? leaves(root)[0], zoomed: false };
     state.terminalGroups.push(group); restored.push(group);
     for (const [oldId, id] of ids) await openTerminal({ kind: "restore", group, id, pane: savedGroup.panes[oldId] ?? {} });
@@ -592,7 +629,11 @@ const PANE_HEADING_HEIGHT = 30;
 function updatePaneHeading(tab: TerminalTab): void {
   const heading = paneHeadings.get(tab.id);
   if (!heading) return;
-  const label = tab.cwd ?? tab.paneTitle ?? (tab.serverId === LOCAL_SERVER_ID ? "Local shell" : "SSH shell");
+  const group = terminalGroupOf(tab.id);
+  const multiHost = group && state.terminalTabs.some(other => other.groupId === group.id && other.serverId !== tab.serverId);
+  const host = multiHost ? state.snapshot.servers.find(server => server.id === tab.serverId)?.name : undefined;
+  const detail = tab.cwd ?? tab.paneTitle ?? (tab.serverId === LOCAL_SERVER_ID ? "Local shell" : "SSH shell");
+  const label = host ? `${host} · ${detail}` : detail;
   if (heading.title === label) return;
   heading.querySelector("span")!.textContent = label;
   heading.title = label;
@@ -644,7 +685,8 @@ export function installDockDivider(): void {
     divider.setPointerCapture(event.pointerId);
     const move = (moveEvent: PointerEvent) => {
       const rect = layout.getBoundingClientRect();
-      const fraction = dock.position === "right" ? (rect.right - moveEvent.clientX) / rect.width : (rect.bottom - moveEvent.clientY) / rect.height;
+      const trailingFraction = dock.position === "right" ? (rect.right - moveEvent.clientX) / rect.width : (rect.bottom - moveEvent.clientY) / rect.height;
+      const fraction = layout.classList.contains("dock-files") ? 1 - trailingFraction : trailingFraction;
       dock.ratio = Math.min(0.85, Math.max(0.15, fraction));
       layout.style.setProperty("--dock-ratio", String(dock.ratio));
     };

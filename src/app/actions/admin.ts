@@ -7,7 +7,10 @@ import { render } from "../render";
 import { finishHostKeyPrompt, finishMasterPasswordPrompt, finishSshPasswordPrompt, invokeCommand, setError } from "../session";
 import { activeServer, state } from "../state";
 import { showToast } from "../toasts";
-import { loadActiveView, loadAdministrationTab, setCommandResults, setView } from "../workspace";
+import { loadActiveView, loadAdministrationTab, loadLibraryTunnels, setCommandResults, setView } from "../workspace";
+import { closeFtps } from "../ftps";
+import { closeDesktopScreen } from "../desktop-screen";
+import { closeFolderSyncReview } from "../file-panes";
 import { openComposeLogs } from "./containers";
 import { writeText } from "../clipboard";
 import { isParameterizedScript, parameterLabels, scriptArguments, scriptFiles, type ScriptRun } from "../saved-scripts";
@@ -227,19 +230,25 @@ export async function deleteSavedCommand(id: string): Promise<void> {
 }
 
 export async function saveTunnelForm(form: HTMLFormElement): Promise<void> {
-  if (!state.activeServerId) return; const data = new FormData(form);
-  const input = { id: state.editingTunnel?.id, serverId: state.activeServerId, name: String(data.get("name") ?? ""), kind: String(data.get("kind") ?? "local"), bindHost: String(data.get("bindHost") ?? "127.0.0.1"), bindPort: Number(data.get("bindPort")), targetHost: String(data.get("targetHost") ?? ""), targetPort: Number(data.get("targetPort") || 1) };
+  const data = new FormData(form);
+  const serverId = state.editingTunnel?.serverId ?? state.activeServerId ?? String(data.get("serverId") ?? "");
+  if (!serverId) return;
+  const input = { id: state.editingTunnel?.id, serverId, name: String(data.get("name") ?? ""), kind: String(data.get("kind") ?? "local"), bindHost: String(data.get("bindHost") ?? "127.0.0.1"), bindPort: Number(data.get("bindPort")), targetHost: String(data.get("targetHost") ?? ""), targetPort: Number(data.get("targetPort") || 1) };
   if (!["127.0.0.1", "::1", "localhost"].includes(input.bindHost) && !await confirm(`Binding to ${input.bindHost} may expose this tunnel to other machines. Continue?`, { title: "Public tunnel binding", kind: "warning" })) return;
-  try { if (state.editingTunnel && state.tunnelStatuses.find((status) => status.id === state.editingTunnel?.id)?.running) await invokeCommand("stop_tunnel", { id: state.editingTunnel.id }); await invokeCommand("save_tunnel", { input }); state.modal = null; state.editingTunnel = null; await loadActiveView(); } catch (error) { setError(error); }
+  try { if (state.editingTunnel && state.tunnelStatuses.find((status) => status.id === state.editingTunnel?.id)?.running) await invokeCommand("stop_tunnel", { id: state.editingTunnel.id }); await invokeCommand("save_tunnel", { input }); state.modal = null; state.editingTunnel = null; await refreshTunnels(); } catch (error) { setError(error); }
 }
 
 export async function toggleTunnel(id: string, running: boolean): Promise<void> {
-  try { await invokeCommand(running ? "stop_tunnel" : "start_tunnel", { id }); await new Promise((resolve) => window.setTimeout(resolve, 120)); await loadActiveView(); } catch (error) { setError(error); }
+  try { await invokeCommand(running ? "stop_tunnel" : "start_tunnel", { id }); await new Promise((resolve) => window.setTimeout(resolve, 120)); await refreshTunnels(); } catch (error) { setError(error); }
 }
 
 export async function deleteTunnel(id: string): Promise<void> {
   if (!await confirm("Delete this saved tunnel?", { title: "Delete tunnel", kind: "warning" })) return;
-  try { await invokeCommand("stop_tunnel", { id }); await invokeCommand("delete_tunnel", { id }); await loadActiveView(); } catch (error) { setError(error); }
+  try { await invokeCommand("stop_tunnel", { id }); await invokeCommand("delete_tunnel", { id }); await refreshTunnels(); } catch (error) { setError(error); }
+}
+
+function refreshTunnels(): Promise<void> {
+  return state.activeWorkspaceTabId ? loadActiveView() : loadLibraryTunnels();
 }
 
 export function closeModal(): void {
@@ -263,6 +272,9 @@ export function closeModal(): void {
     finishTextInput(null);
     return;
   }
+  if (state.modal === "ftps") closeFtps();
+  if (state.modal === "desktop-screen") closeDesktopScreen();
+  if (state.modal === "folder-sync") closeFolderSyncReview();
   dismissServiceShortcuts();
   state.modal = null;
   state.customThemeEditor = undefined;

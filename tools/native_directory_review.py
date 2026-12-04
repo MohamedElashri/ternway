@@ -13,6 +13,95 @@ def prepare(root):
     os.environ['TERNWAY_QA_CODE_ARGS'] = str(root / 'code-arguments')
 
 
+def review_workspace(h, server_id):
+    click, wait, read, invoke = (h[key] for key in ('click', 'wait', 'read', 'invoke'))
+    h['select_server_view']('terminal')
+    session_id = read("return document.querySelector('.term-tab.active')?.dataset.terminalTab;")
+    assert session_id
+    click('[data-action="workspace-home"]')
+    wait(lambda: h['shown']('[data-field="hosts-search"]'), 'Hosts can open while SSH is live')
+    click(f'.host-card[data-library-host="{server_id}"]')
+    click(f'[data-action="library-host-files"][data-library-host="{server_id}"]')
+    wait(lambda: h['shown']('.dock-files .terminal-dock') and h['shown']('.files-panes .local-files'), 'live SSH and both file panes share the workspace')
+    assert read("return document.querySelector('.term-tab.active')?.dataset.terminalTab;") == session_id
+    click('.workspace-nav [data-action="toggle-dock"]')
+    wait(lambda: h['shown']('.file-name-button[data-file-path="/qa-files"]'), 'expanded file browser')
+    click('.file-name-button[data-file-path="/qa-files"]')
+    click('.file-name-button[data-file-edit="/qa-files/renamed.txt"]')
+    wait(lambda: h['shown']('.file-editor'), 'remote editor opens in a tab')
+    h['type_into']('.file-editor textarea', 'saved in editor')
+    click('.file-editor button[type="submit"]')
+    wait(lambda: invoke('read_remote_file', serverId=server_id, path='/qa-files/renamed.txt') == 'saved in editor', 'editor save reaches SFTP server')
+    invoke('write_remote_file', serverId=server_id, path='/qa-files/renamed.txt', content='outside edit')
+    h['type_into']('.file-editor textarea', 'editor conflict')
+    click('.file-editor button[type="submit"]')
+    wait(lambda: read("return document.querySelector('.file-editor [role=alert]')?.textContent.includes('remote file changed');"), 'editor detects a changed remote file')
+    assert invoke('read_remote_file', serverId=server_id, path='/qa-files/renamed.txt') == 'outside edit'
+    click('[data-action="editor-review-remote"]')
+    wait(lambda: read("return document.querySelector('#editor-reviewed-content')?.value === 'outside edit';"), 'review shows the latest server version')
+    assert read("return document.querySelector('#file-editor-content').value;") == 'editor conflict'
+    click('[data-action="editor-resolve-review"][data-editor-choice="keep"]')
+    invoke('write_remote_file', serverId=server_id, path='/qa-files/renamed.txt', content='another outside edit')
+    click('.file-editor button[type="submit"]')
+    wait(lambda: read("return document.querySelector('.file-editor [role=alert]')?.textContent.includes('remote file changed');"), 'reviewed revision still protects a later server edit')
+    click('[data-action="editor-review-remote"]')
+    wait(lambda: read("return document.querySelector('#editor-reviewed-content')?.value === 'another outside edit';"), 'review can be refreshed')
+    click('[data-action="editor-resolve-review"][data-editor-choice="keep"]')
+    click('.file-editor button[type="submit"]')
+    wait(lambda: invoke('read_remote_file', serverId=server_id, path='/qa-files/renamed.txt') == 'editor conflict', 'reviewed draft can be saved explicitly')
+    h['type_into']('.file-editor textarea', 'discard this draft')
+    click('.file-tab [data-action="close-editor"]')
+    click('[data-action="accept-app-dialog"]')
+    invoke('write_remote_file', serverId=server_id, path='/qa-files/renamed.txt', content='outside edit')
+
+    source = h['root'] / 'sync-source'
+    source.mkdir()
+    (source / 'new.txt').write_text('new content')
+    (source / 'same.txt').write_text('identical')
+    folder = h['fixture_root'] / 'files' / 'qa-files'
+    (folder / 'same.txt').write_text('identical')
+    (source / 'blocked').mkdir()
+    (source / 'blocked' / 'nested.txt').write_text('source file')
+    (folder / 'blocked').write_text('occupied')
+    (source / '.ternway-download-9d8b7134-ac07-4245-a8d0-567881ad9278.part').write_text('incomplete transfer')
+    plan = invoke('preview_folder_sync', serverId=server_id, source=str(source), destination='/qa-files')
+    assert plan['unchanged'] == 1
+    assert plan['skipped'] == 1
+    assert [entry['relative'] for entry in plan['entries']] == ['new.txt']
+    assert 'renamed.txt' in plan['remoteOnly']
+    assert invoke('enqueue_folder_sync', plan=plan) == 1
+    job = next(item for item in invoke('list_transfer_jobs') if item['localPath'] == str(source / 'new.txt'))
+    invoke('run_transfer_job', id=job['id'])
+    assert (folder / 'new.txt').read_text() == 'new content'
+    assert (folder / 'renamed.txt').read_text() == 'outside edit'
+    assert (folder / 'blocked').read_text() == 'occupied'
+    (folder / 'blocked').unlink()
+    (source / 'local-only.txt').write_text('kept locally')
+    (source / 'same.txt').write_text('the local copy')
+    (folder / 'pull-new.txt').write_text('from server')
+    pull = invoke('preview_folder_sync', serverId=server_id, source=str(source), destination='/qa-files', direction='pull')
+    assert pull['direction'] == 'pull'
+    assert 'local-only.txt' in pull['remoteOnly']
+    assert all('.ternway-' not in path for path in pull['remoteOnly'])
+    assert [entry['relative'] for entry in pull['entries']] == ['pull-new.txt', 'renamed.txt', 'same.txt']
+    assert invoke('enqueue_folder_sync', plan=pull) == 3
+    for download in invoke('list_transfer_jobs'):
+        if download['direction'] == 'download' and download['localPath'] in [str(source / entry['relative']) for entry in pull['entries']]:
+            invoke('run_transfer_job', id=download['id'])
+            invoke('transfer_job_action', id=download['id'], action='forget')
+    assert (source / 'pull-new.txt').read_text() == 'from server'
+    assert (source / 'local-only.txt').read_text() == 'kept locally'
+    assert (source / 'same.txt').read_text() == 'identical'
+    (folder / 'renamed.txt').write_text('Real SFTP fixture: λ 漢字\n')
+    (folder / 'new.txt').unlink()
+    (folder / 'same.txt').unlink()
+    (folder / 'pull-new.txt').unlink()
+    invoke('transfer_job_action', id=job['id'], action='forget')
+    click('.remote-files .breadcrumbs [data-file-path="/"]')
+    wait(lambda: h['shown']('.file-name-button[data-file-path="/qa-files"]'), 'returned to the remote root')
+    h['check']('Hosts preserves live SSH panes, Files docks beside the terminal, the editor protects concurrent edits, and folder sync works in both directions')
+
+
 def run(h, server_id):
     click, wait, read, invoke = (h[key] for key in ('click', 'wait', 'read', 'invoke'))
     path = "/qa-files/space 'λ'.dir"

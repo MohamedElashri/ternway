@@ -1,6 +1,11 @@
 import { applySidebarLayout, sidebarSeparator } from "./sidebar-layout";
 import { renderWorkspaceTab, restoreTabFocus, tabFocusKey } from "./tab-view";
-import { renderWorkspaceHome } from "./workspace-home";
+import { renderFileTabs } from "./file-editor";
+import { renderForwardingLibrary, renderKeysLibrary } from "./library-access";
+import { hostSorts, renderHostsResults, renderWorkspaceHome } from "./workspace-home";
+import { savedWorkspaceEntries } from "./workspace-library";
+import { renderServerMonitor } from "./server-monitor";
+import { renderSnippets } from "./snippets";
 import { renderTabActions } from "./tab-menu";
 import { hostDetailsSummary, hostEndpoint } from "./host-details-view";
 import { renderUpdateNotice } from "./update-view";
@@ -27,7 +32,7 @@ import { enhanceSelects } from "./select-controls";
 import { focusModal, restoreConnectionForm } from "./modal-state";
 import { hostResourceAccessory } from "./host-resource-view";
 import { hostResourceInventory } from "./host-resource-inventory";
-import { activeCapabilities, activeDock, activeServer, activeServerIsConnected, activeTerminalGroup, activeTerminalTabs, connectedServerIds, dockShown, hasInteractiveSession, isLocalWorkspace, platform, quickMode, root, sidebarScrollPositions, state, viewScrollPositions } from "./state";
+import { activeCapabilities, activeDock, activeServer, activeServerIsConnected, activeTerminalGroup, activeTerminalTabs, connectedServerIds, dockShown, hasInteractiveSession, hostHealth, isLocalWorkspace, platform, quickMode, root, sidebarScrollPositions, state, viewScrollPositions } from "./state";
 import { renderErrorView, renderInlineErrorView, renderLoadingView, renderTitlebarView } from "./static-views";
 import { groupTitle, mountTerminal } from "./terminal";
 import { renderAppToast, renderTransferToast } from "./toasts";
@@ -60,21 +65,28 @@ function replaceWorkspace(shell: HTMLElement, html: string): void {
   for (const part of [".workspace-header", ".main-area", "#transfer-drawer"]) {
     shell.querySelector(`:scope > ${part}`)!.replaceWith(nextShell.querySelector(`:scope > ${part}`)!);
   }
-  for (const child of Array.from(root.childNodes)) if (child !== shell) child.remove();
+  const retained = root.querySelector<HTMLElement>("[data-retain-modal]");
+  const revision = retained?.dataset.retainModal;
+  const keepModal = revision && template.content.querySelector(`[data-retain-modal="${revision}"]`)
+    ? retained?.closest("[data-backdrop]") : undefined;
+  for (const child of Array.from(root.childNodes)) if (child !== shell && child !== keepModal) child.remove();
   shell.before(...before);
-  shell.after(...after);
+  shell.after(...after.filter(child => !keepModal || !(child instanceof HTMLElement && child.querySelector("[data-retain-modal]"))));
 }
 
 export function render(): void {
   root.dispatchEvent(new Event("workspace-menu-reset"));
   tabSizeObserver?.disconnect();
   const previousFocus = document.activeElement;
+  const editorFocus = previousFocus instanceof HTMLTextAreaElement && previousFocus.dataset.editorId
+    ? { id: previousFocus.dataset.editorId, start: previousFocus.selectionStart, end: previousFocus.selectionEnd, scroll: previousFocus.scrollTop }
+    : undefined;
   const tabFocus = previousFocus?.matches(":focus-visible") ? tabFocusKey(previousFocus) : undefined;
   const shell = !quickMode && !state.loading ? root.querySelector<HTMLElement>(":scope > .app-shell") : null;
   const settingsFocus = settingsFocusKey(previousFocus);
   const previousConnectionForm = root.querySelector<HTMLFormElement>('form[data-form="server"]');
   const previousImportForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-import"], form[data-form="tailscale-import"]');
-  const previousScriptForm = root.querySelector<HTMLFormElement>('form[data-form="script-run"], form[data-form="command"]');
+  const previousScriptForm = root.querySelector<HTMLFormElement>('form[data-form="script-run"], form[data-form="command"], form[data-form="snippet"]');
   const previousPasswordForm = root.querySelector<HTMLFormElement>('form[data-form="ssh-password"]');
   const settingsPanel = root.querySelector<HTMLElement>(".settings-content[data-settings-page-panel]");
   const settingsScroll = settingsPanel ? { page: settingsPanel.dataset.settingsPagePanel, top: settingsPanel.scrollTop } : undefined;
@@ -86,7 +98,7 @@ export function render(): void {
     table: previousTable ? { top: previousTable.scrollTop, left: previousTable.scrollLeft, path: previousTable.dataset.tablePath } : undefined,
   });
   if (previousServerList) sidebarScrollPositions.servers = previousServerList.scrollTop;
-  const nextLocation = state.activeWorkspaceTabId ? `${state.activeWorkspaceTabId}:${state.activeView}` : "welcome";
+  const nextLocation = state.activeWorkspaceTabId ? `${state.activeWorkspaceTabId}:${state.activeView}` : `library:${state.libraryPage}`;
   applyThemeTokens(document.documentElement, themePreset(state.themeId, state.terminalConfig.config.customThemes));
   const mode = state.darkMode ? "dark" : "light";
   if (root.dataset.theme !== mode) root.dataset.theme = mode;
@@ -142,6 +154,14 @@ export function render(): void {
   syncDrawerProgress();
   focusModal(root, previousFocus);
   restoreSettingsFocus(root, settingsFocus);
+  if (editorFocus && !state.modal && !state.appDialogPrompt) {
+    const textarea = root.querySelector<HTMLTextAreaElement>('textarea[data-editor-id]');
+    if (textarea?.dataset.editorId === editorFocus.id) {
+      textarea.focus({ preventScroll: true });
+      textarea.setSelectionRange(editorFocus.start, editorFocus.end);
+      textarea.scrollTop = editorFocus.scroll;
+    }
+  }
 }
 
 /** Opening Settings or switching pages changes only the dialog. */
@@ -240,11 +260,10 @@ function renderQuickShell(): string {
 
 export function renderShell(includeRail = true): string {
   const server = activeServer();
-  return `<div class="app-shell${state.transferQueueOpen ? " queue-open" : ""}">
+  return `<div class="app-shell${state.activeWorkspaceTabId ? "" : " library-shell"}${state.transferQueueOpen ? " queue-open" : ""}">
     <header class="workspace-header">${renderWordmark()}${renderGlobalActions()}</header>
     ${includeRail ? renderServerRail() : ""}
     <main class="main-area">
-      ${renderTabBar()}
       <div class="update-notice-host" data-update-notice>${renderUpdateNotice(updates.state)}</div>
       ${server ? renderServerNavigation(server) : ""}
       ${isLocalWorkspace()
@@ -258,20 +277,22 @@ export function renderShell(includeRail = true): string {
 }
 
 function renderWordmark(): string {
-  return `<button type="button" class="workspace-brand" data-action="workspace-home" aria-label="Workspace home" ${state.activeWorkspaceTabId ? "" : 'aria-current="page"'} title="Workspace home">
+  return `<button type="button" class="workspace-brand" data-action="workspace-home" aria-label="Workspace home" title="Hosts">
     <span class="workspace-brand-mark" aria-hidden="true">${icon("logo")}</span><span class="workspace-brand-name">Ternway</span>
   </button>`;
 }
 
 function renderGlobalActions(): string {
   const shortcut = shortcutLabel(state.keybindings, "toggle_command_palette", platform === "macos");
+  const settings = platform === "macos" ? "Settings" : "Preferences";
   return `<div class="workspace-commandbar">
+    ${renderTabBar()}
     <button type="button" class="workspace-command" data-action="command-search" title="Search commands${shortcut ? ` (${escapeHtml(shortcut)})` : ""}" aria-label="Search commands">
-      ${icon("search")}<span>Search hosts, tabs, and commands</span>${shortcut ? `<kbd>${escapeHtml(shortcut)}</kbd>` : ""}
+      ${icon("search")}<span>Search</span>${shortcut ? `<kbd>${escapeHtml(shortcut)}</kbd>` : ""}
     </button>
     <div class="workspace-global-actions">
-      <button type="button" class="workspace-transfers" data-action="toggle-transfer-queue" aria-controls="transfer-drawer" aria-expanded="${state.transferQueueOpen}" aria-label="Transfers" title="Transfers">${icon("transfer")}<span>Transfers</span>${renderTransferBadge()}</button>
-      <button type="button" class="workspace-global-settings" data-action="credential-settings" aria-label="Settings" title="Settings">${icon("settings")}</button>
+      <button type="button" class="workspace-transfers" data-action="toggle-transfer-queue" aria-controls="transfer-drawer" aria-expanded="${state.transferQueueOpen}" aria-label="Transfers" title="Transfers">${icon("transfer")}${renderTransferBadge()}</button>
+      <button type="button" class="workspace-global-settings" data-action="credential-settings" aria-keyshortcuts="${platform === "macos" ? "Meta+," : "Control+,"}" aria-label="${settings}" title="${settings} (${platform === "macos" ? "⌘," : "Ctrl+,"})">${icon("settings")}<span>${settings}</span></button>
     </div>
   </div>`;
 }
@@ -325,12 +346,20 @@ function libraryCount(count: number): string {
 }
 
 function syncLibraryControls(count: number): void {
+  for (const link of root.querySelectorAll<HTMLElement>("[data-library-page]")) {
+    if (!state.activeWorkspaceTabId && state.libraryPage === link.dataset.libraryPage) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-connection-filter]")) {
     button.setAttribute("aria-pressed", String(button.dataset.connectionFilter === state.connectionFilter));
   }
   const countText = root.querySelector("[data-library-count]");
   const message = libraryCount(count);
   if (countText && countText.textContent !== message) countText.textContent = message;
+  const railCount = root.querySelector("[data-rail-host-count]");
+  const total = state.snapshot.servers.length;
+  const hostCount = `${total} ${total === 1 ? "host" : "hosts"}`;
+  if (railCount && railCount.textContent !== hostCount) railCount.textContent = hostCount;
   const clear = root.querySelector<HTMLButtonElement>('[data-action="clear-connection-search"]');
   if (clear) clear.hidden = !state.serverQuery;
 }
@@ -355,6 +384,26 @@ export function renderServerRail(): string {
   const libraryName = active && state.librarySelection.profiles.length > 1
     ? `<button type="button" class="library-profile-name" data-action="library-profiles" title="Switch connection library">${escapeHtml(active.name)}</button>` : "";
   return `<aside class="server-rail" id="connections-sidebar" data-sidebar="connections" aria-label="Connections">
+    <div class="management-rail" data-library-rail hidden>
+      <div class="management-switch"><button type="button" class="icon-button" data-sidebar-search aria-label="Open connection tree" title="Open connection tree">${icon("sidebar")}</button></div>
+      <nav class="library-navigation" aria-label="Manage">
+        <p>Manage</p>
+        ${railLink("Hosts", "server", "library-page", 'data-library-page="hosts"')}
+        ${railLink("Keys", "key", "library-page", 'data-library-page="keys"')}
+        ${railLink("Port forwarding", "network", "library-page", 'data-library-page="forwarding"')}
+        ${railLink("Libraries", "folder", "library-profiles")}
+      </nav>
+      <nav class="library-navigation" aria-label="Utilities">
+        <p>Utilities</p>
+        ${railLink("Snippets", "terminalSmall", "library-page", 'data-library-page="snippets"')}
+        ${railLink("Server monitor", "activity", "library-page", 'data-library-page="monitor"')}
+        ${railLink("Workspaces", "layout", "workspace-library")}
+        ${railLink("Remote desktop", "square", "open-desktop-screen")}
+        ${railLink("FTPS", "files", "open-ftps")}
+        ${railLink(platform === "macos" ? "Settings" : "Preferences", "settings", "credential-settings")}
+      </nav>
+      <div class="management-status"><span data-rail-host-count></span></div>
+    </div>
     <div class="sidebar-layout-controls" data-sidebar-compact hidden>
       <button type="button" class="icon-button sidebar-toggle" data-sidebar-toggle="connections" aria-controls="connections-sidebar" aria-label="Expand connections">${icon("sidebar")}</button>
     </div>
@@ -362,6 +411,8 @@ export function renderServerRail(): string {
       <button class="icon-button" type="button" data-sidebar-search aria-label="Search connections" title="Search connections">${icon("search")}</button>
       <button class="icon-button" type="button" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>
       <button class="icon-button" type="button" data-action="library-profiles" aria-label="Connection libraries" title="Connection libraries">${icon("folder")}</button>
+      <button class="icon-button" type="button" data-action="library-page" data-library-page="keys" aria-label="Keys" title="Keys">${icon("key")}</button>
+      <button class="icon-button" type="button" data-action="library-page" data-library-page="forwarding" aria-label="Port forwarding" title="Port forwarding">${icon("network")}</button>
       <button class="icon-button compact-footer" type="button" data-action="workspace-library" aria-label="Saved workspaces" title="Saved workspaces">${icon("layout")}</button>
     </div>
     <div class="server-rail-flyout" data-sidebar-expanded>
@@ -375,13 +426,24 @@ export function renderServerRail(): string {
         <div class="server-list">${renderServerGroups(servers)}</div>
       </div>
       <div class="server-rail-foot">
-        <button class="utility-link" type="button" data-action="workspace-library">${icon("layout")} Saved workspaces</button>
+        <nav class="library-navigation" aria-label="Manage connections">
+          <button class="utility-link" type="button" data-action="library-page" data-library-page="hosts">${icon("server")} Hosts</button>
+          <button class="utility-link" type="button" data-action="library-page" data-library-page="keys">${icon("key")} Keys</button>
+          <button class="utility-link" type="button" data-action="library-page" data-library-page="forwarding">${icon("network")} Port forwarding</button>
+          ${railLink("Snippets", "terminalSmall", "library-page", 'data-library-page="snippets"')}
+          ${railLink("Server monitor", "activity", "library-page", 'data-library-page="monitor"')}
+          <button class="utility-link" type="button" data-action="workspace-library">${icon("layout")} Saved workspaces</button>
+        </nav>
         <button class="icon-button sidebar-hide" type="button" data-sidebar-toggle="connections" aria-controls="connections-sidebar" title="Collapse connections">${icon("sidebar")}</button>
         <button class="icon-button sidebar-width-reset" type="button" data-sidebar-reset="connections" aria-label="Reset connections width" title="Reset width">${icon("refresh")}</button>
       </div>
     </div>
     ${sidebarSeparator()}
   </aside>`;
+}
+
+function railLink(label: string, glyph: string, action: string, attributes = ""): string {
+  return `<button class="utility-link" type="button" data-action="${action}" ${attributes} aria-label="${label}" title="${label}">${icon(glyph)}<span>${label}</span></button>`;
 }
 
 const primaryViews = [
@@ -420,7 +482,8 @@ function renderServerNavigation(server: ServerProfile): string {
   <nav class="workspace-nav" aria-label="Server views">
     <div class="workspace-primary-views">${primary.map(([view, name, glyph]) => `<button type="button" class="workspace-nav-link" data-view="${view}"${state.activeView === view ? ' aria-current="page"' : ""}${view === "files" && sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ""}>${icon(glyph)}<span>${name}</span></button>`).join("")}</div>
     ${workspaceMenu("Server tools", "activity", tools, activeTool ? activeTool[1] : "Tools", `workspace-nav-link workspace-tools${activeTool ? " active" : ""}`)}
-    ${state.activeView !== "terminal" ? `<button type="button" class="workspace-dock-toggle utility-link" data-action="toggle-dock" aria-pressed="${dockShown()}" aria-label="Dock terminal" title="Show or hide the terminal dock">${icon("split")} <span>Dock terminal</span></button>` : ""}
+    ${state.activeView !== "terminal" ? `<button type="button" class="workspace-dock-toggle utility-link" data-action="toggle-dock" aria-pressed="${dockShown()}" aria-label="Dock terminal" title="Show or hide the terminal dock">${icon("split")} <span>${dockShown() ? "Expand view" : "Show terminal"}</span></button>` :
+      `<button type="button" class="workspace-dock-toggle utility-link" data-action="dock-files"${sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ' title="Open Files beside this terminal"'} aria-label="Dock Files">${icon("split")} <span>Dock Files</span></button>`}
   </nav></div>`;
 }
 
@@ -485,25 +548,62 @@ export function renderTabBar(): string {
     workspaceMenuItem("New SSH connection", "server", 'data-action="add-server"') +
     workspaceMenuItem("Saved workspaces", "layout", 'data-action="workspace-library"') +
     workspaceMenuItem("New window", "square", 'data-action="new-workspace-window"'), "", "workspace-launcher");
-  return `<div class="workspace-tabbar"><div class="workspace-tabs" role="tablist" aria-label="Open workspaces" data-tab-scroll>${local}${remote}</div>
+  return `<div class="workspace-tabbar"><button type="button" class="workspace-home-tab" data-action="library-page" data-library-page="hosts" aria-label="Hosts" title="Hosts">${icon("server")}<span>Hosts</span></button><div class="workspace-tabs" role="tablist" aria-label="Open workspaces" data-tab-scroll>${local}${remote}</div>
     <div class="workspace-tab-tools">${newWorkspace}${renderTabActions("workspace", Boolean(local || remote))}</div>
   </div>`;
 }
 
 export function renderWelcome(fromEmpty = false): string {
-  return `${fromEmpty && state.errorMessage ? renderInlineError() : ""}${renderWorkspaceHome(state.snapshot.servers, state.localWorkspaceOpen, rowConnected)}`;
+  return `${fromEmpty && state.errorMessage ? renderInlineError() : ""}${renderWorkspaceHome(state.snapshot.servers, rowConnected, hostsPresentation(), savedWorkspaceEntries())}`;
+}
+
+function hostsPresentation() {
+  return { ...state.hostsView, order: state.snapshot.connectionOrder, defaultFolder: state.snapshot.defaultConnectionFolder,
+    folders: state.snapshot.connectionFolders, folderOrder: state.snapshot.connectionFolderOrder, health: hostHealth };
+}
+
+export function updateHostsResults(retainFocus = false): void {
+  const results = root.querySelector("[data-hosts-results]");
+  if (!results) return;
+  const current = document.activeElement;
+  const key = (element: HTMLElement) => {
+    const { action, hostGroup, libraryHost, serverId, serverAction, selectLibraryHost, remoteHostId } = element.dataset;
+    return JSON.stringify([action, hostGroup, libraryHost, serverId, serverAction, selectLibraryHost, remoteHostId]);
+  };
+  const focused = retainFocus && current instanceof HTMLElement && results.contains(current) ? key(current) : undefined;
+  const groupScroll = results.querySelector(".hosts-group-grid")?.scrollLeft ?? 0;
+  results.innerHTML = renderHostsResults(state.snapshot.servers, rowConnected, hostsPresentation());
+  const groups = results.querySelector(".hosts-group-grid");
+  if (groups && groupScroll) groups.scrollLeft = groupScroll;
+  if (focused) {
+    const next = [...results.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")].find(element => key(element) === focused);
+    (next ?? root.querySelector<HTMLElement>('[data-field="hosts-search"]'))?.focus({ preventScroll: true });
+  }
+  const connect = root.querySelector<HTMLButtonElement>("[data-hosts-connect]");
+  if (connect) connect.disabled = !state.hostsView.query.trim();
+  const sort = root.querySelector('[aria-label="Sort hosts"] > span');
+  if (sort) sort.textContent = `Sort: ${hostSorts.find(([id]) => id === (state.hostsView.sort ?? "recent"))?.[1]}`;
+  root.querySelector(".hosts-filter-menu")?.setAttribute("data-filtered", String(state.hostsView.favoritesOnly || Boolean(state.hostsView.selectedHosts)));
 }
 
 export function renderEmptyWorkspace(): string {
+  if (state.libraryPage === "keys") return renderKeysLibrary();
+  if (state.libraryPage === "forwarding") return `${state.errorMessage ? renderInlineError() : ""}${renderForwardingLibrary()}`;
+  if (state.libraryPage === "monitor") return renderServerMonitor();
+  if (state.libraryPage === "snippets") return `${state.errorMessage ? renderInlineError() : ""}${renderSnippets()}`;
   return renderWelcome(true);
 }
 
 /** The current server view with the server's terminals docked beside it (terminal.ts mounts them). */
 function renderDockLayout(): string {
   const dock = activeDock()!;
-  const controls = `<button class="term-tab-new" data-action="dock-position" title="Dock ${dock.position === "right" ? "below" : "on the right"}" aria-label="Move the terminal dock">${icon(dock.position === "right" ? "down" : "chevron")}</button><button class="term-tab-new" data-action="toggle-dock" title="Hide terminals" aria-label="Hide terminals">${icon("close")}</button>`;
+  const filesDock = state.activeView === "files" && dock.terminalFirst;
+  const controls = `<button class="term-tab-new" data-action="dock-position" title="Dock ${dock.position === "right" ? "below" : "on the right"}" aria-label="Move the ${filesDock ? "files" : "terminal"} dock">${icon(dock.position === "right" ? "down" : "chevron")}</button><button class="term-tab-new" data-action="toggle-dock" title="Expand current view" aria-label="Expand current view">${icon("square")}</button>`;
   const current = activeTerminalTabs().find(tab => tab.id === state.activeTerminalTabId);
-  return `<div class="dock-layout dock-${dock.position}" style="--dock-ratio: ${dock.ratio}"><div class="dock-main">${renderConnectedContent()}</div><div class="dock-divider" data-dock-divider role="separator" aria-orientation="${dock.position === "right" ? "vertical" : "horizontal"}"></div><section class="terminal-dock"><div class="terminal-session-bar">${renderTabStrip(controls)}${renderTerminalControls(current?.remoteEditId ? undefined : current)}</div><div class="terminal-surface" data-terminal-surface></div></section></div>`;
+  const content = `<div class="dock-main">${renderConnectedContent()}</div>`;
+  const terminal = `<section class="terminal-dock"><div class="terminal-session-bar">${renderTabStrip(controls)}${renderTerminalControls(current?.remoteEditId ? undefined : current)}</div><div class="terminal-surface" data-terminal-surface></div></section>`;
+  const divider = `<div class="dock-divider" data-dock-divider role="separator" aria-orientation="${dock.position === "right" ? "vertical" : "horizontal"}"></div>`;
+  return `<div class="dock-layout dock-${dock.position}${filesDock ? " dock-files" : ""}" style="--dock-ratio: ${dock.ratio}">${filesDock ? terminal + divider + content : content + divider + terminal}</div>`;
 }
 
 export function renderConnectedContent(): string {
@@ -558,7 +658,7 @@ export function renderViewBody(): string {
     case "terminal": return renderTerminal();
     case "processes": return renderProcesses();
     case "services": return renderServices();
-    case "files": return renderFiles();
+    case "files": return renderFileTabs(renderFiles);
     case "disk": return renderDisk();
     case "docker": return renderDocker();
     case "logs": return renderLogs();

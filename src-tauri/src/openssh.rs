@@ -51,7 +51,22 @@ pub(crate) fn validate_reference(reference: &OpenSshConfig) -> Result<OpenSshCon
         share_connection: reference.share_connection,
         alias: alias.to_owned(),
         config_path,
+        identity_path: reference.identity_path.as_deref().map(key_path).transpose()?,
+        certificate_path: reference.certificate_path.as_deref().map(key_path).transpose()?,
+        forward_agent: reference.forward_agent,
     })
+}
+
+pub(crate) fn key_path(value: &str) -> Result<String, String> {
+    let path = if let Some(tail) = value.strip_prefix("~/") {
+        dirs::home_dir().ok_or("Home directory unavailable")?.join(tail)
+    } else {
+        PathBuf::from(value)
+    };
+    if !path.is_absolute() || !path.is_file() || value.chars().any(|character| character.is_control() || matches!(character, '"' | '\\' | '%' | '$')) {
+        return Err("Choose an existing key or certificate file with an absolute path".into());
+    }
+    path.into_os_string().into_string().map_err(|_| "The key path is not valid UTF-8".into())
 }
 
 pub(crate) fn command(
@@ -67,6 +82,16 @@ pub(crate) fn command(
     if let Some(path) = reference.config_path {
         command.args(["-F", &path]);
     }
+    if let Some(path) = reference.identity_path {
+        command.args(["-i", &path]);
+    }
+    if let Some(path) = reference.certificate_path {
+        command.arg("-o");
+        command.arg(format!("CertificateFile=\"{path}\""));
+    }
+    if let Some(enabled) = reference.forward_agent {
+        command.arg(if enabled { "-A" } else { "-a" });
+    }
     // Never invoke a local shell or flatten arguments. RequestTTY, RemoteCommand,
     // authentication, hooks and forwarding belong to OpenSSH. Sharing overrides
     // are applied explicitly by start(), only for app-owned multiplexing.
@@ -80,6 +105,25 @@ pub(crate) fn command(
         command.cwd(home);
     }
     Ok(command)
+}
+
+pub(crate) fn effective_hostname(
+    reference: &OpenSshConfig,
+    cancellation: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Result<String, String> {
+    let configuration = command(reference, None)?;
+    let argv = configuration.get_argv();
+    let mut process = std::process::Command::new(&argv[0]);
+    process.arg("-G").args(&argv[1..]);
+    let output = crate::child_process::run(
+        process, None, 128 * 1024, std::time::Duration::from_secs(8), cancellation,
+    )?;
+    if output.exit_code == 0 {
+        if let Some(host) = output.stdout.lines().find_map(|line| line.strip_prefix("hostname ")) {
+            return Ok(host.to_owned());
+        }
+    }
+    Err("Could not resolve the OpenSSH alias for the Mosh UDP connection".into())
 }
 
 pub(crate) fn start(
@@ -121,6 +165,85 @@ pub(crate) fn start(
     crate::local_pty::spawn(output, sessions, local, command, &profile.id)
 }
 
+pub(crate) fn start_x11(
+    output: OutputChannel,
+    store: crate::storage::Store,
+    sessions: TerminalSessions,
+    request: TerminalRequest,
+    operation_id: Option<&str>,
+) -> Result<TerminalStarted, String> {
+    let operation = crate::ssh::begin_operation(operation_id);
+    let cancel = operation.as_ref().map(|operation| operation.cancellation());
+    let result = crate::ssh::ensure_not_cancelled(cancel.as_ref()).and_then(|()| {
+        let started = start_x11_pty(output, store, sessions.clone(), request, cancel.as_ref())?;
+        if let Err(error) = crate::ssh::ensure_not_cancelled(cancel.as_ref()) {
+            let _ = crate::terminal::close(&sessions, &started.session_id);
+            return Err(error);
+        }
+        Ok(started)
+    });
+    crate::ssh::finish_operation(operation);
+    result
+}
+
+fn start_x11_pty(
+    output: OutputChannel,
+    store: crate::storage::Store,
+    sessions: TerminalSessions,
+    request: TerminalRequest,
+    cancel: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Result<TerminalStarted, String> {
+    if crate::appimage::host_var("DISPLAY").is_none_or(|display| display.is_empty()) {
+        return Err("Start a local X server before opening an X11 shell. On macOS, use XQuartz.".into());
+    }
+    let profile = store.get_server(&request.server_id)?;
+    let mut launch = if let Some(reference) = &profile.open_ssh {
+        command(reference, request.command.as_deref())?
+    } else {
+        if profile.jump_host_id.is_some() {
+            return Err("Use an OpenSSH alias with ProxyJump for X11 through a jump host.".into());
+        }
+        let host = profile.host.trim().trim_start_matches('[').trim_end_matches(']');
+        if host.is_empty() || host.starts_with('-') || host.chars().any(|value| value.is_control() || value.is_whitespace()) {
+            return Err("Enter a valid X11 SSH hostname".into());
+        }
+        let mut launch = CommandBuilder::new("/usr/bin/ssh");
+        launch.args(["-F", "/dev/null", "-p", &profile.port.to_string(), "-l", &profile.username]);
+        if let Some(path) = profile.key_path.as_deref() {
+            launch.args(["-i", &key_path(path)?]);
+            launch.arg("-oIdentitiesOnly=yes");
+        }
+        if let Some(identity_id) = &profile.identity_id {
+            let identity = store.resolve_identity(identity_id)?;
+            let socket = crate::identities::agent_socket(&identity.reference)?;
+            let socket = socket.to_str().filter(|value| !value.chars().any(|character| {
+                character.is_control() || matches!(character, '"' | '\\' | '$' | '%')
+            })).ok_or("The SSH agent socket path cannot be used with OpenSSH")?;
+            launch.arg(format!("-oIdentityAgent=\"{socket}\""));
+        }
+        launch.args(["--", host]);
+        if let Some(remote) = request.command.as_deref() { launch.arg(remote); }
+        crate::appimage::apply(&mut launch);
+        if let Some(home) = dirs::home_dir() { launch.cwd(home); }
+        launch
+    };
+    // Independent OpenSSH process: Xauth and untrusted forwarding belong to this session.
+    let at = launch.get_argv().iter().position(|arg| arg == "--").unwrap();
+    launch.get_argv_mut().splice(at..at, [
+        "-X".into(), "-oForwardX11Trusted=no".into(), "-oControlMaster=no".into(), "-oControlPath=none".into(),
+    ]);
+    crate::ssh::ensure_not_cancelled(cancel)?;
+    crate::local_pty::spawn(output, sessions, LocalTerminalRequest {
+        session_id: request.session_id,
+        cols: request.cols,
+        rows: request.rows,
+        cwd: None,
+        command: None,
+        env: Default::default(),
+        shell_integration: Some("none".into()),
+    }, launch, &profile.id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +276,7 @@ mod tests {
                 share_connection: true,
                 alias: "qa".into(),
                 config_path: Some(config.to_string_lossy().into()),
+                ..OpenSshConfig::default()
             }))
             .unwrap();
         let operation = uuid::Uuid::new_v4().to_string();
@@ -185,6 +309,7 @@ mod tests {
             share_connection: true,
             alias: "qa;echo${IFS}literal".into(),
             config_path: Some(path.to_string_lossy().into()),
+            ..OpenSshConfig::default()
         };
         let built = super::command(&reference, None).unwrap();
         let args: Vec<_> = built
@@ -207,6 +332,7 @@ mod tests {
                 share_connection: true,
                 alias: "qa".into(),
                 config_path: None,
+                ..OpenSshConfig::default()
             },
             None,
         )
@@ -221,6 +347,7 @@ mod tests {
                 share_connection: true,
                 alias: "qa".into(),
                 config_path: Some("none".into()),
+                ..OpenSshConfig::default()
             },
             None,
         )
@@ -245,20 +372,23 @@ mod tests {
             assert!(validate_reference(&OpenSshConfig {
                 share_connection: true,
                 alias: alias.into(),
-                config_path: None
+                config_path: None,
+                ..OpenSshConfig::default()
             })
             .is_err());
         }
         assert!(validate_reference(&OpenSshConfig {
             share_connection: true,
             alias: "qa".into(),
-            config_path: Some("relative/config".into())
+            config_path: Some("relative/config".into()),
+            ..OpenSshConfig::default()
         })
         .is_err());
         assert!(validate_reference(&OpenSshConfig {
             share_connection: true,
             alias: "qa".into(),
-            config_path: Some("/nonexistent/ternway-config".into())
+            config_path: Some("/nonexistent/ternway-config".into()),
+            ..OpenSshConfig::default()
         })
         .is_err());
     }
@@ -283,6 +413,7 @@ mod tests {
             share_connection: true,
             alias: "qa".into(),
             config_path: Some(config.to_string_lossy().into()),
+            ..OpenSshConfig::default()
         };
         let store = Store::open(&directory.join("db"), &directory.join("vault")).unwrap();
         assert!(!crate::ssh_config::read(&config).unwrap().is_empty());

@@ -18,15 +18,44 @@ test("remote layouts preserve profile references and labels without credentials"
   assert.equal(layout.activeWorkspace, "remote");
 });
 
+test("saved tmux panes retain a remote session name and discard executable fields", () => {
+  const saved = group();
+  Object.assign(saved.panes.a, { tmuxSession: "my 'session'", command: "must-not-run" });
+  const input = {
+    version: 2, groups: [{ ...saved, workspace: "remote" }],
+    workspaces: [{ id: "remote", serverId: "profile-id" }],
+  };
+  const pane = parseSavedLayout(input).groups[0].panes.a;
+  assert.equal(pane.tmuxSession, "my 'session'");
+  assert.equal("command" in pane, false);
+  assert.throws(() => parseSavedLayout({ ...input, groups: [saved] }), /tmux/);
+  Object.assign(saved.panes.a, { tmuxSession: "first\nsecond" });
+  assert.throws(() => parseSavedLayout(input), /tmux/);
+});
+
 test("invalid, oversized and ambiguous layout trees are rejected before restoration", () => {
   const bad = (root: unknown) => ({ version: 1, groups: [{ ...group(), root }] });
   for (const root of [null, { kind: "unknown" }, { kind: "split", direction: "right", ratio: NaN }, { kind: "split", direction: "down", ratio: .5, first: group().root, second: group().root }]) assert.throws(() => parseSavedLayout(bad(root)));
   let deep: unknown = group().root;
   for (let n = 0; n < 14; n++) deep = { kind: "split", direction: "right", ratio: .5, first: deep, second: { kind: "leaf", terminalId: `b${n}` } };
   assert.throws(() => parseSavedLayout(bad(deep)), /deep/);
-  assert.throws(() => parseSavedLayout({ version: 3, groups: [] }));
+  assert.throws(() => parseSavedLayout({ version: 4, groups: [] }));
   assert.throws(() => parseSavedLayout({ version: 1, groups: Array.from({ length: 129 }, group) }));
   assert.throws(() => parseSavedLayout({ version: 2, groups: [{ ...group(), workspace: "missing" }] }));
+});
+
+test("multi-host layouts keep each pane's destination and reject it in older layouts", () => {
+  const saved = group();
+  Object.assign(saved.panes.a, { serverId: "secondary", command: "must-not-run" });
+  const input = {
+    groups: [{ ...saved, workspace: "remote" }],
+    workspaces: [{ id: "remote", serverId: "primary" }],
+  };
+  const layout = parseSavedLayout({ ...input, version: 3 });
+  assert.equal(layout.version, 3);
+  assert.equal(layout.groups[0].panes.a.serverId, "secondary");
+  assert.equal("command" in layout.groups[0].panes.a, false);
+  assert.throws(() => parseSavedLayout({ ...input, version: 2 }), /pane host/);
 });
 
 

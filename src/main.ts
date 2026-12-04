@@ -11,8 +11,11 @@ import { installThemePreview } from "./app/theme-picker";
 import { freezeShutdown, releaseShutdown, shutdownFrozen } from "./app/shutdown-freeze";
 import { closeTransferQueue, refreshTransferQueue, syncDrawerProgress } from "./app/transfer-queue";
 import { flushRemoteEdits } from "./app/terminal";
+import { confirmCloseFileEditors } from "./app/file-editor";
+import { installFilePaneDrag } from "./app/file-panes";
 import { installCredentialPrivacy } from "./app/credential-privacy";
 import { installWindowEvents } from "./app/window-events";
+import { isSettingsShortcut, runNativeMenu } from "./app/native-menu";
 import { confirmTerminalClose } from "./app/terminal-close";
 import { cancelCurrentOperation, cancelCurrentTransfer, setError } from "./app/session";
 import { watchSharedSsh } from "./app/shared-ssh";
@@ -40,7 +43,7 @@ import { loadTerminalConfig, persistWorkspaceSetting } from "./app/terminal-conf
 import { installTabStripHandlers } from "./app/terminal-tabs";
 import { closeTerminalGroup, closeTerminalGroups, dropOnPane, focusPane, installDockDivider, moveTab, paneAt, renameTab, restoreSession, runTerminalAction, type SavedSession } from "./app/terminal";
 import { dismissTransferToast, setInterfaceScale, showToast, stepInterfaceScale, syncTransferToast } from "./app/toasts";
-import { refreshSnapshot, selectLocalWorkspace, selectWorkspaceTab, closeWorkspaceTab, closeWorkspaceTabs } from "./app/workspace";
+import { refreshSnapshot, selectLocalWorkspace, selectWorkspaceTab, closeWorkspaceTab, closeWorkspaceTabs, showWorkspaceHome } from "./app/workspace";
 import { saveSession, sessionSavingEnabled } from "./app/session-save";
 import { confirm } from "./app/modals";
 import "./styles.css";
@@ -64,6 +67,9 @@ async function prepareQuit(token: string, restart = false): Promise<void> {
   if (!await confirmTerminalClose(state.terminalTabs, restart ? "Restart Ternway" : "Quit Ternway", "quit")) {
     await invoke("acknowledge_quit", { token, ready: false }); return;
   }
+  if (!await confirmCloseFileEditors(restart ? "Restart Ternway" : "Quit Ternway")) {
+    await invoke("acknowledge_quit", { token, ready: false }); return;
+  }
   freezeShutdown(token, restart);
   if (!await flushRemoteEdits(state.terminalTabs)) { await invoke("acknowledge_quit", { token, ready: false }); return; }
   cancelCurrentOperation();
@@ -81,9 +87,7 @@ async function installEventListeners(): Promise<void> {
   await installCredentialPrivacy();
   state.terminalUnlisteners.push(...await installWindowEvents(appWindow.label, {
     quit: (token, restart) => { void prepareQuit(token, restart); },
-    about: () => { void runAction("show-about"); },
-    settings: openSettingsFromWindow,
-    updates: () => { void runAction("check-updates"); },
+    menu: id => { void runNativeMenu(id); },
   }, listen));
   if (!quickMode) state.terminalUnlisteners.push(await listen("library-profiles-changed", () => { void refreshLibraryProfiles().catch(setError); }));
   state.terminalUnlisteners.push(await listen("library-changed", () => { void refreshConnectionLibrary().catch(setError); }));
@@ -156,10 +160,6 @@ function fileDropTarget(position: { x: number; y: number }): Element | null {
   return document.elementFromPoint(position.x / window.devicePixelRatio, position.y / window.devicePixelRatio)?.closest("[data-file-drop]") ?? null;
 }
 
-function openSettingsFromWindow(): void {
-  if (!quickMode && !state.loading && !state.modal && !state.appDialogPrompt) void runAction("credential-settings");
-}
-
 if (!quickMode) installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError });
 const openTabMenu = installWorkspaceMenus(root, button => itemsForTabActions(root, button) ?? renderRowMenu(button));
 const selectTerminalTab = (id: string) => {
@@ -176,6 +176,7 @@ installTabNavigation(root, "workspace", { select: selectWorkspaceTab, close: clo
 installTabNavigation(root, "terminal", { select: selectTerminalTab, close: closeTerminalGroup, rename: renameTab });
 installTabStripHandlers(root, { closeTerminalGroup, moveTab, renameTab });
 installDockDivider();
+if (!quickMode) installFilePaneDrag();
 root.addEventListener("click", (event) => { void handleClick(event); });
 installThemePreview(root, () => state.terminalConfig.config.customThemes);
 root.addEventListener("toggle", (event) => {
@@ -202,12 +203,14 @@ window.addEventListener("contextmenu", (event) => { event.preventDefault(); }, {
 document.addEventListener("focusin", event => containModalFocus(root, event));
 window.addEventListener("keydown", (event) => {
   if (shutdownFrozen() && !(event.target instanceof Element && event.target.closest(".shutdown-freeze"))) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+  if (state.modal === "desktop-screen" && !state.appDialogPrompt
+    && event.target instanceof Element && event.target.matches("[data-desktop-canvas]")) return;
   if (composingText(event)) return;
-  // WKWebView can deliver the shortcut to the focused terminal instead of the app menu.
-  if (platform === "macos" && !quickMode && event.metaKey && !event.shiftKey && !event.altKey && !event.ctrlKey && (event.code === "Comma" || event.key === ",")) {
+  // The webview can receive the shortcut before the app menu.
+  if (!quickMode && isSettingsShortcut(event, platform === "macos")) {
     event.preventDefault();
     event.stopPropagation();
-    openSettingsFromWindow();
+    void runNativeMenu("menu-settings");
     return;
   }
   // This listener runs in capture phase, before the picker's key handler.
@@ -312,6 +315,7 @@ function startSessionSaving(): void {
   void appWindow.onCloseRequested(async event => {
     if (shutdownFrozen()) { event.preventDefault(); return; }
     if (!await confirmTerminalClose(state.terminalTabs, "Close window", "window")) { event.preventDefault(); return; }
+    if (!await confirmCloseFileEditors("Close window")) { event.preventDefault(); return; }
     if (!await flushRemoteEdits(state.terminalTabs)) { event.preventDefault(); return; }
     cancelCurrentOperation();
     cancelCurrentTransfer();
@@ -341,7 +345,12 @@ async function bootstrap(): Promise<void> {
     if (!quickMode) await invoke("set_window_restore", { enabled: sessionSavingEnabled() });
     await Promise.all(["400", "700"].map((weight) => document.fonts.load(`${weight} 16px "JetBrains Mono"`))).catch(() => undefined);
     const restored = !quickMode && await restoreSavedSession();
-    if (restored) render(); else await selectLocalWorkspace();
+    if (restored && state.activeWorkspaceTabId) render();
+    else if (quickMode) await selectLocalWorkspace();
+    else {
+      if (!restored) state.localWorkspaceOpen = false;
+      await showWorkspaceHome("hosts", false);
+    }
     if (!quickMode) {
       startSessionSaving();
       void refreshTransferQueue().catch(error => showToast(errorText(error), "info"));

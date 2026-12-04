@@ -1,9 +1,9 @@
 import type { PaneNode } from "./panes";
 
-export interface SavedPane { cwd?: string; profile?: string; snapshot?: string }
+export interface SavedPane { cwd?: string; profile?: string; snapshot?: string; serverId?: string; transport?: "mosh" | "x11"; tmuxSession?: string }
 export interface SavedGroup { workspace?: string; title: string; customTitle?: boolean; root: PaneNode; focusedId: string; panes: Record<string, SavedPane> }
 export interface SavedSession {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   activeGroup: number;
   activeWorkspace?: string;
   localOpen?: boolean;
@@ -16,9 +16,9 @@ function text(value: unknown, max: number): value is string { return typeof valu
 /** Treat saved files as data, with bounded trees and no command/input fields. */
 export function parseSavedLayout(value: unknown): SavedSession {
   const input = value as SavedSession | null;
-  if (!input || ![1, 2].includes(input.version) || !Array.isArray(input.groups) || input.groups.length > 128) throw new Error("Unsupported or invalid workspace layout");
+  if (!input || ![1, 2, 3].includes(input.version) || !Array.isArray(input.groups) || input.groups.length > 128) throw new Error("Unsupported or invalid workspace layout");
   const workspaceIds = new Set(["local"]);
-  const workspaces = input.version === 2 ? input.workspaces ?? [] : [];
+  const workspaces = input.version !== 1 ? input.workspaces ?? [] : [];
   if (!Array.isArray(workspaces) || workspaces.length > 128) throw new Error("Too many saved workspaces");
   const safeWorkspaces = workspaces.map(item => {
     if (!item || !text(item.id, 128) || !item.id || workspaceIds.has(item.id) || !text(item.serverId, 128) || !item.serverId || item.label !== undefined && !text(item.label, 200)) throw new Error("Invalid workspace reference");
@@ -45,11 +45,17 @@ export function parseSavedLayout(value: unknown): SavedSession {
     for (const id of ids) {
       const pane = Object.hasOwn(group.panes, id) ? group.panes[id] : {};
       if (!pane || typeof pane !== "object" || pane.cwd !== undefined && !text(pane.cwd, 32768) || pane.profile !== undefined && !text(pane.profile, 200) || pane.snapshot !== undefined && !text(pane.snapshot, 1_000_000)) throw new Error("Invalid saved pane contents");
-      panes[id] = { cwd: pane.cwd, profile: pane.profile, snapshot: pane.snapshot };
+      if (pane.serverId !== undefined && (input.version !== 3 || workspace === "local" || !text(pane.serverId, 128) || !pane.serverId || pane.serverId === "local")) throw new Error("Invalid saved pane host");
+      if (pane.transport !== undefined && ((!["mosh", "x11"].includes(pane.transport)) || workspace === "local")) throw new Error("Invalid terminal transport");
+      if (pane.tmuxSession !== undefined && (!text(pane.tmuxSession, 256) || !pane.tmuxSession
+        || /\p{Cc}/u.test(pane.tmuxSession) || workspace === "local" || pane.transport)) throw new Error("Invalid tmux session");
+      panes[id] = { cwd: pane.cwd, profile: pane.profile, snapshot: pane.snapshot,
+        ...(pane.serverId ? { serverId: pane.serverId } : {}), ...(pane.transport ? { transport: pane.transport } : {}),
+        ...(pane.tmuxSession ? { tmuxSession: pane.tmuxSession } : {}) };
     }
     return { workspace, title: group.title, customTitle: group.customTitle === true, root, focusedId: ids.has(group.focusedId) ? group.focusedId : [...ids][0], panes };
   });
   const localOpen = input.localOpen !== false;
   if (!localOpen && groups.some(group => group.workspace === "local")) throw new Error("Closed local workspace contains saved panes");
-  return { version: 2, localOpen, activeGroup: Number.isSafeInteger(input.activeGroup) && input.activeGroup >= 0 ? input.activeGroup : 0, activeWorkspace: workspaceIds.has(input.activeWorkspace ?? "") && (localOpen || input.activeWorkspace !== "local") ? input.activeWorkspace : localOpen ? "local" : safeWorkspaces[0]?.id, workspaces: safeWorkspaces, groups };
+  return { version: input.version === 3 ? 3 : 2, localOpen, activeGroup: Number.isSafeInteger(input.activeGroup) && input.activeGroup >= 0 ? input.activeGroup : 0, activeWorkspace: workspaceIds.has(input.activeWorkspace ?? "") && (localOpen || input.activeWorkspace !== "local") ? input.activeWorkspace : localOpen ? "local" : safeWorkspaces[0]?.id, workspaces: safeWorkspaces, groups };
 }

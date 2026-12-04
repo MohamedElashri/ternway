@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ServiceShortcut, ServiceShortcutEntry } from "../../types";
 import { errorText, OperationCancelledError } from "../command-client";
+import { openDesktopScreen } from "../desktop-screen";
 import { confirm } from "../modals";
 import { render } from "../render";
 import { cancelCurrentOperation, invokeCommand } from "../session";
@@ -147,14 +148,14 @@ export async function runServiceShortcut(action: "open" | "stop" | "delete", id:
 
 export async function launchSavedService(serverId: string, id: string, scheme?: ServiceShortcut["scheme"], current = () => true): Promise<void> {
   const args = { serverId, id };
-  if (!scheme) {
-    const item = (await invokeCommand<ServiceShortcutEntry[]>("get_service_shortcuts", { serverId })).find(entry => entry.id === id);
-    if (!item) throw new Error("The saved service shortcut no longer exists.");
-    scheme = item.scheme;
-  }
-  if (desktopProtocol(scheme)) {
-    await invokeCommand("open_desktop_shortcut", args);
+  const cached = state.shortcutDialog?.serverId === serverId ? state.shortcutDialog.items?.find(entry => entry.id === id) : undefined;
+  const item = cached ?? (!scheme || desktopProtocol(scheme)
+    ? (await invokeCommand<ServiceShortcutEntry[]>("get_service_shortcuts", { serverId })).find(entry => entry.id === id) : undefined);
+  if (!scheme && !item) throw new Error("The saved service shortcut no longer exists.");
+  if (item?.scheme === "vnc" || item?.scheme === "rdp") {
+    if (current()) openDesktopScreen(serverId, item.targetHost, item.targetPort, item.scheme);
   } else {
+    if (scheme && desktopProtocol(scheme)) throw new Error("The saved desktop shortcut no longer exists.");
     const url = await invokeCommand<string>("open_service_shortcut", args);
     if (current()) await openUrl(url);
   }

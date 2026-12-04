@@ -312,6 +312,7 @@ fn import_peers(
                 share_connection: true,
                 alias: target,
                 config_path: None,
+                ..OpenSshConfig::default()
             }),
             identity_id: None,
             password_reference: None,

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { DEFAULT_THEME, parseConfig, terminalTheme } from "../src/app/config.ts";
+import { preferredSystemTheme } from "../src/app/interface-preferences.ts";
 import { THEME_PRESETS, THEME_STORAGE_KEY, applyThemeTokens, findTheme, namedTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset } from "../src/app/theme-presets.ts";
 import { installThemePreview, renderThemePicker, showThemePickerMode, syncThemePicker } from "../src/app/theme-picker.ts";
 
@@ -13,18 +14,53 @@ const store = (entries: Record<string,string> = {}) => {
   const values = new Map(Object.entries(entries));
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key,value); } };
 };
+const read = (key: string, value: string) => ({ key, value, file: "config", line: 1 });
 
-test("Ternway Dark and Light are the defaults and retain the original terminal palettes", () => {
+test("Ternway Dark and Light use the Graphite and Daylight palettes", () => {
   assert.equal(restoredTheme(store()).id, "ternway-dark");
-  assert.equal(restoredTheme(store({"ternway-theme":"light"})).id, "ternway-light");
-  assert.equal(DEFAULT_THEME.background, "#0d1117");
-  assert.equal(DEFAULT_THEME.foreground, "#e6edf3");
+  assert.equal(DEFAULT_THEME.background, "#0a0a0b");
+  assert.equal(DEFAULT_THEME.foreground, "#d6d1c4");
   assert.equal(themePreset("github-light").terminal.background, "#ffffff");
   assert.equal(themePreset("github-dark").terminal.red, "#ff7b72");
   assert.equal(namedTheme("GitHub Dark")?.id, "github-dark");
-  assert.deepEqual(themePreset("ternway-dark").terminal, themePreset("github-dark").terminal);
-  assert.deepEqual(themePreset("ternway-light").terminal, themePreset("github-light").terminal);
+  for (const [id, canvas, foreground, background] of [
+    ["ternway-dark", "#0f1115", "#e9e7e2", "#0a0a0b"],
+    ["ternway-light", "#f5f6f8", "#15171c", "#f5f5f5"],
+  ]) {
+    const preset = themePreset(id);
+    assert.equal(preset.chrome.canvas, canvas);
+    assert.equal(preset.chrome.ink, foreground);
+    assert.equal(preset.chrome.accent, "#ff7a1a");
+    assert.equal(preset.terminal.background, background);
+    assert.equal(preset.terminal.cursor, "#ff7a1a");
+    assert.ok(contrast(preset.chrome["accent-strong"], canvas) >= 4.5);
+  }
   assert.equal(findTheme("unknown"), undefined);
+});
+
+test("saved default selections pick up the new palettes across manual and system mode", () => {
+  const systemDefault = parseConfig([read("app-theme", "system")]).config;
+  const systemSaved = parseConfig([
+    read("app-theme", "system"), read("app-theme-light", "ternway-light"), read("app-theme-dark", "ternway-dark"),
+  ]).config;
+  for (const [mode, background] of [["light", "#f5f5f5"], ["dark", "#0a0a0b"]]) {
+    const id = `ternway-${mode}`;
+    const manual = parseConfig([read("app-theme", id)]).config;
+    assert.equal(manual.appTheme, id);
+    const presets = [
+      themePreset(manual.appTheme),
+      restoredTheme(store({ [THEME_STORAGE_KEY]: id })),
+      restoredTheme(store({ "ternway-theme": mode })),
+      themePreset(preferredSystemTheme(systemDefault, mode === "dark")),
+      themePreset(preferredSystemTheme(systemSaved, mode === "dark")),
+    ];
+    for (const preset of presets) {
+      assert.equal(preset.id, id);
+      assert.equal(preset.terminal.background, background);
+    }
+  }
+  const systemCustom = parseConfig([read("app-theme", "system"), read("app-theme-light", "github-light")]).config;
+  assert.equal(preferredSystemTheme(systemCustom, false), "github-light");
 });
 
 test("all light ANSI colors remain legible on the default terminal background", () => {
@@ -105,7 +141,6 @@ test("picker previews presets from one mode at a time without changing the appli
 
 test("custom palettes validate colors and inherit their preset before terminal overrides", () => {
   const value = JSON.stringify({ base: "catppuccin-latte", colors: { accent: "#663399", background: "#ffffff", red: "#aa2222", shadow: "ignored" } });
-  const read = (key: string, value: string) => ({ key, value, file: "config", line: 1 });
   const { config, errors } = parseConfig([read("app-theme-light", "custom-light"), read("app-custom-theme-light", value)]);
   assert.deepEqual(errors, []);
   assert.equal(config.appThemeLight, "custom-light");

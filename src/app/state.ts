@@ -3,6 +3,7 @@ import type { DirectoryHistory } from "./directory-history";
 import type { SettingsPage } from "./settings-pages";
 import type { AppearancePage, CustomThemeEditor } from "./appearance-view";
 import type { ScriptRun } from "./saved-scripts";
+import { initialHostsView, type HostsView } from "./workspace-home";
 
 import { restoredTheme, themePreset } from "./theme-presets";
 import { type UnlistenFn } from "@tauri-apps/api/event";
@@ -27,7 +28,7 @@ export const LOCAL_SERVER_ID = "local";
 export const isLocalWorkspace = (): boolean => state.activeWorkspaceTabId === LOCAL_WORKSPACE_ID;
 
 /** A server's terminals docked beside its other views (Files, Logs, …). */
-export interface TerminalDock { open: boolean; position: "right" | "bottom"; ratio: number }
+export interface TerminalDock { open: boolean; position: "right" | "bottom"; ratio: number; terminalFirst?: boolean }
 export const terminalDocks = new Map<string, TerminalDock>();
 export const activeDock = (): TerminalDock | undefined =>
   state.activeWorkspaceTabId && !isLocalWorkspace() ? terminalDocks.get(state.activeWorkspaceTabId) : undefined;
@@ -68,6 +69,9 @@ export class AppState {
   openServerTabs: WorkspaceTab[] = [];
   sidebarCopyPlacement: { sourceId: string; copyId: string } | null = null;
   activeView: View = "terminal";
+  hostsView: HostsView = { ...initialHostsView };
+  libraryPage: "hosts" | "keys" | "forwarding" | "snippets" | "monitor" = "hosts";
+  libraryTunnelsLoading = false;
   serverQuery = "";
   connectionFilter: "all" | "active" | "favorites" = "all";
   folderMenuPath: string | null = null;
@@ -158,9 +162,6 @@ export class AppState {
   remoteFiles: RemoteFile[] = [];
   showHidden = false;
   remoteFileSearch = "";
-  editorPath = "";
-  editorContent = "";
-  editorDirty = false;
   transfer: TransferProgress | null = null;
   transferDismissTimer: number | undefined;
   refreshTimer: number | undefined;
@@ -181,6 +182,7 @@ export const state = new AppState();
 export const serverTabViews = new Map<string, View>();
 export const connectedServerIds = new Set<string>();
 export const dashboardSnapshots = new Map<string, DashboardState>();
+export const hostHealth = new Map<string, { memory?: number; disk?: number }>();
 export const activeTerminalTabByWorkspace = new Map<string, string>();
 export const directoryHistories = new Map<string, DirectoryHistory>();
 export const terminalSurfaces = new Map<string, TerminalSurface>();

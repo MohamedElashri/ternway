@@ -50,7 +50,7 @@ export interface ServerProfile {
   username: string;
   port: number;
   authMethod: AuthMethod;
-  openSsh?: { alias: string; configPath?: string; shareConnection?: boolean };
+  openSsh?: { alias: string; configPath?: string; shareConnection?: boolean; identityPath?: string; certificatePath?: string; forwardAgent?: boolean };
   identityId?: string;
   passwordReference?: { provider: "onePassword" | "bitwarden"; reference: string };
   keyPath?: string;
@@ -392,6 +392,9 @@ export interface TerminalTab {
   paneTitle?: string;
   /** A local editor pane editing a remote file (src-tauri/src/remote_edit.rs). */
   remoteEditId?: string;
+  toolSession?: boolean;
+  transport?: "mosh" | "x11";
+  tmuxSession?: string;
   sessionId?: string;
   title: string;
   command?: string;

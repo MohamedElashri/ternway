@@ -26,6 +26,11 @@ forwarding and multiplexing, subject to the installed client's capabilities.
 See the [OpenSSH client manual](https://man.openbsd.org/ssh) and
 [configuration reference](https://man.openbsd.org/ssh_config).
 
+Under **Keys, certificates and agent forwarding** in the connection editor, you can
+choose an identity file, add a user certificate or override agent forwarding for this
+profile. Blank fields use the original OpenSSH configuration. After changing an override,
+reconnect to open a new authenticated transport.
+
 | Behavior | OpenSSH config connection | Managed connection |
 | --- | --- | --- |
 | Configuration | Live alias/file reference | Copies supported settings |
