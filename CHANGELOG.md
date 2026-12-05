@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.1 - 2026-12-05
+
+- Collapse and resize the connection list. Host actions open next to the selected card.
+- Reorganize Terminal settings and import Ghostty preferences into Ternway's own configuration.
+- Speed up host and file searches, file listings, and Server Monitor. Reduce idle remote desktop polling.
+- Refresh the app icon, add a README screenshot gallery, and simplify the developer guide and license credits.
+
 ## 0.8.0 - 2026-12-04
 
 - Refresh Hosts and the workspace with native menus, visible Preferences, and new light and dark defaults that also apply on upgrade.

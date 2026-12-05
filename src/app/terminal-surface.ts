@@ -25,6 +25,7 @@ export interface TerminalSurfaceOptions {
   onClipboard?: (request: { read: boolean; selection: string; text?: string }) => void;
 }
 interface SearchResult { resultIndex: number; resultCount: number; error?: string }
+const decoder = new TextDecoder();
 
 /** One native terminal per pane. The host stays outside the re-rendered application tree. */
 export class TerminalSurface {
@@ -47,6 +48,8 @@ export class TerminalSurface {
   private pixelsPerScrollRow = 20;
   private paintedScrollbarHeight = 0;
   private paintedWidth = 0;
+  private cursorAppearance = "";
+  private gutterAppearance = "";
   private scrollTarget: number | undefined;
   private selectionStart: [number, number] | undefined;
   private nativeButton: number | undefined;
@@ -218,17 +221,19 @@ export class TerminalSurface {
   private receive(message: ArrayBuffer): void {
     if (this.disposed) return;
     const bytes = new Uint8Array(message);
-    if (bytes[0] === 1) { this.options.onClosed(new TextDecoder().decode(bytes.subarray(1))); return; }
+    if (bytes[0] === 1) { this.options.onClosed(decoder.decode(bytes.subarray(1))); return; }
     if (bytes[0] === 3) {
-      const packet = JSON.parse(new TextDecoder().decode(bytes.subarray(1))) as GhosttyFrame;
+      const packet = JSON.parse(decoder.decode(bytes.subarray(1))) as GhosttyFrame;
       if (this.frame) { this.frame.bracketedPaste = packet.bracketedPaste; this.frame.mouse = packet.mouse; this.frame.alternate = packet.alternate; }
       this.consumeEffects(packet); return;
     }
     if (bytes[0] !== 2) return;
-    const patch = JSON.parse(new TextDecoder().decode(bytes.subarray(1))) as Omit<GhosttyFrame, "lines"> & { lines: (GhosttyFrame["lines"][number] | null)[] };
+    const patch = JSON.parse(decoder.decode(bytes.subarray(1))) as Omit<GhosttyFrame, "lines"> & { lines: (GhosttyFrame["lines"][number] | null)[] };
     const frame: GhosttyFrame = { ...patch, lines: patch.lines.map((row, index) => row ?? this.frame?.lines[index] ?? []) };
-    const visible = new Set(frame.images.map(image => image.key));
-    for (const key of this.images.keys()) if (!visible.has(key)) this.images.delete(key);
+    if (this.images.size) {
+      const visible = new Set(frame.images.map(image => image.key));
+      for (const key of this.images.keys()) if (!visible.has(key)) this.images.delete(key);
+    }
     for (const image of frame.images) {
       if (!image.data) continue;
       const raw = atob(image.data);
@@ -286,26 +291,55 @@ export class TerminalSurface {
   }
   private paint(): void {
     const frame = this.frame; if (!frame || this.disposed || this.host.hidden) return;
+    const scrollbarHeight = this.scrollbar.clientHeight;
+    const scrollTop = this.scrollbar.scrollTop;
+    this.paintedScrollbarHeight = scrollbarHeight;
+    this.paintedWidth = this.host.clientWidth;
     const paintRows = this.paintState.changedRows(frame, JSON.stringify([this.appearance.fontFamily, this.fontSize, this.cellWidth, this.cellHeight, window.devicePixelRatio || 1, this.appearance.theme.selectionBackground, this.appearance.theme.selectionForeground, this.appearance.adjustUnderlinePosition]), this.highlights);
     if (!paintRows || paintRows.size) drawGhostty(this.canvas, frame, this.appearance.fontFamily, this.fontSize, this.cellWidth, this.cellHeight, this.appearance.theme.selectionBackground ?? "#264f78", this.images, this.highlights, this.appearance.theme.selectionForeground, this.appearance.adjustUnderlinePosition ?? 0, paintRows);
     syncTerminalRows(this.accessible, frame.lines);
-    const scroll = scrollbarMetrics(frame.total, frame.rows, this.cellHeight, this.scrollbar.clientHeight);
+    const scroll = scrollbarMetrics(frame.total, frame.rows, this.cellHeight, scrollbarHeight);
     this.pixelsPerScrollRow = scroll.pixelsPerRow;
-    this.scrollHeight.style.height = `${scroll.height}px`;
+    const height = `${scroll.height}px`;
+    if (this.scrollHeight.style.height !== height) this.scrollHeight.style.height = height;
     this.programmaticScrollTop = frame.offset * scroll.pixelsPerRow;
-    this.scrollbar.scrollTop = this.programmaticScrollTop;
-    this.paintedScrollbarHeight = this.scrollbar.clientHeight;
-    this.paintedWidth = this.host.clientWidth;
+    if (Math.abs(scrollTop - this.programmaticScrollTop) >= 1) this.scrollbar.scrollTop = this.programmaticScrollTop;
     const cursor = frame.cursor;
-    this.cursor.hidden = !cursor.visible || cursor.x === null || cursor.y === null;
-    this.cursor.className = `ghostty-cursor ${cursor.style.toLowerCase()}${cursor.blink ? " blinking" : ""}`;
-    Object.assign(this.cursor.style, { left: `${10 + (cursor.x ?? 0) * this.cellWidth}px`, top: `${(cursor.y ?? 0) * this.cellHeight}px`, width: `${this.cellWidth}px`, height: `${this.cellHeight}px`, color: cursor.color });
-    Object.assign(this.input.style, { left: this.cursor.style.left, top: this.cursor.style.top, width: `${this.cellWidth}px`, height: `${this.cellHeight}px` });
-    this.gutter.replaceChildren(...frame.marks.filter(mark => mark.exitCode !== null && mark.row >= frame.offset && mark.row < frame.offset + frame.rows).map(mark => {
-      const dot = document.createElement("div"); dot.className = `ghostty-command-mark ${mark.exitCode ? "failed" : "succeeded"}`;
-      dot.style.top = `${(mark.row - frame.offset) * this.cellHeight}px`; dot.title = `Exit ${mark.exitCode}`; return dot;
+    const cursorAppearance = JSON.stringify([cursor, this.cellWidth, this.cellHeight]);
+    if (this.cursorAppearance !== cursorAppearance) {
+      this.cursorAppearance = cursorAppearance;
+      this.cursor.hidden = !cursor.visible || cursor.x === null || cursor.y === null;
+      this.cursor.className = `ghostty-cursor ${cursor.style.toLowerCase()}${cursor.blink ? " blinking" : ""}`;
+      const position = { left: `${10 + (cursor.x ?? 0) * this.cellWidth}px`, top: `${(cursor.y ?? 0) * this.cellHeight}px`, width: `${this.cellWidth}px`, height: `${this.cellHeight}px` };
+      Object.assign(this.cursor.style, position, { color: cursor.color });
+      Object.assign(this.input.style, position);
+    }
+    this.paintGutter(frame);
+  }
+  private paintGutter(frame: GhosttyFrame): void {
+    const marks: { top: number; exit?: number; color?: string }[] = [];
+    for (const mark of frame.marks) {
+      if (mark.exitCode === null || mark.row < frame.offset || mark.row >= frame.offset + frame.rows) continue;
+      marks.push({ top: (mark.row - frame.offset) * this.cellHeight, exit: mark.exitCode });
+    }
+    if (this.triggerMarks.size) frame.rowIds.forEach((id, row) => {
+      const color = this.triggerMarks.get(id);
+      if (color) marks.push({ top: row * this.cellHeight, color });
+    });
+    const appearance = JSON.stringify(marks);
+    if (this.gutterAppearance === appearance) return;
+    this.gutterAppearance = appearance;
+    this.gutter.replaceChildren(...marks.map(mark => {
+      const dot = document.createElement("div");
+      dot.className = "ghostty-command-mark";
+      dot.style.top = `${mark.top}px`;
+      if (mark.exit !== undefined) {
+        dot.classList.add(mark.exit ? "failed" : "succeeded");
+        dot.title = `Exit ${mark.exit}`;
+      }
+      if (mark.color) dot.style.background = mark.color;
+      return dot;
     }));
-    frame.rowIds.forEach((id, row) => { const color = this.triggerMarks.get(id); if (!color) return; const mark = document.createElement("div"); mark.className = "ghostty-command-mark"; mark.style.top = `${row * this.cellHeight}px`; mark.style.background = color; this.gutter.append(mark); });
   }
   private key(event: KeyboardEvent, release: boolean): void {
     if (event.defaultPrevented || event.isComposing || this.composing || event.key === "Process" || event.key === "Dead") return;

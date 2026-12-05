@@ -4,6 +4,7 @@ import { icon } from "../icons";
 import type { Page, RemoteFile } from "../types";
 import { DirectoryHistory } from "./directory-history";
 import { errorText, OperationCancelledError } from "./command-client";
+import { filterFileTable } from "./file-row-filter";
 import { escapeHtml, formatBytes, formatDate } from "./format";
 import { render } from "./render";
 import { enqueueTransfer, refreshTransferQueue, runQueue } from "./transfer-queue";
@@ -116,15 +117,23 @@ export async function chooseLocalFolder(): Promise<void> {
 
 function localRows(pane: LocalPane): string {
   const query = pane.query.trim().toLowerCase();
-  const files = pane.files.filter(file => file.name.toLowerCase().includes(query));
-  return files.map(file => {
+  let visible = 0;
+  const rows = pane.files.map(file => {
     const directory = file.kind === "directory";
     const label = escapeHtml(file.name);
+    const searchName = file.name.toLowerCase();
+    const matches = searchName.includes(query);
+    if (matches) visible++;
     const path = escapeHtml(file.path);
-    return `<tr${file.kind === "symlink" ? "" : ` draggable="true" data-file-drag="local" data-file-drag-path="${path}"`}><td>${selectionCheckbox("local", file, pane.selected.has(file.path))}</td>
+    return `<tr data-local-file-row="${escapeHtml(searchName)}"${matches ? "" : " hidden"}${file.kind === "symlink" ? "" : ` draggable="true" data-file-drag="local" data-file-drag-path="${path}"`}><td>${selectionCheckbox("local", file, pane.selected.has(file.path))}</td>
       <td>${directory ? `<button type="button" class="file-name-button directory" data-action="local-folder" data-path="${path}">${icon("folder")}<strong>${label}</strong></button>` : `<span class="local-file-name">${icon("file")}<strong>${label}</strong></span>`}</td>
       <td class="table-number muted-text">${directory ? "—" : formatBytes(file.sizeBytes)}</td><td class="muted-text">${formatDate(file.modifiedAt)}</td></tr>`;
-  }).join("") || `<tr><td colspan="4" class="empty-table">${pane.loading ? "Loading…" : query ? "No matching files." : pane.path ? "This folder is empty." : "Choose a local folder."}</td></tr>`;
+  }).join("");
+  return `${rows}<tr data-local-file-empty${visible ? " hidden" : ""}><td colspan="4" class="empty-table">${localEmptyMessage(pane, query)}</td></tr>`;
+}
+
+function localEmptyMessage(pane: LocalPane, query: string): string {
+  return pane.loading ? "Loading…" : query ? "No matching files." : pane.path ? "This folder is empty." : "Choose a local folder.";
 }
 
 function selectionCheckbox(side: "local" | "remote", file: RemoteFile, checked: boolean): string {
@@ -189,8 +198,12 @@ export function filterLocalFiles(query: string): void {
   const pane = active();
   if (!pane) return;
   pane.query = query;
-  const rows = root.querySelector("[data-local-file-rows]");
-  if (rows) rows.innerHTML = localRows(pane);
+  const empty = root.querySelector<HTMLTableRowElement>("[data-local-file-empty]");
+  if (!empty) return;
+  const normalized = query.trim().toLowerCase();
+  filterFileTable(empty, "data-local-file-row", normalized);
+  const message = localEmptyMessage(pane, normalized);
+  if (empty.cells[0].textContent !== message) empty.cells[0].textContent = message;
 }
 
 export async function showHiddenLocalFiles(visible: boolean): Promise<void> {

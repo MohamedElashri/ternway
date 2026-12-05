@@ -1816,6 +1816,11 @@ fn save_config_settings(app: AppHandle, profile: Option<String>, expected_revisi
 }
 
 #[tauri::command(async)]
+fn import_ghostty_config() -> Result<Vec<config::ConfigEntry>, AppError> {
+    Ok(config::import_ghostty_config()?)
+}
+
+#[tauri::command(async)]
 fn save_workspace_preference(
     app: AppHandle,
     watcher: State<'_, config::ConfigWatcher>,
@@ -2215,6 +2220,7 @@ pub fn run() {
             load_config,
             save_config_settings,
             save_workspace_preference,
+            import_ghostty_config,
             create_config_profile,
             delete_config_profile,
             terminal_window::configure_terminal_window,

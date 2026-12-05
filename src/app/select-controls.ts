@@ -42,10 +42,11 @@ export function enhanceSelects(root: HTMLElement, scope: ParentNode = root): voi
     trigger.setAttribute("aria-haspopup", "listbox");
     trigger.setAttribute("aria-expanded", "false");
     trigger.setAttribute("aria-controls", listId);
-    const label = select.labels?.[0];
+    const ariaLabel = select.getAttribute("aria-label");
+    const label = ariaLabel ? null : select.id ? select.labels?.[0] : select.closest("label:not([for])");
     const labelText = label?.querySelector(":scope > span")?.textContent
       ?? [...(label?.childNodes ?? [])].filter(node => node.nodeType === 3).map(node => node.textContent).join(" ");
-    trigger.dataset.selectLabel = (select.getAttribute("aria-label") || labelText || "").replace(/\s+/g, " ").trim();
+    trigger.dataset.selectLabel = (ariaLabel || labelText || "").replace(/\s+/g, " ").trim();
     trigger.disabled = select.disabled;
     trigger.innerHTML = `<span class="custom-select-label"></span>${icon("chevron", "custom-select-chevron")}`;
     const options = document.createElement("span");

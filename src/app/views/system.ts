@@ -15,6 +15,7 @@ import type { DashboardCardName } from "../types";
 import { renderUnsupported } from "./admin";
 import { workspaceMenu, workspaceMenuItem } from "../workspace-menu";
 import { remoteFileSelection, renderFileSelectionActions, renderLocalFiles } from "../file-panes";
+import { filterFileTable } from "../file-row-filter";
 
 export function renderDashboard(): string {
   if (!state.dashboard) return renderViewLoading();
@@ -154,15 +155,9 @@ export function renderFiles(): string {
 function fileCount(count: number): string { return `${count} ${count === 1 ? "item" : "items"}`; }
 
 export function filterFileRows(panel: Element, value: string): void {
-  const query = value.toLowerCase();
-  let count = 0;
-  for (const row of panel.querySelectorAll<HTMLTableRowElement>("[data-file-row]")) {
-    const matches = row.dataset.fileRow!.includes(query);
-    if (row.hidden === matches) row.hidden = !matches;
-    if (matches) count++;
-  }
   const empty = panel.querySelector<HTMLTableRowElement>("[data-file-empty]");
-  if (empty && empty.hidden !== Boolean(count)) empty.hidden = Boolean(count);
+  if (!empty) return;
+  const count = filterFileTable(empty, "data-file-row", value.toLowerCase());
   const footer = panel.querySelector("[data-file-count]");
   const text = fileCount(count);
   if (footer && footer.textContent !== text) footer.textContent = text;

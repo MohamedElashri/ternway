@@ -34,13 +34,27 @@ interface ListPresentation extends FolderPresentation {
 }
 
 /** Reconcile only changed children. Surviving rows keep their focus and event state. */
-function reconcile(parent: HTMLElement, children: HTMLElement[]): void {
+export function reconcileChildren(parent: HTMLElement, children: HTMLElement[]): void {
+  if (!children.length) {
+    if (parent.firstChild) parent.replaceChildren();
+    return;
+  }
   const wanted = new Set<Node>(children);
   for (const child of Array.from(parent.childNodes)) if (!wanted.has(child)) child.remove();
   let next = parent.firstElementChild;
-  for (const child of children) {
-    if (child === next) next = next.nextElementSibling;
-    else parent.insertBefore(child, next);
+  for (let index = 0; index < children.length;) {
+    const child = children[index];
+    if (child === next) {
+      next = next.nextElementSibling;
+      index++;
+    } else if (child.parentNode === parent) {
+      parent.insertBefore(child, next);
+      index++;
+    } else {
+      const batch = parent.ownerDocument.createDocumentFragment();
+      do { batch.append(children[index++]); } while (index < children.length && children[index].parentNode !== parent);
+      parent.insertBefore(batch, next);
+    }
   }
 }
 
@@ -67,6 +81,12 @@ export class ConnectionList {
     for (const folder of list.querySelectorAll<HTMLDetailsElement>("details[data-connection-group]")) {
       this.folders.set(folder.dataset.connectionGroup!, folder);
     }
+  }
+
+  suspend(): void {
+    if (!this.list.firstChild) return;
+    this.list.replaceChildren();
+    this.lastModel = "";
   }
 
   update(allServers: ServerProfile[], matching: ServerProfile[], presentation: ListPresentation, renderItem: (server: ServerProfile) => string, rowRevision: (server: ServerProfile) => string, accessoryFor?: (server: ServerProfile) => RowAccessory | undefined): void {
@@ -96,8 +116,8 @@ export class ConnectionList {
     if (model === this.lastModel && !toggled) return;
 
     const document = this.list.ownerDocument;
+    const template = document.createElement("template");
     const parse = (html: string): HTMLElement => {
-      const template = document.createElement("template");
       template.innerHTML = html;
       return template.content.firstElementChild as HTMLElement;
     };
@@ -152,7 +172,7 @@ export class ConnectionList {
       const children = open ? data.servers.flatMap(serverChildren) : [];
       if (open && !permanent) children.push(...data.children.map(child => folder(child)));
       if (open && !Number(count) && (permanent || !data.children.length)) children.push(empty(contents, "No connections"));
-      reconcile(contents, children);
+      reconcileChildren(contents, children);
       if (open) delete contents.dataset.folderLazy;
       else contents.dataset.folderLazy = "true";
       return element;
@@ -161,7 +181,7 @@ export class ConnectionList {
     if (!presentation.searching || tree.servers.length) children.push(folder(tree, true));
     children.push(...tree.children.map(child => folder(child)));
     if (!children.length) children.push(empty(this.list, presentation.emptyMessage ?? "No matching connections"));
-    reconcile(this.list, children);
+    reconcileChildren(this.list, children);
     this.lastModel = model;
   }
 }

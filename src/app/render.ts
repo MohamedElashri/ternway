@@ -2,7 +2,7 @@ import { applySidebarLayout, sidebarSeparator } from "./sidebar-layout";
 import { renderWorkspaceTab, restoreTabFocus, tabFocusKey } from "./tab-view";
 import { renderFileTabs } from "./file-editor";
 import { renderForwardingLibrary, renderKeysLibrary } from "./library-access";
-import { hostSorts, renderHostsResults, renderWorkspaceHome } from "./workspace-home";
+import { HostsGrid, hostSorts, positionHostInspector, renderWorkspaceHome, updateHostInspector } from "./workspace-home";
 import { savedWorkspaceEntries } from "./workspace-library";
 import { renderServerMonitor } from "./server-monitor";
 import { renderSnippets } from "./snippets";
@@ -11,7 +11,7 @@ import { hostDetailsSummary, hostEndpoint } from "./host-details-view";
 import { renderUpdateNotice } from "./update-view";
 import { updates } from "./updater";
 import { ConnectionList, ConnectionSearch } from "./connection-list";
-import { folderPath, renderConnectionFolders } from "./connection-folders";
+import { folderPath } from "./connection-folders";
 import { settingsFocusKey, restoreSettingsFocus } from "./settings-pages";
 import { shortcutLabel } from "./keybindings";
 import { renderTerminalControls } from "./terminal-controls";
@@ -97,7 +97,7 @@ export function render(): void {
     top: previousContent.scrollTop,
     table: previousTable ? { top: previousTable.scrollTop, left: previousTable.scrollLeft, path: previousTable.dataset.tablePath } : undefined,
   });
-  if (previousServerList) sidebarScrollPositions.servers = previousServerList.scrollTop;
+  if (previousServerList && !previousServerList.closest("[hidden]")) sidebarScrollPositions.servers = previousServerList.scrollTop;
   const nextLocation = state.activeWorkspaceTabId ? `${state.activeWorkspaceTabId}:${state.activeView}` : `library:${state.libraryPage}`;
   applyThemeTokens(document.documentElement, themePreset(state.themeId, state.terminalConfig.config.customThemes));
   const mode = state.darkMode ? "dark" : "light";
@@ -113,7 +113,9 @@ export function render(): void {
     root.innerHTML = html;
   }
   applySidebarLayout(root);
-  if (shell) renderConnectionSidebar(undefined, false);
+  if (!quickMode) renderConnectionSidebar(undefined, false);
+  const hostsResults = root.querySelector<HTMLElement>("[data-hosts-results]");
+  if (hostsResults) hostGrids.set(hostsResults, new HostsGrid(hostsResults, state.snapshot.servers, rowConnected, hostsPresentation()));
   restoreConnectionForm(root, previousConnectionForm);
   restoreConnectionForm(root, previousPasswordForm);
   restoreConnectionForm(root, previousImportForm);
@@ -134,6 +136,7 @@ export function render(): void {
     if (nextLocation === state.renderedLocation && previousFocus === previousTable) nextTable.focus({ preventScroll: true });
   }
   if (nextServerList) nextServerList.scrollTop = sidebarScrollPositions.servers;
+  positionHostInspector(root);
   if (state.shouldScrollToContainerLogs && nextContent) {
     window.setTimeout(() => {
       if (scrollContainerLogsIntoView()) state.shouldScrollToContainerLogs = false;
@@ -189,6 +192,13 @@ export function renderSettingsDialog(resetScroll = false): void {
 let sidebarRenderDeferred = false;
 const connectionLists = new WeakMap<HTMLElement, ConnectionList>();
 const noFolderPaths: string[] = [];
+export function syncConnectionTree(visible: boolean, previousScroll?: number): void {
+  if (previousScroll !== undefined) sidebarScrollPositions.servers = previousScroll;
+  renderConnectionSidebar(undefined, false);
+  const list = visible ? root.querySelector<HTMLElement>(".server-list") : null;
+  if (list) list.scrollTop = sidebarScrollPositions.servers;
+}
+
 export function renderConnectionSidebar(focus?: string, restoreScroll = true): void {
   if (root.dataset.sidebarDragging) {
     if (!sidebarRenderDeferred) {
@@ -199,6 +209,11 @@ export function renderConnectionSidebar(focus?: string, restoreScroll = true): v
   }
   const list = root.querySelector<HTMLElement>(".server-list");
   if (!list) return;
+  if (list.closest("[hidden]")) {
+    connectionLists.get(list)?.suspend();
+    syncLibraryControls(state.snapshot.servers.length);
+    return;
+  }
   const active = document.activeElement as HTMLElement | null;
   const requestedFocus = focus;
   const retainedFocus = active && list.contains(active) ? active : null;
@@ -224,7 +239,9 @@ export function renderConnectionSidebar(focus?: string, restoreScroll = true): v
     order: state.snapshot.connectionFolderOrder,
     menuFolder: state.folderMenuPath,
   }, renderServerItem, connectionRowRevision, hostResourceAccessory);
-  if (scroll !== undefined) list.scrollTop = scroll;
+  // A list at the top stays there. Writing zero forces WebKit to lay out all
+  // reattached folders synchronously during the input event.
+  if (scroll) list.scrollTop = scroll;
   if (!requestedFocus && retainedFocus?.isConnected) {
     if (document.activeElement !== retainedFocus) retainedFocus.focus({ preventScroll: true });
   } else if (!requestedFocus && resourceControl) {
@@ -347,11 +364,13 @@ function libraryCount(count: number): string {
 
 function syncLibraryControls(count: number): void {
   for (const link of root.querySelectorAll<HTMLElement>("[data-library-page]")) {
-    if (!state.activeWorkspaceTabId && state.libraryPage === link.dataset.libraryPage) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+    const active = !state.activeWorkspaceTabId && state.libraryPage === link.dataset.libraryPage;
+    if (active && link.getAttribute("aria-current") !== "page") link.setAttribute("aria-current", "page");
+    else if (!active && link.hasAttribute("aria-current")) link.removeAttribute("aria-current");
   }
   for (const button of root.querySelectorAll<HTMLButtonElement>("[data-connection-filter]")) {
-    button.setAttribute("aria-pressed", String(button.dataset.connectionFilter === state.connectionFilter));
+    const pressed = String(button.dataset.connectionFilter === state.connectionFilter);
+    if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
   }
   const countText = root.querySelector("[data-library-count]");
   const message = libraryCount(count);
@@ -361,18 +380,10 @@ function syncLibraryControls(count: number): void {
   const hostCount = `${total} ${total === 1 ? "host" : "hosts"}`;
   if (railCount && railCount.textContent !== hostCount) railCount.textContent = hostCount;
   const clear = root.querySelector<HTMLButtonElement>('[data-action="clear-connection-search"]');
-  if (clear) clear.hidden = !state.serverQuery;
-}
-
-export function renderServerGroups(servers: ServerProfile[]): string {
-  const paths = state.snapshot.connectionFolders ?? [];
-  if (!servers.length && libraryNarrowed()) return `<div class="server-empty">${libraryEmptyMessage()}</div>`;
-  return renderConnectionFolders(servers, paths, collapsedGroups, libraryNarrowed(),
-    server => renderServerItem(server) + (hostResourceAccessory(server)?.render() ?? ""), { defaultName: state.snapshot.defaultConnectionFolder, order: state.snapshot.connectionFolderOrder, menuFolder: state.folderMenuPath });
+  if (clear && clear.hidden === Boolean(state.serverQuery)) clear.hidden = !state.serverQuery;
 }
 
 export function renderServerRail(): string {
-  const servers = filteredServers();
   const libraryMenu = workspaceMenu("Connection library actions", "more",
     workspaceMenuItem("Connection libraries…", "layout", 'data-action="library-profiles"') +
     workspaceMenuItem("Git library sync", "refresh", 'data-action="git-library"') +
@@ -386,7 +397,46 @@ export function renderServerRail(): string {
   return `<aside class="server-rail" id="connections-sidebar" data-sidebar="connections" aria-label="Connections">
     <div class="management-rail" data-library-rail hidden>
       <div class="management-switch"><button type="button" class="icon-button" data-sidebar-search aria-label="Open connection tree" title="Open connection tree">${icon("sidebar")}</button></div>
-      <nav class="library-navigation" aria-label="Manage">
+      ${renderRailNavigation()}
+      <div class="management-status"><span data-rail-host-count></span></div>
+    </div>
+    <div class="sidebar-layout-controls" data-sidebar-compact hidden>
+      <button type="button" class="icon-button sidebar-toggle" data-sidebar-toggle="connections" aria-controls="connections-sidebar" aria-label="Expand connections">${icon("sidebar")}</button>
+    </div>
+    <div class="compact-library" data-sidebar-compact hidden>
+      <button class="icon-button" type="button" data-sidebar-search aria-label="Search connections" title="Search connections">${icon("search")}</button>
+      <button class="icon-button" type="button" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>
+      ${renderRailNavigation()}
+    </div>
+    <div class="server-rail-flyout" data-sidebar-expanded>
+      <div class="sidebar-section server-section">
+        <div class="library-heading">
+          <button class="icon-button tree-toggle" type="button" data-sidebar-tree-toggle aria-controls="connections-tree" aria-expanded="true" aria-label="Hide connection list">${icon("chevron")}</button>
+          <div class="library-heading-copy"><h2>Connections</h2><span data-library-count role="status">${libraryCount(state.snapshot.servers.length)}</span>${libraryName}</div>
+          <button type="button" class="icon-button library-icon library-add" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>${libraryMenu}
+        </div>
+        <div class="connections-tree" id="connections-tree">
+        <div class="sidebar-search"><span>${icon("search")}</span><input data-field="server-search" value="${escapeHtml(state.serverQuery)}" placeholder="Find a connection" aria-label="Search connections and notes"/><button type="button" class="icon-button" data-action="clear-connection-search" aria-label="Clear connection search" ${state.serverQuery ? "" : "hidden"}>${icon("close")}</button></div>
+        <div class="library-filters" role="group" aria-label="Filter connections">${filters.map(([id, label]) => `<button type="button" data-action="filter-connections" data-connection-filter="${id}" aria-pressed="${state.connectionFilter === id}">${label}</button>`).join("")}</div>
+        <div class="server-list"></div>
+        </div>
+      </div>
+      ${sidebarSeparator("height")}
+      <div class="server-rail-foot">
+        <div class="rail-foot-controls">
+          <button class="icon-button sidebar-hide" type="button" data-sidebar-toggle="connections" aria-controls="connections-sidebar" title="Collapse connections">${icon("sidebar")}</button>
+          <button class="icon-button sidebar-width-reset" type="button" data-sidebar-reset="connections" aria-label="Reset connections width" title="Reset width">${icon("refresh")}</button>
+        </div>
+        ${renderRailNavigation()}
+      </div>
+    </div>
+    ${sidebarSeparator()}
+  </aside>`;
+}
+
+function renderRailNavigation(): string {
+  return `<div class="rail-links">
+    <nav class="library-navigation" aria-label="Manage">
         <p>Manage</p>
         ${railLink("Hosts", "server", "library-page", 'data-library-page="hosts"')}
         ${railLink("Keys", "key", "library-page", 'data-library-page="keys"')}
@@ -402,44 +452,7 @@ export function renderServerRail(): string {
         ${railLink("FTPS", "files", "open-ftps")}
         ${railLink(platform === "macos" ? "Settings" : "Preferences", "settings", "credential-settings")}
       </nav>
-      <div class="management-status"><span data-rail-host-count></span></div>
-    </div>
-    <div class="sidebar-layout-controls" data-sidebar-compact hidden>
-      <button type="button" class="icon-button sidebar-toggle" data-sidebar-toggle="connections" aria-controls="connections-sidebar" aria-label="Expand connections">${icon("sidebar")}</button>
-    </div>
-    <div class="compact-library" data-sidebar-compact hidden>
-      <button class="icon-button" type="button" data-sidebar-search aria-label="Search connections" title="Search connections">${icon("search")}</button>
-      <button class="icon-button" type="button" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>
-      <button class="icon-button" type="button" data-action="library-profiles" aria-label="Connection libraries" title="Connection libraries">${icon("folder")}</button>
-      <button class="icon-button" type="button" data-action="library-page" data-library-page="keys" aria-label="Keys" title="Keys">${icon("key")}</button>
-      <button class="icon-button" type="button" data-action="library-page" data-library-page="forwarding" aria-label="Port forwarding" title="Port forwarding">${icon("network")}</button>
-      <button class="icon-button compact-footer" type="button" data-action="workspace-library" aria-label="Saved workspaces" title="Saved workspaces">${icon("layout")}</button>
-    </div>
-    <div class="server-rail-flyout" data-sidebar-expanded>
-      <div class="sidebar-section server-section">
-        <div class="library-heading">
-          <div class="library-heading-copy"><h2>Connections</h2><span data-library-count role="status">${libraryCount(servers.length)}</span>${libraryName}</div>
-          <button type="button" class="icon-button library-icon library-add" data-action="add-server" aria-label="New connection" title="New connection">${icon("plus")}</button>${libraryMenu}
-        </div>
-        <div class="sidebar-search"><span>${icon("search")}</span><input data-field="server-search" value="${escapeHtml(state.serverQuery)}" placeholder="Find a connection" aria-label="Search connections and notes"/><button type="button" class="icon-button" data-action="clear-connection-search" aria-label="Clear connection search" ${state.serverQuery ? "" : "hidden"}>${icon("close")}</button></div>
-        <div class="library-filters" role="group" aria-label="Filter connections">${filters.map(([id, label]) => `<button type="button" data-action="filter-connections" data-connection-filter="${id}" aria-pressed="${state.connectionFilter === id}">${label}</button>`).join("")}</div>
-        <div class="server-list">${renderServerGroups(servers)}</div>
-      </div>
-      <div class="server-rail-foot">
-        <nav class="library-navigation" aria-label="Manage connections">
-          <button class="utility-link" type="button" data-action="library-page" data-library-page="hosts">${icon("server")} Hosts</button>
-          <button class="utility-link" type="button" data-action="library-page" data-library-page="keys">${icon("key")} Keys</button>
-          <button class="utility-link" type="button" data-action="library-page" data-library-page="forwarding">${icon("network")} Port forwarding</button>
-          ${railLink("Snippets", "terminalSmall", "library-page", 'data-library-page="snippets"')}
-          ${railLink("Server monitor", "activity", "library-page", 'data-library-page="monitor"')}
-          <button class="utility-link" type="button" data-action="workspace-library">${icon("layout")} Saved workspaces</button>
-        </nav>
-        <button class="icon-button sidebar-hide" type="button" data-sidebar-toggle="connections" aria-controls="connections-sidebar" title="Collapse connections">${icon("sidebar")}</button>
-        <button class="icon-button sidebar-width-reset" type="button" data-sidebar-reset="connections" aria-label="Reset connections width" title="Reset width">${icon("refresh")}</button>
-      </div>
-    </div>
-    ${sidebarSeparator()}
-  </aside>`;
+  </div>`;
 }
 
 function railLink(label: string, glyph: string, action: string, attributes = ""): string {
@@ -562,8 +575,14 @@ function hostsPresentation() {
     folders: state.snapshot.connectionFolders, folderOrder: state.snapshot.connectionFolderOrder, health: hostHealth };
 }
 
+const hostGrids = new WeakMap<HTMLElement, HostsGrid>();
+export function updateSelectedHost(): void {
+  const host = state.snapshot.servers.find(server => server.id === state.hostsView.selectedId);
+  updateHostInspector(root, host, rowConnected);
+}
+
 export function updateHostsResults(retainFocus = false): void {
-  const results = root.querySelector("[data-hosts-results]");
+  const results = root.querySelector<HTMLElement>("[data-hosts-results]");
   if (!results) return;
   const current = document.activeElement;
   const key = (element: HTMLElement) => {
@@ -571,18 +590,19 @@ export function updateHostsResults(retainFocus = false): void {
     return JSON.stringify([action, hostGroup, libraryHost, serverId, serverAction, selectLibraryHost, remoteHostId]);
   };
   const focused = retainFocus && current instanceof HTMLElement && results.contains(current) ? key(current) : undefined;
-  const groupScroll = results.querySelector(".hosts-group-grid")?.scrollLeft ?? 0;
-  results.innerHTML = renderHostsResults(state.snapshot.servers, rowConnected, hostsPresentation());
-  const groups = results.querySelector(".hosts-group-grid");
-  if (groups && groupScroll) groups.scrollLeft = groupScroll;
-  if (focused) {
+  const view = hostsPresentation();
+  let grid = hostGrids.get(results);
+  if (!grid) { grid = new HostsGrid(results, state.snapshot.servers, rowConnected, view); hostGrids.set(results, grid); }
+  grid.update(state.snapshot.servers, rowConnected, view);
+  if (focused && (!current?.isConnected || current !== document.activeElement)) {
     const next = [...results.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)")].find(element => key(element) === focused);
     (next ?? root.querySelector<HTMLElement>('[data-field="hosts-search"]'))?.focus({ preventScroll: true });
   }
   const connect = root.querySelector<HTMLButtonElement>("[data-hosts-connect]");
   if (connect) connect.disabled = !state.hostsView.query.trim();
   const sort = root.querySelector('[aria-label="Sort hosts"] > span');
-  if (sort) sort.textContent = `Sort: ${hostSorts.find(([id]) => id === (state.hostsView.sort ?? "recent"))?.[1]}`;
+  const label = `Sort: ${hostSorts.find(([id]) => id === (state.hostsView.sort ?? "recent"))?.[1]}`;
+  if (sort && sort.textContent !== label) sort.textContent = label;
   root.querySelector(".hosts-filter-menu")?.setAttribute("data-filtered", String(state.hostsView.favoritesOnly || Boolean(state.hostsView.selectedHosts)));
 }
 

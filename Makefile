@@ -5,7 +5,7 @@ DEBUG_BINARY := src-tauri/target/debug/ternway
 RELEASE_BINARY := src-tauri/target/release/ternway
 
 .DEFAULT_GOAL := help
-.PHONY: help install dev build build-debug run run-release check test test-ts test-rust test-ssh-password test-openssh test-managed-tools lint fmt fmt-check bench clean qa-macos test-soak
+.PHONY: help install dev build build-debug run run-release check test test-ts test-rust test-ssh-password test-openssh test-managed-tools lint fmt fmt-check clean qa-macos test-soak
 
 help: ## List the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
@@ -34,7 +34,7 @@ qa-macos: node_modules ## Build an isolated, ad-hoc-signed macOS QA app
 run: build-debug ## Build and start the debug binary
 	$(DEBUG_BINARY)
 
-run-release: node_modules ## Build and start an optimized binary, e.g. for bench/throughput.sh
+run-release: node_modules ## Build and start an optimized binary
 	npm run tauri build -- --no-bundle
 	$(RELEASE_BINARY)
 
@@ -49,7 +49,7 @@ test-ts: node_modules ## Frontend tests (node --test)
 test-rust: ## Backend tests (cargo test)
 	cargo test $(CARGO_MANIFEST) --lib
 
-test-ssh-password: ## Real SSH password and keyboard-interactive fixture (see DEVELOPER_GUIDE.md)
+test-ssh-password: ## Real SSH password and keyboard-interactive fixture
 	TERNWAY_SSH_TEST_PYTHON="$${TERNWAY_SSH_TEST_PYTHON:-python3}" cargo test $(CARGO_MANIFEST) --lib password_login_tests -- --ignored
 
 test-openssh: ## Native OpenSSH config, jump/proxy, authentication and PTY lifecycle fixtures
@@ -72,9 +72,6 @@ fmt: ## Format the Rust code
 
 fmt-check: ## Check formatting of the Rust code
 	cargo fmt $(CARGO_MANIFEST) --check
-
-bench: ## Output throughput benchmark; run it inside ternway and another terminal
-	bench/throughput.sh
 
 clean: ## Remove build output (frontend dist and Rust target)
 	rm -rf dist

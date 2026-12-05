@@ -31,6 +31,8 @@ export interface TerminalConfig {
   interfaceTextSize: typeof INTERFACE_TEXT_SIZES[number];
   sidebarWidth: number;
   sidebarCollapsed: boolean;
+  sidebarConnectionsHeight: number;
+  sidebarTreeCollapsed: boolean;
   toolsSidebarWidth: number;
   toolsSidebarCollapsed: boolean;
   title: string | null;
@@ -105,6 +107,7 @@ export interface ParsedConfig {
 }
 
 export const CONNECTION_SIDEBAR_WIDTH = { min: 160, max: 600, default: 238 } as const;
+export const CONNECTION_SIDEBAR_HEIGHT = { min: 88, max: 1200, default: 350 } as const;
 
 export const DEFAULT_CONFIG: TerminalConfig = {
   appTheme: null,
@@ -118,6 +121,8 @@ export const DEFAULT_CONFIG: TerminalConfig = {
   interfaceTextSize: "100",
   sidebarWidth: CONNECTION_SIDEBAR_WIDTH.default,
   sidebarCollapsed: false,
+  sidebarConnectionsHeight: CONNECTION_SIDEBAR_HEIGHT.default,
+  sidebarTreeCollapsed: false,
   toolsSidebarWidth: 190,
   toolsSidebarCollapsed: false,
   title: null,
@@ -282,10 +287,20 @@ export function parseConfig(entries: ConfigEntry[]): ParsedConfig {
         break;
       }
       case "sidebar-collapsed":
+      case "sidebar-tree-collapsed":
       case "tools-sidebar-collapsed": {
         const flag = value ? parseBoolean(value) : false;
         if (flag === null) { invalid(); break; }
-        if (key === "sidebar-collapsed") config.sidebarCollapsed = flag; else config.toolsSidebarCollapsed = flag;
+        if (key === "sidebar-collapsed") config.sidebarCollapsed = flag;
+        else if (key === "sidebar-tree-collapsed") config.sidebarTreeCollapsed = flag;
+        else config.toolsSidebarCollapsed = flag;
+        break;
+      }
+      case "sidebar-connections-height": {
+        const { min, max, default: initial } = CONNECTION_SIDEBAR_HEIGHT;
+        const height = value ? Number(value) : initial;
+        if (!Number.isInteger(height) || height < min || height > max) invalid();
+        else config.sidebarConnectionsHeight = height;
         break;
       }
       case "title": config.title = value || null; break;

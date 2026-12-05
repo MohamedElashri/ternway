@@ -2,6 +2,8 @@ use crate::vnc::engine::{DrawTarget, Rect};
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ExtendedColorType, ImageEncoder};
 use std::sync::Mutex;
+use std::time::Duration;
+use tokio::sync::Notify;
 
 #[derive(Clone, Copy)]
 struct Area {
@@ -60,13 +62,13 @@ impl Pixels {
         }
     }
 
-    fn update(&mut self, area: Area, mut draw: impl FnMut(&mut [u8], usize)) {
+    fn update(&mut self, area: Area, mut draw: impl FnMut(&mut [u8], usize)) -> bool {
         if area.width() == 0
             || area.height() == 0
             || area.right > usize::from(self.width)
             || area.bottom > usize::from(self.height)
         {
-            return;
+            return false;
         }
         let count = area.width() * 4;
         for (row, y) in (area.top..area.bottom).enumerate() {
@@ -74,11 +76,15 @@ impl Pixels {
             draw(&mut self.data[at..at + count], row);
         }
         self.dirty = Some(self.dirty.map_or(area, |previous| previous.union(area)));
+        true
     }
 }
 
 #[derive(Default)]
-pub(super) struct Framebuffer(Mutex<Pixels>);
+pub(super) struct Framebuffer {
+    pixels: Mutex<Pixels>,
+    updates: Notify,
+}
 
 impl Framebuffer {
     pub(super) fn put_with_stride(&self, rect: &Rect, source: &[u8], stride: usize) {
@@ -86,18 +92,47 @@ impl Framebuffer {
         if area.right * 4 > stride || area.bottom.saturating_mul(stride) > source.len() {
             return;
         }
-        if let Ok(mut pixels) = self.0.lock() {
-            pixels.update(area, |row, index| {
-                let start = (area.top + index) * stride + area.left * 4;
-                row.copy_from_slice(&source[start..start + row.len()]);
-            });
+        self.update(area, |row, index| {
+            let start = (area.top + index) * stride + area.left * 4;
+            row.copy_from_slice(&source[start..start + row.len()]);
+        });
+    }
+
+    fn update(&self, area: Area, draw: impl FnMut(&mut [u8], usize)) {
+        let changed = self
+            .pixels
+            .lock()
+            .is_ok_and(|mut pixels| pixels.update(area, draw));
+        if changed {
+            self.updates.notify_one();
         }
+    }
+
+    /// Keep a fetch parked while the display is idle. The notification permit
+    /// also covers an update that arrives between checking and awaiting it.
+    pub(super) async fn wait_for_frame(&self, full: bool) -> Result<bool, String> {
+        let wait = async {
+            loop {
+                let ready = self
+                    .pixels
+                    .lock()
+                    .map_err(|error| error.to_string())
+                    .map(|pixels| pixels.width > 0 && (full || pixels.dirty.is_some()))?;
+                if ready {
+                    return Ok(true);
+                }
+                self.updates.notified().await;
+            }
+        };
+        tokio::time::timeout(Duration::from_millis(500), wait)
+            .await
+            .unwrap_or(Ok(false))
     }
 
     /// Snapshot changed pixels while locked, then encode without blocking the decoder.
     pub(super) fn take(&self, full: bool) -> Result<Vec<u8>, String> {
         let (width, height, area, mut raw) = {
-            let mut pixels = self.0.lock().map_err(|error| error.to_string())?;
+            let mut pixels = self.pixels.lock().map_err(|error| error.to_string())?;
             if pixels.width == 0 {
                 return Ok(Vec::new());
             }
@@ -138,7 +173,7 @@ impl Framebuffer {
 
 impl DrawTarget for Framebuffer {
     fn resize(&self, width: u16, height: u16) {
-        let Ok(mut pixels) = self.0.lock() else {
+        let Ok(mut pixels) = self.pixels.lock() else {
             return;
         };
         let count = usize::from(width) * usize::from(height);
@@ -149,16 +184,16 @@ impl DrawTarget for Framebuffer {
         pixels.height = height;
         pixels.data = vec![0; count * 4];
         pixels.dirty = Some(pixels.entire());
+        drop(pixels);
+        self.updates.notify_one();
     }
 
     fn fill(&self, rect: &Rect, color: [u8; 4]) {
-        if let Ok(mut pixels) = self.0.lock() {
-            pixels.update(rect.into(), |row, _| {
-                for pixel in row.chunks_exact_mut(4) {
-                    pixel.copy_from_slice(&color);
-                }
-            });
-        }
+        self.update(rect.into(), |row, _| {
+            for pixel in row.chunks_exact_mut(4) {
+                pixel.copy_from_slice(&color);
+            }
+        });
     }
 
     fn put(&self, rect: &Rect, data: &[u8]) {
@@ -166,15 +201,13 @@ impl DrawTarget for Framebuffer {
         if data.len() != stride * usize::from(rect.height) {
             return;
         }
-        if let Ok(mut pixels) = self.0.lock() {
-            pixels.update(rect.into(), |row, index| {
-                row.copy_from_slice(&data[index * stride..(index + 1) * stride])
-            });
-        }
+        self.update(rect.into(), |row, index| {
+            row.copy_from_slice(&data[index * stride..(index + 1) * stride])
+        });
     }
 
     fn copy(&self, destination: &Rect, source: &Rect) {
-        let Ok(mut pixels) = self.0.lock() else {
+        let Ok(mut pixels) = self.pixels.lock() else {
             return;
         };
         let source: Area = source.into();
@@ -209,5 +242,37 @@ impl DrawTarget for Framebuffer {
                 .dirty
                 .map_or(destination, |previous| previous.union(destination)),
         );
+        drop(pixels);
+        self.updates.notify_one();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn idle_fetch_waits_for_damage_and_full_frames_stay_available() {
+        let frame = Framebuffer::default();
+        frame.resize(16, 16);
+        assert!(frame.wait_for_frame(false).await.unwrap());
+        assert!(!frame.take(false).unwrap().is_empty());
+        assert!(frame.wait_for_frame(true).await.unwrap());
+
+        let next = frame.wait_for_frame(false);
+        tokio::pin!(next);
+        assert!(tokio::time::timeout(Duration::from_millis(10), &mut next).await.is_err());
+        frame.fill(
+            &Rect {
+                x: 2,
+                y: 3,
+                width: 4,
+                height: 5,
+            },
+            [16, 32, 48, 0],
+        );
+        assert!(next.await.unwrap());
+        let packet = frame.take(false).unwrap();
+        assert_eq!(&packet[..8], &[16, 0, 16, 0, 2, 0, 3, 0]);
     }
 }

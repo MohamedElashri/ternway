@@ -3,6 +3,7 @@ import { openPendingShortcuts } from "./app/launch-shortcuts";
 import { refreshDirectoryBookmarks } from "./app/directory-bookmarks";
 import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
+import { positionHostInspector } from "./app/workspace-home";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
 import { installTabNavigation, installTabScrolling } from "./app/tab-view";
 import { installTabMenus, itemsForTabActions } from "./app/tab-menu";
@@ -34,7 +35,7 @@ import { appendLogOutput } from "./app/actions/logs";
 import { transferUpload } from "./app/actions/remote";
 import { errorText } from "./app/command-client";
 import { handleChange, handleClick, renameWorkspaceTab, handleInput, handleKeydown, handleSubmit, runAction, workspaceTabDrag } from "./app/events";
-import { render, renderConnectionSidebar, renderRowMenu } from "./app/render";
+import { render, renderConnectionSidebar, renderRowMenu, syncConnectionTree } from "./app/render";
 import { composingText, matchKeybinding } from "./app/keybindings";
 import { appWindow, DEFAULT_INTERFACE_SCALE, platform, quickMode, root, state } from "./app/state";
 import { isPaletteOpen, togglePalette } from "./app/palette";
@@ -160,7 +161,7 @@ function fileDropTarget(position: { x: number; y: number }): Element | null {
   return document.elementFromPoint(position.x / window.devicePixelRatio, position.y / window.devicePixelRatio)?.closest("[data-file-drop]") ?? null;
 }
 
-if (!quickMode) installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError });
+if (!quickMode) installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError, onTreeVisibilityChange: syncConnectionTree });
 const openTabMenu = installWorkspaceMenus(root, button => itemsForTabActions(root, button) ?? renderRowMenu(button));
 const selectTerminalTab = (id: string) => {
   const group = state.terminalGroups.find(group => group.id === id && group.workspaceTabId === state.activeWorkspaceTabId);
@@ -178,6 +179,10 @@ installTabStripHandlers(root, { closeTerminalGroup, moveTab, renameTab });
 installDockDivider();
 if (!quickMode) installFilePaneDrag();
 root.addEventListener("click", (event) => { void handleClick(event); });
+window.addEventListener("resize", () => positionHostInspector(root));
+root.addEventListener("scroll", event => {
+  if ((event.target as Element).matches(".content-area")) positionHostInspector(root);
+}, true);
 installThemePreview(root, () => state.terminalConfig.config.customThemes);
 root.addEventListener("toggle", (event) => {
   const details = event.target as HTMLDetailsElement;

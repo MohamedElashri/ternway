@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { CONFIG_SETTINGS, renderConfigFields, settingValue, updatesFromFields } from "../src/app/config-settings.ts";
+import { CONFIG_SETTINGS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields } from "../src/app/config-settings.ts";
 import { DEFAULT_CONFIG, parseConfig } from "../src/app/config.ts";
 import { applyInterfaceFont, currentInterfaceFont, findInterfaceFont, renderInterfaceFontSelect } from "../src/app/interface-font.ts";
 
@@ -28,7 +28,7 @@ test("settings render accessible labeled controls and escape command/environment
   assert.equal(document.querySelector("script"), null);
   assert.equal(document.querySelector<HTMLInputElement>('[name="config:command"]')?.value, config.command);
   assert.equal(document.querySelector<HTMLTextAreaElement>('[name="config:env"]')?.value, 'KEY=<tag>&"value');
-  for (const control of document.querySelectorAll("[data-config-key]")) assert.ok(control.closest("label"));
+  for (const control of document.querySelectorAll<HTMLInputElement>("[data-config-key]")) assert.ok(control.labels?.length);
   dom.window.close();
 });
 
@@ -116,4 +116,12 @@ test("installed font family names persist and are escaped in both CSS and the pi
   assert.equal(document.querySelector("[data-installed-font-option]"), null);
   assert.equal(document.querySelector<HTMLSelectElement>("select")?.value, "verdana");
   dom.window.close();
+});
+test("Ghostty import copies compatible values and only opts into color overrides", () => {
+  const entries = [
+    ["font-size", "18"], ["font-family", "Mono"], ["background", "#fedcba"], ["theme", "Ghostty Dark"],
+    ["window-width", "80"], ["app-theme", "dracula"], ["cursor-style", "unsupported"],
+  ].map(([key, value]) => ({ key, value, file: "ghostty/config.ghostty", line: 1 }));
+  assert.deepEqual(Object.fromEntries(ghosttyConfigFields(entries, false)), { "font-size": "18", "font-family": "Mono" });
+  assert.deepEqual(Object.fromEntries(ghosttyConfigFields(entries, true)), { "font-size": "18", "font-family": "Mono", background: "#fedcba" });
 });

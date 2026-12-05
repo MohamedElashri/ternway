@@ -347,6 +347,9 @@ pub(crate) async fn desktop_screen_frame(
     full: bool,
 ) -> Result<Response, AppError> {
     let session = owned(&window, &id)?;
+    if !session.frame.wait_for_frame(full).await? {
+        return Ok(Response::new(Vec::<u8>::new()));
+    }
     let frame = tauri::async_runtime::spawn_blocking(move || session.frame.take(full))
         .await
         .map_err(|error| error.to_string())??;

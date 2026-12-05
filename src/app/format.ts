@@ -33,11 +33,13 @@ export function formatDuration(seconds: number): string {
   return `${minutes}m`;
 }
 
+const dateFormatter = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
 export function formatDate(value?: string | number): string {
   if (!value) return "Never";
   const date = new Date(typeof value === "number" ? value * 1000 : value);
   if (Number.isNaN(date.getTime())) return "Unknown";
-  return new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(date);
+  return dateFormatter.format(date);
 }
 
 export function meter(value: number, tone = "accent"): string {
