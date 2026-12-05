@@ -422,8 +422,7 @@ export function renderSecurityModal(): string {
     appearance: renderAppearance,
     terminal: () => `<section class="settings-group" id="settings-terminal" tabindex="-1" aria-labelledby="settings-terminal-title">
           <h3 id="settings-terminal-title">Terminal</h3>
-          <div class="settings-row" data-native-terminal><div class="settings-row-copy"><h4>Native Ghostty engine</h4><p>libghostty-vt 1.0.1 processes terminal output and input in the desktop app.</p></div></div>
-          ${renderConfigSettings()}
+          <p class="settings-intro" data-native-terminal>Terminal colors follow the workspace theme by default. Choose a palette override to set them separately.</p>
           ${renderConfigEditor()}
         </section>`,
     connections: () => `<section class="settings-group" id="settings-connections" tabindex="-1" aria-labelledby="settings-connections-title">
@@ -435,7 +434,7 @@ export function renderSecurityModal(): string {
           ${state.credentialSettingsNotice ? `<div class="security-notice" role="status">${icon("check")}<span>${escapeHtml(state.credentialSettingsNotice)}</span></div>` : ""}
           ${state.credentialSettingsError ? `<div class="inline-error" role="alert">${icon("info")}<span>${escapeHtml(state.credentialSettingsError)}</span></div>` : ""}
           <div class="settings-row"><div class="settings-row-copy"><h4>Lock saved credentials</h4><p>Locks after 15 minutes without activity, on screen lock, or when Ternway loses focus. Running sessions stay connected.</p></div><button class="button button-quiet" data-action="lock-vault">Lock now</button></div>
-          <div class="settings-row"><div class="settings-row-copy"><h4>Terminal privacy</h4><p>Clipboard history and saved scrollback are off by default. Enable them in Terminal → Privacy. Raw terminal logs may contain secrets.</p></div><button class="button button-quiet" data-action="clear-private-history">Clear clipboard and logs</button></div>
+          <div class="settings-row"><div class="settings-row-copy"><h4>Terminal privacy</h4><p>Clipboard history and saved scrollback are off by default. Enable them in Terminal → Behavior → Privacy. Raw terminal logs may contain secrets.</p></div><button class="button button-quiet" data-action="clear-private-history">Clear clipboard and logs</button></div>
           <details class="settings-reset"><summary>Credential recovery and reset</summary>${renderCredentialWarning()}<p>Resetting deletes saved secrets and keeps your connection profiles. You can create a new vault when you next save a password.</p><button class="button button-danger" data-action="reset-credentials" ${configured ? "" : "disabled"}>${icon("trash")} Reset saved credentials</button></details>
         </section>`,
     updates: () => `<div class="settings-group" id="settings-updates" tabindex="-1" role="region" aria-label="Updates">${renderUpdateSection()}</div>`,
@@ -477,17 +476,6 @@ export function renderAuthFieldsForForm(form: HTMLFormElement): void {
   fields.innerHTML = renderAuthFields(state.editingServer, auth);
   syncFolderInheritance(form);
   enhanceSelects(root, fields);
-}
-
-function renderConfigSettings(): string {
-  const { path, errors, ignored, profiles } = state.terminalConfig;
-  const profileNames = [...profiles.keys()];
-  const profileList = `<p class="config-profiles">${profileNames.length ? `Profiles: ${profileNames.map((name) => `<code>${escapeHtml(name)}</code>`).join(" ")}` : "No profiles yet. Create one below to override settings for selected hosts."}</p>`;
-  const problems = errors.length ? `<ul class="config-problems">${errors.map((error) => `<li>${escapeHtml(error)}</li>`).join("")}</ul>` : "";
-  const unsupported = ignored.length
-    ? `<details class="config-ignored"><summary>${ignored.length} setting${ignored.length === 1 ? "" : "s"} not supported yet</summary><ul>${ignored.map((item) => `<li><code>${escapeHtml(item)}</code></li>`).join("")}</ul></details>`
-    : "";
-  return `<section class="settings-section settings-section-stacked" aria-labelledby="config-settings-title"><div class="settings-section-copy"><h4 id="config-settings-title">Configuration file</h4><p>Terminal settings use Ghostty's config format and include your Ghostty config. Changes apply when the file is saved.</p><code class="config-path">${escapeHtml(path || "not loaded")}</code>${profileList}${problems}${unsupported}</div><div class="config-actions"><button class="button button-quiet" type="button" data-action="open-config">Open config file</button><button class="button button-quiet" type="button" data-action="reload-config">Reload</button></div></section>`;
 }
 
 function renderIdentitiesModal(): string {

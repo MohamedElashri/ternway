@@ -1,22 +1,22 @@
 import { enhanceSelects } from "./select-controls";
 import { invoke } from "@tauri-apps/api/core";
-import { type TerminalConfig } from "./config";
-import { CONFIG_SETTINGS, MAIN_ONLY_SETTINGS, renderConfigFields, settingValue, updatesFromFields } from "./config-settings";
+import { parseConfig, themeName, type ConfigEntry, type TerminalConfig } from "./config";
+import { CONFIG_SETTINGS, MAIN_ONLY_SETTINGS, TERMINAL_SECTIONS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields, type TerminalSection } from "./config-settings";
 import { escapeHtml } from "./format";
 import { state, root } from "./state";
 import { loadTerminalConfig } from "./terminal-config";
-import { render } from "./render";
+import { render, renderSettingsDialog } from "./render";
 import { confirm, requestTextInput } from "./modals";
 import { errorText } from "./command-client";
-import { showToast } from "./toasts";
 
-interface EditorDraft { profile: string; revision: string; baseline: TerminalConfig; values: Map<string, string>; resets: Set<string>; includes: string; originalIncludes: string; saving: boolean; error: string }
+interface EditorDraft { profile: string; revision: string; baseline: TerminalConfig; values: Map<string, string>; resets: Set<string>; includes: string; originalIncludes: string; saving: boolean; message: string }
 let selectedProfile = "";
+let section: TerminalSection = "display";
 let draft: EditorDraft | null = null;
 function editor(): EditorDraft {
   if (selectedProfile && !state.terminalConfig.profiles.has(selectedProfile)) {
     if (draft?.profile === selectedProfile && dirty(draft)) {
-      draft.error = "This profile was removed outside Settings. Your unsaved fields are kept here; reload to choose another profile.";
+      draft.message = "This profile was removed outside Settings. Your unsaved fields are kept here; reload to choose another profile.";
       return draft;
     }
     selectedProfile = "";
@@ -28,7 +28,7 @@ function editor(): EditorDraft {
     const source = selectedProfile ? state.terminalConfig.sources.get(selectedProfile) : state.terminalConfig;
     const config = structuredClone((selectedProfile ? state.terminalConfig.profiles.get(selectedProfile) : state.terminalConfig)!.config);
     const includes = (source?.includes ?? []).join("\n");
-    draft = { profile: selectedProfile, revision: source?.revision ?? "", baseline: config, values: new Map(CONFIG_SETTINGS.map(field => [field.key, settingValue(field, config)])), resets: new Set(), includes, originalIncludes: includes, saving: false, error: "" };
+    draft = { profile: selectedProfile, revision: source?.revision ?? "", baseline: config, values: new Map(CONFIG_SETTINGS.map(field => [field.key, settingValue(field, config)])), resets: new Set(), includes, originalIncludes: includes, saving: false, message: "" };
   }
   return draft;
 }
@@ -40,17 +40,81 @@ function conflictNotice(current: EditorDraft): string | undefined {
 export function renderConfigEditor(): string {
   const current = editor();
   const sources = state.terminalConfig.sources;
-  const notice = current.error || conflictNotice(current) || (current.saving ? "Saving…" : dirty(current) ? "Unsaved changes"
+  const notice = current.message || conflictNotice(current) || (current.saving ? "Saving…" : dirty(current) ? "Unsaved changes"
     : "Changes apply when saved. Shell command, environment and starting directory changes apply to new sessions.");
-  return `<form data-form="config-settings" class="config-editor form-stack"><div class="config-profile-toolbar"><label class="field"><span>Configuration</span><select data-field="config-profile" ${current.saving ? "disabled" : ""}><option value="">Main configuration</option>${[...sources.keys()].map(name => `<option value="${escapeHtml(name)}" ${name === selectedProfile ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label><button type="button" class="button button-quiet" data-action="config-profile-create" ${current.saving ? "disabled" : ""}>New profile</button>${selectedProfile ? `<button type="button" class="button button-danger" data-action="config-profile-delete" ${current.saving ? "disabled" : ""}>Delete profile</button>` : ""}</div><p class="field-hint">${selectedProfile ? "This profile inherits main settings. Save a changed field to override it." : "GUI edits save to your Ternway config. Included Ghostty files stay unchanged."}</p><fieldset ${current.saving ? "disabled" : ""}>${renderConfigFields(current.baseline, current.values, Boolean(current.profile))}<details class="config-setting-group"><summary>Included config files</summary><label class="field"><span>Config files, in order</span><textarea name="config-includes" data-field="config-includes" rows="3" spellcheck="false">${escapeHtml(current.includes)}</textarea><small>One path per line. Prefix ? for an optional file; relative paths resolve from this config. Includes apply before the settings saved here.</small><small class="config-key">config-file</small></label></details></fieldset><p data-config-notice role="status" aria-live="polite">${escapeHtml(notice)}</p><div class="config-actions"><button class="button button-quiet" type="button" data-action="config-discard" ${current.saving ? "disabled" : ""}>Reload / discard changes</button><button class="button button-primary" type="submit" ${current.saving || !current.revision ? "disabled" : ""}>Save settings</button></div></form>`;
+  const locked = current.saving ? "disabled" : "";
+  const includeFiles = `<details class="config-setting-group"><summary>Included files</summary><label class="field"><span>Config files in load order</span><textarea name="config-includes" data-field="config-includes" rows="3" spellcheck="false">${escapeHtml(current.includes)}</textarea><small>Use one path per line. Prefix a path with ? to make it optional. Relative paths start at this file’s directory.</small></label></details>`;
+  return `<form data-form="config-settings" class="config-editor form-stack">
+    <div class="config-profile-toolbar"><label class="field"><span>Edit settings for</span><select data-field="config-profile" ${locked}>
+      <option value="">All terminals</option>${[...sources.keys()].map(name => `<option value="${escapeHtml(name)}" ${name === selectedProfile ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
+      <button type="button" class="button button-quiet" data-action="config-profile-create" ${locked}>New profile</button>
+      ${selectedProfile ? `<button type="button" class="button button-danger" data-action="config-profile-delete" ${locked}>Delete profile</button>` : ""}</div>
+    <nav class="config-nav" aria-label="Terminal settings">${TERMINAL_SECTIONS.map(tab => `<button type="button" class="button button-quiet" data-action="config-section" data-config-section="${tab.id}" aria-pressed="${tab.id === section}" ${locked}>${tab.label}</button>`).join("")}</nav>
+    <fieldset ${locked}>
+      ${section === "files" ? `<section class="config-import">
+        <h4>Import from Ghostty</h4>
+        <p>Copy compatible preferences into this draft. Saving writes them to Ternway only.</p>
+        <label class="config-import-option"><input type="checkbox" data-ghostty-import-colors/> Copy terminal colors for the current appearance</label>
+        <button type="button" class="button" data-action="import-ghostty-config">Import Ghostty settings</button>
+      </section>` : ""}
+      ${renderConfigFields(current.baseline, current.values, Boolean(current.profile), section)}
+      ${section === "files" ? includeFiles + renderConfigFile() : ""}
+    </fieldset>
+    <div class="config-commit"><p data-config-notice role="status" aria-live="polite">${escapeHtml(notice)}</p><div class="config-actions">
+      <button class="button button-quiet" type="button" data-action="config-discard" ${locked}>Reload / discard changes</button>
+      <button class="button button-primary" type="submit" ${current.saving || !current.revision ? "disabled" : ""}>Save settings</button>
+    </div></div>
+  </form>`;
 }
+
+function renderConfigFile(): string {
+  const { path, errors, ignored } = state.terminalConfig;
+  return `<details class="config-setting-group"><summary>Ternway configuration file</summary><code class="config-path">${escapeHtml(path || "Not loaded")}</code>
+    ${errors.length ? `<ul class="config-problems">${errors.map(error => `<li>${escapeHtml(error)}</li>`).join("")}</ul>` : ""}
+    ${ignored.length ? `<p class="field-hint">Unsupported settings</p><ul class="config-ignored">${ignored.map(key => `<li><code>${escapeHtml(key)}</code></li>`).join("")}</ul>` : ""}
+    <div class="config-actions config-file-actions"><button class="button button-quiet" type="button" data-action="open-config">Open config file</button><button class="button button-quiet" type="button" data-action="reload-config">Reload</button></div>
+  </details>`;
+}
+
+export function selectConfigSection(value: string | undefined): void {
+  const next = TERMINAL_SECTIONS.find(tab => tab.id === value);
+  if (!next || next.id === section || editor().saving) return;
+  section = next.id;
+  renderSettingsDialog(true);
+  root.querySelector<HTMLButtonElement>(`[data-config-section="${section}"]`)?.focus({ preventScroll: true });
+}
+
+export async function importGhosttyConfig(): Promise<void> {
+  const current = editor();
+  if (current.saving) return;
+  const includeColors = root.querySelector<HTMLInputElement>("[data-ghostty-import-colors]")?.checked ?? false;
+  current.saving = true;
+  renderSettingsDialog();
+  try {
+    const source = await invoke<ConfigEntry[]>("import_ghostty_config");
+    const theme = includeColors ? parseConfig(source.filter(entry => entry.key === "theme")).config.theme : null;
+    const palette = theme ? await invoke<ConfigEntry[]>("load_theme", { name: themeName(theme, state.darkMode) }) : [];
+    const imported = ghosttyConfigFields([...palette, ...source], includeColors);
+    for (const [key, value] of imported) {
+      current.resets.delete(key);
+      current.values.set(key, value);
+    }
+    current.message = imported.size ? `${imported.size} settings copied into the draft. Save settings to apply them.` : "There are no compatible settings to copy.";
+  } catch (error) {
+    current.message = errorText(error);
+  } finally {
+    current.saving = false;
+    renderSettingsDialog();
+  }
+}
+
 export function updateConfigField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): boolean {
   if (!input.dataset.configKey && input.dataset.field !== "config-includes") return false;
   const current = editor();
   if (current.saving || (current.profile && input.dataset.configKey && MAIN_ONLY_SETTINGS.has(input.dataset.configKey))) return true;
   if (input.dataset.configKey) { current.resets.delete(input.dataset.configKey); current.values.set(input.dataset.configKey, input.value); }
   else current.includes = input.value;
-  current.error = "";
+  current.message = "";
   const notice = root.querySelector<HTMLElement>("[data-config-notice]");
   if (notice) notice.textContent = conflictNotice(current) ?? (dirty(current) ? "Unsaved changes" : "No changes");
   return true;
@@ -84,8 +148,8 @@ export async function saveConfigForm(form: HTMLFormElement): Promise<void> {
     await invoke("save_config_settings", { profile: current.profile || null, expectedRevision: current.revision, updates });
     await loadTerminalConfig();
     draft = null;
-    showToast("Settings saved.");
-  } catch (error) { current.error = errorText(error); }
+    editor().message = "Settings saved.";
+  } catch (error) { current.message = errorText(error); }
   finally { current.saving = false; render(); }
 }
 export async function createConfigProfile(): Promise<void> {
@@ -97,8 +161,9 @@ export async function createConfigProfile(): Promise<void> {
     await invoke("create_config_profile", { name });
     await loadTerminalConfig();
     selectedProfile = name;
+    section = "files";
     draft = null;
-  } catch (error) { editor().error = errorText(error); }
+  } catch (error) { editor().message = errorText(error); }
   render();
 }
 export async function deleteConfigProfile(): Promise<void> {
@@ -109,7 +174,7 @@ export async function deleteConfigProfile(): Promise<void> {
     await loadTerminalConfig();
     selectedProfile = "";
     draft = null;
-  } catch (error) { current.error = errorText(error); }
+  } catch (error) { current.message = errorText(error); }
   render();
 }
 
@@ -118,7 +183,7 @@ export function inheritConfigField(key: string): void {
   const current = editor();
   if (current.saving || (current.profile && MAIN_ONLY_SETTINGS.has(key))) return;
   current.resets.add(key);
-  current.error = "";
+  current.message = "";
   const notice = root.querySelector<HTMLElement>("[data-config-notice]");
   if (notice) notice.textContent = conflictNotice(current) ?? `${key}: override will be removed when saved.`;
 }

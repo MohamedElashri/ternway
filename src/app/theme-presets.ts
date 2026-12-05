@@ -1,4 +1,3 @@
-// The bundled palettes and source credits are documented in docs/THEMES.md.
 import data from "./theme-data.json" with { type: "json" };
 import palettes from "./theme-palettes.json" with { type: "json" };
 import type { TerminalTheme } from "./config.ts";

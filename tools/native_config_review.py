@@ -4,6 +4,7 @@ def run(g):
     original = config_file.read_text()
     profile_name = 'CI GUI profile'
     profile_file = g['config'] / 'profiles' / profile_name
+    ghostty_file = g['config'].parent / 'ghostty' / 'config.ghostty'
 
     def open_settings():
         if not g['shown']('.modal-settings'):
@@ -14,11 +15,21 @@ def run(g):
     def expand_groups():
         g['execute']("document.querySelectorAll('.config-setting-group').forEach(el=>el.open=true);return true;", idempotent=True)
 
+    def select_section(section):
+        selector = f'[data-config-section="{section}"]'
+        if not g['shown'](selector + '[aria-pressed="true"]'):
+            g['click'](selector)
+        expand_groups()
+
+    def select_field(key):
+        select_section('behavior' if key == 'env' else 'display')
+
     def value(key):
+        select_field(key)
         return g['read']("return [...document.querySelectorAll('[data-config-key]')].find(el=>el.dataset.configKey===arguments[0])?.value;", key)
 
     def set_value(key, contents):
-        expand_groups()
+        select_field(key)
         lines = str(contents).split('\n')
         selector = f'[data-config-key="{key}"]'
         g['type_into'](selector, lines[0])
@@ -36,7 +47,7 @@ def run(g):
     def saved():
         # Watcher reload notifications can replace the success toast immediately.
         # The editor returning to a clean, enabled form is the persistent signal.
-        g['wait'](lambda: g['read']("return document.querySelector('[data-config-notice]')?.textContent.startsWith('Changes apply when saved.') && !document.querySelector('[data-form=config-settings] button[type=submit]')?.disabled;"), 'settings saved')
+        g['wait'](lambda: g['read']("return document.querySelector('[data-config-notice]')?.textContent === 'Settings saved.' && !document.querySelector('[data-form=config-settings] button[type=submit]')?.disabled;"), 'settings saved')
         if g['shown']('[data-action="dismiss-toast"]'):
             g['click']('[data-action="dismiss-toast"]')
 
@@ -50,6 +61,22 @@ def run(g):
     try:
         open_settings()
         reload_settings()
+        select_section('display')
+        g['screenshot']('terminal-settings-text-and-colors.png')
+        ghostty_file.write_text('font-size = 17\nbackground = #123456\n')
+        select_section('files')
+        g['click']('[data-action="import-ghostty-config"]')
+        g['wait'](lambda: g['read']("return document.querySelector('[data-config-notice]').textContent.includes('copied into the draft');"), 'Ghostty settings import preview')
+        assert config_file.read_text() == original
+        assert value('font-size') == '17' and value('background') == ''
+        save()
+        saved()
+        ghostty_file.write_text('font-size = 21\nbackground = #234567\n')
+        reload_settings()
+        assert value('font-size') == '17' and value('background') == ''
+        config_file.write_text(original)
+        reload_settings()
+        g['check']('Ghostty import drafts compatible settings, keeps default colors and saves an independent copy')
         original_env = value('env') or ''
         original_palette = value('palette') or ''
         changed_env = original_env + ('\n' if original_env else '') + 'TERNWAY_GUI_CONFIG_TEST=one=two'
@@ -115,8 +142,9 @@ def run(g):
 
         # Reset removes the profile override; it must not write a copy of the
         # inherited value, so future main-config edits continue to flow through.
-        expand_groups()
+        select_field('font-size')
         g['click']('[data-config-reset="font-size"]')
+        select_field('env')
         g['click']('[data-config-reset="env"]')
         save()
         saved()
@@ -134,6 +162,7 @@ def run(g):
         config_file.write_text(original)
         if profile_file.exists():
             profile_file.unlink()
+        ghostty_file.unlink(missing_ok=True)
         if g['shown']('.modal-settings'):
             g['click']('[data-action="close-modal"]')
         g['invoke']('load_config')

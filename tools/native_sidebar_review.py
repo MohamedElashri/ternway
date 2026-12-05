@@ -104,8 +104,9 @@ def run(g):
         g['execute']("document.querySelector('[data-sidebar-resize='+arguments[0]+']').focus();return true;", side, idempotent=True)
 
     def pointer(side, delta, release=True):
-        point = g['read']("const r=document.querySelector('[data-sidebar-resize='+arguments[0]+']').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+70)};", side)
-        actions = [{'type': 'pointerMove', 'x': point['x'], 'y': point['y']}, {'type': 'pointerDown', 'button': 0}, {'type': 'pointerMove', 'duration': 200, 'x': point['x'] + delta, 'y': point['y']}]
+        point = g['read']("const r=document.querySelector('[data-sidebar-resize='+arguments[0]+']').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+Math.min(70,r.height/2))};", side)
+        dx, dy = (0, delta) if side == 'height' else (delta, 0)
+        actions = [{'type': 'pointerMove', 'x': point['x'], 'y': point['y']}, {'type': 'pointerDown', 'button': 0}, {'type': 'pointerMove', 'duration': 200, 'x': point['x'] + dx, 'y': point['y'] + dy}]
         if release:
             actions.append({'type': 'pointerUp', 'button': 0})
         g['request']('POST', f"/session/{g['session']}/actions", {'actions': [{'type': 'pointer', 'id': 'sidebar-pointer', 'parameters': {'pointerType': 'mouse'}, 'actions': actions}]})
@@ -142,6 +143,20 @@ def run(g):
         g['wait'](lambda: width('connections') == 340 and 'sidebar-width = 340' in path.read_text(), 'connection keyboard separator width persists')
         assert retained(), 'keyboard resizing replaced terminal DOM'
         g['check']('the native sidebar separator resizes with pointer and keyboard, commit only on release, and Escape rolls back')
+
+        def divider_top():
+            return g['read']("return document.querySelector('[data-sidebar-resize=height]').getBoundingClientRect().top;")
+        original_top = divider_top()
+        pointer('height', -60)
+        g['wait'](lambda: divider_top() <= original_top - 50 and 'sidebar-connections-height = ' in path.read_text(), 'vertical divider commits when released')
+        g['click']('[data-sidebar-tree-toggle]')
+        painted_layout(g, lambda: not g['shown']('#connections-tree'), 'Connections disclosure closes just the list')
+        assert g['shown']('.server-rail-foot [data-library-page="monitor"]') and retained()
+        g['screenshot']('host-terminal-connections-collapsed.png')
+        g['click']('[data-sidebar-tree-toggle]')
+        painted_layout(g, lambda: g['shown']('#connections-tree'), 'Connections disclosure restores the list')
+        assert divider_top() <= original_top - 50 and retained()
+        g['check']('connection list collapses independently and its saved divider preserves Manage, Utilities and the host terminal')
 
         g['click']('[data-sidebar-toggle="connections"]')
         painted_layout(g, lambda: compact('connections') and width('connections') == 48, 'compact connection rail')

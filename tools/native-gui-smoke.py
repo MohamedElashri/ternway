@@ -643,6 +643,25 @@ try:
     click('[data-action="clear-connection-search"]')
     wait(lambda: read("return document.querySelector('[data-field=server-search]').value==='';"), 'clearing search')
     check('saved connection labels and accents appear in the library and workspace tab, and search matches the label')
+    click('[data-action="workspace-home"]')
+    wait(lambda: shown('.host-card'), 'saved host cards on the Hosts page')
+    menu_positions = []
+    for card in ['.host-card:first-child', '.host-card:last-child']:
+        click(card)
+        wait(lambda: shown('.hosts-inspector[data-positioned]'), 'host actions are positioned')
+        geometry = read("""
+          const card = document.querySelector('.host-card[aria-expanded=true]').getBoundingClientRect();
+          const actions = document.querySelector('.hosts-inspector').getBoundingClientRect();
+          return {left: actions.left, adjacent: Math.abs(actions.top-card.bottom) <= 8 || Math.abs(card.top-actions.bottom) <= 8,
+            overlapsCard: actions.left < card.right && actions.right > card.left, fits: actions.right <= innerWidth};
+        """)
+        assert geometry['adjacent'] and geometry['overlapsCard'] and geometry['fits'], geometry
+        menu_positions.append(geometry['left'])
+        click('[data-action="close-library-host"]')
+        assert read("return document.activeElement?.classList.contains('host-card');")
+    assert menu_positions[1] > menu_positions[0] + 30, menu_positions
+    click('.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]')
+    check('host actions open beside each clicked card and return focus when closed')
     select_server_view('logs')
     wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
     select_server_view('dashboard')
@@ -845,9 +864,9 @@ try:
         const update = value => { filter.value = value; filter.setSelectionRange(2, 2); filter.dispatchEvent(new Event('input', {bubbles:true})); };
         filter.focus();
         update('absent');
-        const empty = row.hidden && !document.querySelector('[data-file-empty]').hidden && document.querySelector('[data-file-count]').textContent==='0 items';
+        const empty = !row.isConnected && !document.querySelector('[data-file-empty]').hidden && document.querySelector('[data-file-count]').textContent==='0 items';
         update('RENAME');
-        return empty && filter.isConnected && document.activeElement===filter && filter.selectionStart===2 && !row.hidden
+        return empty && filter.isConnected && document.activeElement===filter && filter.selectionStart===2 && row.isConnected && !row.hidden
           && document.querySelector('[data-file-empty]').hidden && document.querySelector('[data-file-count]').textContent==='1 item';
     """)
     click('[aria-label="Actions for renamed.txt"]')

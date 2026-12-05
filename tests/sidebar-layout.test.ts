@@ -29,12 +29,41 @@ function fixture(persist?: (key: string, value: string) => Promise<void>) {
   const handle = () => root.querySelector<HTMLElement>('[data-sidebar-resize]')!;
   const pointer = (name: string, target: Element | Window, x: number, id = 1) => {
     const event = new dom.window.Event(name, { bubbles: true, cancelable: true });
-    Object.assign(event, { pointerId: id, button: 0, isPrimary: true, clientX: x }); target.dispatchEvent(event);
+    Object.assign(event, { pointerId: id, button: 0, isPrimary: true, clientX: x, clientY: x }); target.dispatchEvent(event);
   };
   const key = (name: string, value: string) => handle().dispatchEvent(new dom.window.KeyboardEvent(name, { key: value, bubbles: true, cancelable: true }));
   const click = (selector: string) => root.querySelector<HTMLElement>(selector)!.click();
   return { dom, root, layout, writes, errors, operations, frames, flush: () => { const pending = [...frames.values()]; frames.clear(); for (const callback of pending) callback(0); }, pointer, key, click, handle, capture: () => capture, viewport: (value: number) => { viewport = value; layout.sync(); } };
 }
+
+test("the connection list can collapse independently and its height is saved after dragging", () => {
+  const f = fixture();
+  const flyout = f.root.querySelector<HTMLElement>("[data-sidebar-expanded]")!;
+  flyout.innerHTML = `<section class="server-section"><button data-sidebar-tree-toggle>Connections</button>
+    <div id="connections-tree"><input data-field="server-search"></div></section>${sidebarSeparator("height")}
+    <footer class="server-rail-foot"><div class="rail-foot-controls"></div><div class="rail-links"><button>Server monitor</button></div></footer>`;
+  Object.defineProperty(flyout, "clientHeight", { value: 680 });
+  Object.defineProperty(flyout.querySelector(".server-section"), "offsetHeight", { value: 320 });
+  Object.defineProperty(flyout.querySelector(".rail-links"), "offsetHeight", { value: 260 });
+  f.layout.sync();
+  const divider = flyout.querySelector<HTMLElement>('[data-sidebar-resize="height"]')!;
+  assert.equal(divider.getAttribute("aria-valuemax"), "384");
+  f.pointer("pointerdown", divider, 320);
+  f.pointer("pointermove", f.root, 500);
+  f.flush();
+  assert.equal(divider.getAttribute("aria-valuenow"), "384");
+  assert.deepEqual(f.writes, []);
+  f.pointer("pointerup", f.dom.window, 500);
+  assert.deepEqual(f.writes, [["sidebar-connections-height", "384"]]);
+  flyout.querySelector("input")!.focus();
+  f.click("[data-sidebar-tree-toggle]");
+  assert.equal(f.root.querySelector<HTMLElement>("#connections-tree")!.hidden, true);
+  assert.equal(divider.hidden, true);
+  assert.equal(f.dom.window.document.activeElement, flyout.querySelector("[data-sidebar-tree-toggle]"));
+  assert.ok(!flyout.querySelector(".rail-links")?.closest("[hidden]"));
+  assert.deepEqual(f.writes.at(-1), ["sidebar-tree-collapsed", "true"]);
+  f.dom.window.close();
+});
 
 test('collapse/expand retains content DOM, draft, scroll and accessible compact actions', async () => {
   const f = fixture();

@@ -17,9 +17,17 @@ function visible(element: HTMLElement, modal: HTMLElement): boolean {
   return true;
 }
 
-function focusable(modal: HTMLElement): HTMLElement[] {
-  return [...modal.querySelectorAll<HTMLElement>('button, a[href], input, select, textarea, summary, [tabindex], [contenteditable="true"]')]
-    .filter(element => element.tabIndex >= 0 && !element.matches(":disabled") && !element.classList.contains("native-select-source") && visible(element, modal));
+const controlSelector = 'button, a[href], input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+
+function isFocusable(element: HTMLElement, modal: HTMLElement): boolean {
+  return element.tabIndex >= 0 && !element.matches(":disabled") && !element.classList.contains("native-select-source") && visible(element, modal);
+}
+
+function edgeControl(modal: HTMLElement, last = false): HTMLElement | undefined {
+  const controls = modal.querySelectorAll<HTMLElement>(controlSelector);
+  for (let index = last ? controls.length - 1 : 0; index >= 0 && index < controls.length; index += last ? -1 : 1) {
+    if (isFocusable(controls[index], modal)) return controls[index];
+  }
 }
 
 /** Runs after a redraw, including dialogs without an explicit autofocus field. */
@@ -31,8 +39,9 @@ export function focusModal(root: HTMLElement, previousFocus?: Element | null): v
     return;
   }
   if (modal.contains(root.ownerDocument.activeElement)) return;
-  const controls = focusable(modal);
-  const target = controls.find(element => element.hasAttribute("autofocus")) ?? controls[0] ?? modal;
+  const autofocus = [...modal.querySelectorAll<HTMLElement>("[autofocus]")]
+    .find(element => element.matches(controlSelector) && isFocusable(element, modal));
+  const target = autofocus ?? edgeControl(modal) ?? modal;
   if (target === modal) modal.tabIndex = -1;
   target.focus({ preventScroll: true });
 }
@@ -46,15 +55,16 @@ export function containModalFocus(root: HTMLElement, event: FocusEvent): void {
 export function handleModalKeydown(root: HTMLElement, event: KeyboardEvent): boolean {
   const modal = activeModal(root);
   if (!modal) return false;
-  const controls = focusable(modal);
-  const focused = root.ownerDocument.activeElement;
   const outside = !modal.contains(event.target as Node);
-  const wrap = event.key === "Tab" && (outside || !controls.includes(focused as HTMLElement)
-    || (event.shiftKey ? focused === controls[0] : focused === controls.at(-1)));
+  if (event.key !== "Tab" && !outside) return false;
+  const focused = root.ownerDocument.activeElement as HTMLElement | null;
+  const wrap = event.key === "Tab" && (outside || !focused?.matches(controlSelector)
+    || !isFocusable(focused, modal) || focused === edgeControl(modal, !event.shiftKey));
   if (!outside && !wrap) return false;
   event.preventDefault();
   event.stopPropagation();
-  if (wrap && controls.length) (event.shiftKey ? controls.at(-1)! : controls[0]).focus();
+  const target = wrap ? edgeControl(modal, event.shiftKey) : undefined;
+  if (target) target.focus();
   else focusModal(root);
   return true;
 }

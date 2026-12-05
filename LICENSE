@@ -21,3 +21,54 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ternway modifications Copyright (c) 2026 Mohamed Elashri, also under the MIT License above.
+
+Third-party credits and upstream licenses
+
+The MIT notice above also accompanies the MIT-licensed components credited below.
+
+Ghostty — Copyright (c) 2024 Mitchell Hashimoto, Ghostty contributors
+https://github.com/ghostty-org/ghostty/blob/main/LICENSE
+Ghostty Rust bindings (Apache-2.0), derived from libghostty-rs (MIT OR Apache-2.0)
+https://github.com/prabirshrestha/gpui-cn/blob/main/LICENSE-APACHE
+https://github.com/Uzaaft/libghostty-rs/blob/master/LICENSE
+JetBrains Mono — Copyright 2020 The JetBrains Mono Project Authors (OFL-1.1)
+https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt
+vnc-rs — Copyright (c) 2022 Jovi Hsu and the vnc-rs contributors (MIT OR Apache-2.0)
+https://github.com/HsuJv/vnc-rs/blob/main/LICENSE-MIT
+https://github.com/HsuJv/vnc-rs/blob/main/LICENSE-APACHE
+Sixel compatibility and image decoding (MIT OR Apache-2.0)
+https://github.com/mkrueger/icy_sixel/blob/main/LICENSE-APACHE
+https://github.com/image-rs/image/blob/main/LICENSE-APACHE
+
+Color palettes adapted for Ternway
+
+GitHub VS Code theme — Copyright (c) 2020 Primer
+https://github.com/primer/github-vscode-theme/blob/main/LICENSE
+Primer Primitives — Copyright (c) 2018 GitHub Inc.
+https://github.com/primer/primitives/blob/main/LICENSE
+iTerm2 Color Schemes collection — Copyright (c) 2011 to Present Mark Badolato
+https://github.com/mbadolato/iTerm2-Color-Schemes/blob/master/LICENSE
+Catppuccin — Copyright (c) 2021 Catppuccin
+https://github.com/catppuccin/catppuccin/blob/main/LICENSE
+Solarized — Copyright (c) 2011 Ethan Schoonover
+https://github.com/altercation/solarized/blob/master/LICENSE
+Gruvbox — Pavel Pertsev (morhetz), MIT/X11
+https://github.com/morhetz/gruvbox#license
+Rosé Pine — Copyright (c) mvllow
+https://github.com/rose-pine/rose-pine-palette/blob/main/LICENSE
+Ayu — Copyright (c) 2016 Ike Kurghinyan
+https://github.com/ayu-theme/vscode-ayu/blob/master/LICENSE
+Kanagawa — Copyright (c) 2021 Tommaso Laurenzi
+https://github.com/rebelot/kanagawa.nvim/blob/master/LICENSE
+Night Owl — Copyright (c) 2018 Sarah Drasner
+https://github.com/sdras/night-owl-vscode-theme/blob/main/LICENSE.md
+Everforest — Copyright (c) 2019 sainnhe
+https://github.com/sainnhe/everforest/blob/master/LICENSE
+https://github.com/icewind/everforest.iterm2/blob/main/LICENSE
+Atom One — Copyright (c) 2011-2022 GitHub Inc.
+https://github.com/atom/atom/blob/master/LICENSE.md
+Tokyo Night and Tokyo Night Day — folke (Apache-2.0)
+https://github.com/folke/tokyonight.nvim/blob/main/LICENSE
+
+About Ternway includes the font package’s OFL text, the shared Apache-2.0
+text from src-tauri/src/vnc/engine/LICENSE-APACHE, and the VNC notices.

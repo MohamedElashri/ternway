@@ -82,7 +82,7 @@ def run(h):
     config_file = h['config'] / 'config'
     h['wait'](lambda: 'interface-font = georgia' in config_file.read_text(), 'interface font saved in the main config')
     h['click']('[data-settings-page="terminal"]')
-    assert h['read']("return getComputedStyle(document.querySelector('.config-key')).fontFamily.includes('Georgia');")
+    assert h['read']("return getComputedStyle(document.querySelector('.config-setting-label')).fontFamily.includes('Georgia');")
     h['click']('[data-settings-page="appearance"]')
     assert h['read']("return document.querySelector('[data-field=interface-font]').value==='georgia';")
     h['click']('[data-action="browse-interface-fonts"]')

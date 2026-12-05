@@ -44,12 +44,13 @@ function storePreferences() {
 }
 
 const percent = (value: number | null | undefined): string => value == null ? "—" : `${Math.round(value)}%`;
+const checkTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 function checkedAt(check: MonitorCheck | undefined): string {
   if (!check) return "—";
   const date = new Date(check.at);
   const iso = date.toISOString();
-  return `<time datetime="${iso}" title="${escapeHtml(formatDate(iso))}">${escapeHtml(date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }))}</time>`;
+  return `<time datetime="${iso}" title="${escapeHtml(formatDate(iso))}">${escapeHtml(checkTime.format(date))}</time>`;
 }
 
 function renderHistory(checks: readonly MonitorCheck[]): string {
@@ -74,6 +75,18 @@ function renderHostDetail(host: ServerProfile): string {
   </aside>`;
 }
 
+function renderMonitorRow(host: ServerProfile, watched: boolean, selected: boolean): string {
+  const id = escapeHtml(host.id);
+  const checks = history.get(host.id) ?? [];
+  const check = checks.at(-1);
+  const sample = check && "sample" in check ? check.sample : undefined;
+  const status = monitorStatus(check, preferences);
+  const disk = sample?.disks.find(disk => disk.mount === "/");
+  return `<tr data-monitor-row="${id}"><td><button type="button" class="icon-button monitor-watch" data-action="monitor-watch" data-monitor-host="${id}" aria-label="Watch ${escapeHtml(host.name)}" aria-pressed="${watched}">${icon("star")}</button></td>
+    <td><button type="button" class="utility-item-button" data-action="monitor-detail" data-monitor-host="${id}" aria-pressed="${selected}"><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(hostEndpoint(host))}</small></button></td>
+    <td><span class="monitor-status" data-status="${status}">${checkingId === host.id ? "Checking…" : statusNames[status]}</span></td><td>${percent(sample?.cpuPercent)}</td><td>${percent(sample?.memory?.percent)}</td><td>${percent(sample?.swap?.percent)}</td><td>${percent(disk?.percent)}</td><td>${sample?.load?.toFixed(2) ?? "—"}</td><td>${renderHistory(checks)}</td><td>${checkedAt(check)}</td></tr>`;
+}
+
 function renderRows(): string {
   const watched = new Set(preferences.watched);
   const hosts = state.snapshot.servers.filter(host => {
@@ -84,17 +97,7 @@ function renderRows(): string {
   const selected = hosts.find(host => host.id === selectedId);
   return `<div class="utility-table-layout${selected ? " has-detail" : ""}"><div class="panel table-panel"><div class="table-scroll" tabindex="0" role="region" aria-label="Server health measurements"><table class="monitor-table">
     <thead><tr><th>Watch</th><th>Host</th><th>Status</th><th>CPU</th><th>RAM</th><th>Swap</th><th>Disk</th><th>Load</th><th>Last 24 checks</th><th>Last checked</th></tr></thead><tbody>
-    ${hosts.map(host => {
-      const id = escapeHtml(host.id);
-      const checks = history.get(host.id) ?? [];
-      const check = checks.at(-1);
-      const sample = check && "sample" in check ? check.sample : undefined;
-      const status = monitorStatus(check, preferences);
-      const disk = sample?.disks.find(disk => disk.mount === "/");
-      return `<tr><td><button type="button" class="icon-button monitor-watch" data-action="monitor-watch" data-monitor-host="${id}" aria-label="Watch ${escapeHtml(host.name)}" aria-pressed="${watched.has(host.id)}">${icon("star")}</button></td>
-        <td><button type="button" class="utility-item-button" data-action="monitor-detail" data-monitor-host="${id}" aria-pressed="${selected?.id === host.id}"><strong>${escapeHtml(host.name)}</strong><small>${escapeHtml(hostEndpoint(host))}</small></button></td>
-        <td><span class="monitor-status" data-status="${status}">${checkingId === host.id ? "Checking…" : statusNames[status]}</span></td><td>${percent(sample?.cpuPercent)}</td><td>${percent(sample?.memory?.percent)}</td><td>${percent(sample?.swap?.percent)}</td><td>${percent(disk?.percent)}</td><td>${sample?.load?.toFixed(2) ?? "—"}</td><td>${renderHistory(checks)}</td><td>${checkedAt(check)}</td></tr>`;
-    }).join("") || `<tr><td colspan="10" class="empty-table">${state.snapshot.servers.length ? "No hosts match this filter." : "Save an SSH host to start checking its health."}</td></tr>`}</tbody></table></div></div>
+    ${hosts.map(host => renderMonitorRow(host, watched.has(host.id), selected?.id === host.id)).join("") || `<tr><td colspan="10" class="empty-table">${state.snapshot.servers.length ? "No hosts match this filter." : "Save an SSH host to start checking its health."}</td></tr>`}</tbody></table></div></div>
     ${selected ? renderHostDetail(selected) : ""}</div>`;
 }
 
@@ -121,18 +124,65 @@ function refreshView(): void {
   if (!results) return;
   const active = document.activeElement;
   const button = active instanceof HTMLButtonElement && results.contains(active) ? active : undefined;
-  const scroll = results.querySelector(".table-scroll")?.scrollLeft ?? 0;
+  const previous = results.querySelector(".table-scroll");
+  const scroll = previous ? { left: previous.scrollLeft, top: previous.scrollTop } : null;
   results.innerHTML = renderRows();
   const table = results.querySelector<HTMLElement>(".table-scroll");
-  if (table) table.scrollLeft = scroll;
+  if (table && scroll) { table.scrollLeft = scroll.left; table.scrollTop = scroll.top; }
   if (button) {
     [...results.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")].find(next =>
       next.dataset.action === button.dataset.action && next.dataset.monitorHost === button.dataset.monitorHost
         && next.dataset.serverId === button.dataset.serverId)?.focus({ preventScroll: true });
   }
+  refreshControls();
+}
+
+function refreshControls(): void {
   const refresh = root.querySelector<HTMLButtonElement>('[data-action="monitor-refresh"]');
   if (refresh) refresh.disabled = refreshing || !state.snapshot.servers.some(host => preferences.watched.includes(host.id));
+  const check = root.querySelector<HTMLButtonElement>('.monitor-detail [data-action="monitor-check"]');
+  if (check) check.disabled = refreshing;
 }
+
+function showMonitorDetail(id: string | null): void {
+  const layout = root.querySelector("[data-monitor-results] > .utility-table-layout");
+  if (!layout) return;
+  const previous = layout.querySelector<HTMLButtonElement>('[data-action="monitor-detail"][aria-pressed="true"]');
+  const host = id ? state.snapshot.servers.find(item => item.id === id) : undefined;
+  const next = host ? layout.querySelector<HTMLButtonElement>(`[data-action="monitor-detail"][data-monitor-host="${CSS.escape(host.id)}"]`) : null;
+  if (previous !== next) {
+    previous?.setAttribute("aria-pressed", "false");
+    next?.setAttribute("aria-pressed", "true");
+  }
+  const detail = layout.querySelector(".monitor-detail");
+  const restoreFocus = detail?.contains(document.activeElement);
+  layout.classList.toggle("has-detail", Boolean(next));
+  if (host && next) {
+    const html = renderHostDetail(host);
+    if (detail) detail.outerHTML = html;
+    else layout.insertAdjacentHTML("beforeend", html);
+  } else {
+    detail?.remove();
+  }
+  if (restoreFocus) (next ?? previous)?.focus({ preventScroll: true });
+}
+
+function refreshHostRow(host: ServerProfile): void {
+  const results = root.querySelector("[data-monitor-results]");
+  if (!results) return;
+  if (filter !== "all" && filter !== "watched") { refreshView(); return; }
+  const watched = preferences.watched.includes(host.id);
+  const selector = `[data-monitor-row="${CSS.escape(host.id)}"]`;
+  const row = results.querySelector<HTMLElement>(selector);
+  if (!row) return;
+  const focused = document.activeElement as HTMLElement | null;
+  const action = focused && row.contains(focused) ? focused.dataset.action : undefined;
+  row.outerHTML = renderMonitorRow(host, watched, host.id === selectedId);
+  if (action) results.querySelector<HTMLButtonElement>(`${selector} [data-action="${CSS.escape(action)}"]`)?.focus({ preventScroll: true });
+  const detail = host.id === selectedId ? results.querySelector(".monitor-detail") : null;
+  if (detail) detail.outerHTML = renderHostDetail(host);
+}
+
 
 export function saveMonitorThresholds(form: HTMLFormElement): void {
   const data = new FormData(form);
@@ -161,8 +211,10 @@ function monitorError(error: unknown): string {
 
 async function checkHost(host: ServerProfile): Promise<void> {
   const operationId = crypto.randomUUID();
+  const libraryId = state.librarySelection.activeId;
   checkingId = host.id;
-  refreshView();
+  const status = root.querySelector(`[data-monitor-row="${CSS.escape(host.id)}"] .monitor-status`);
+  if (status) status.textContent = "Checking…";
   let timedOut = false;
   const timeout = window.setTimeout(() => {
     timedOut = true;
@@ -179,18 +231,21 @@ async function checkHost(host: ServerProfile): Promise<void> {
     checkingId = null;
   }
   const current = state.snapshot.servers.find(item => item.id === host.id);
-  if (!current || current.host !== host.host || current.port !== host.port || current.username !== host.username) return;
+  if (!current || libraryId !== state.librarySelection.activeId || current.host !== host.host || current.port !== host.port || current.username !== host.username) return;
   history.set(host.id, [...(history.get(host.id) ?? []).slice(-23), check]);
   if ("sample" in check) hostHealth.set(host.id, {
     memory: check.sample.memory?.percent, disk: check.sample.disks.find(disk => disk.mount === "/")?.percent,
   });
+  refreshHostRow(current);
 }
 
 async function refreshHosts(id?: string, automatic = false): Promise<void> {
   if (refreshing) return;
   const options = currentPreferences();
-  const hosts = state.snapshot.servers.filter(host => id ? id === host.id : options.watched.includes(host.id));
+  const watched = new Set(options.watched);
+  const hosts = state.snapshot.servers.filter(host => id ? id === host.id : watched.has(host.id));
   refreshing = true;
+  refreshControls();
   try {
     for (const host of hosts) {
       if (automatic && timer === undefined) break;
@@ -198,7 +253,7 @@ async function refreshHosts(id?: string, automatic = false): Promise<void> {
     }
   } finally {
     refreshing = false;
-    refreshView();
+    refreshControls();
   }
 }
 
@@ -227,13 +282,15 @@ export async function serverMonitorAction(action: string, button: HTMLElement): 
         const options = currentPreferences();
         options.watched = options.watched.includes(id) ? options.watched.filter(host => host !== id) : [...options.watched, id];
         storePreferences();
-        refreshView();
+        const host = state.snapshot.servers.find(item => item.id === id);
+        if (filter === "watched") refreshView();
+        else if (host) { refreshHostRow(host); refreshControls(); }
       }
       break;
     case "monitor-detail":
     case "monitor-close":
       selectedId = action === "monitor-detail" ? id ?? null : null;
-      refreshView();
+      showMonitorDetail(selectedId);
       break;
     case "monitor-filter": {
       const next = filters.find(([value]) => value === button.dataset.monitorFilter);

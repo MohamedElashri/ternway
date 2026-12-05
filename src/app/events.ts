@@ -4,7 +4,7 @@ import { applyGitLibrary, returnGitLibrary, reviewGitLibrary, showGitLibrary } f
 import { saveLaunchShortcut } from "./launch-shortcuts";
 import { backToServiceShortcuts, editServiceShortcut, newServiceShortcut, preserveServiceShortcutDraft, runServiceShortcut, saveServiceShortcutForm, showServiceShortcuts } from "./actions/service-shortcuts";
 import { bookmarkCurrentDirectory, openDirectoryInVsCode, removeDirectoryBookmark } from "./directory-bookmarks";
-import { createConfigProfile, deleteConfigProfile, discardConfigChanges, inheritConfigField, saveConfigForm, selectConfigProfile, updateConfigField } from "./config-editor";
+import { createConfigProfile, deleteConfigProfile, discardConfigChanges, importGhosttyConfig, inheritConfigField, saveConfigForm, selectConfigProfile, selectConfigSection, updateConfigField } from "./config-editor";
 import { mutateConnectionLibrary, refreshConnectionLibrary } from "./connection-sidebar";
 import { discoverInfrastructure, openHostResource, refreshHostResources, toggleHostResources } from "./host-resource-actions";
 import { revealConnectionFolder, remapCollapsedFolders } from "./connection-groups";
@@ -49,7 +49,7 @@ import { chooseProxmoxCa, connectDesktopScreen, copyDesktopClipboard, openDeskto
 import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServer, deleteGroup, deleteServer, disconnectActiveServer, duplicateServer, openPackageDetails, resetCredentialsForm, resetUserPasswordForm, runCronAction, runPackageAction, runUserAction, saveCronForm, saveServerForm, saveWorkspaceTabRenameForm, submitMasterPasswordForm } from "./actions/servers";
 import { saveFolderDefaults, syncFolderInheritance } from "./folder-defaults";
 import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
-import { groupKey, render, renderConnectionSidebar, renderSettingsDialog, updateHostsResults } from "./render";
+import { groupKey, render, renderConnectionSidebar, renderSettingsDialog, updateHostsResults, updateSelectedHost } from "./render";
 import { closeCustomSelects, syncCustomSelect } from "./select-controls";
 import { cancelCurrentOperation, finishHostKeyPrompt, finishSshPasswordPrompt, setError } from "./session";
 import { activeCapabilities, activeTerminalTabByWorkspace, appWindow, createLogViewer, DEFAULT_INTERFACE_SCALE, root, state } from "./state";
@@ -86,6 +86,10 @@ const tailscaleImport = new TailscaleImportController({
 
 export async function handleClick(event: MouseEvent): Promise<void> {
   const clickedElement = event.target as HTMLElement;
+  if (state.hostsView.selectedId && root.querySelector(".hosts-inspector") && !clickedElement.closest(".hosts-inspector, .host-card")) {
+    state.hostsView.selectedId = null;
+    updateSelectedHost();
+  }
   if (workspaceTabDrag.suppressesClick() && clickedElement.closest(".workspace-tab[data-workspace-tab]")) {
     event.preventDefault();
     return;
@@ -432,10 +436,10 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "inspect-library-host":
     case "close-library-host": {
       const id = target.dataset.libraryHost ?? state.hostsView.selectedId;
-      state.hostsView.selectedId = target.dataset.libraryHost ?? null;
-      updateHostsResults();
-      const card = [...root.querySelectorAll<HTMLButtonElement>(".host-card")].find(button => button.dataset.libraryHost === id);
-      if (state.hostsView.selectedId) root.querySelector<HTMLButtonElement>(".hosts-inspector [data-server-id]")?.focus();
+      state.hostsView.selectedId = target.dataset.libraryHost === state.hostsView.selectedId ? null : target.dataset.libraryHost ?? null;
+      updateSelectedHost();
+      const card = id ? root.querySelector<HTMLButtonElement>(`.host-card[data-library-host="${CSS.escape(id)}"]`) : null;
+      if (state.hostsView.selectedId) root.querySelector<HTMLButtonElement>(".hosts-inspector [data-server-id]")?.focus({ preventScroll: true });
       else (card ?? root.querySelector<HTMLInputElement>('[data-field="hosts-search"]'))?.focus({ preventScroll: true });
       break;
     }
@@ -798,6 +802,8 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "config-inherit": if (target.dataset.configReset) inheritConfigField(target.dataset.configReset); break;
     case "config-profile-create": await createConfigProfile(); break;
     case "config-profile-delete": await deleteConfigProfile(); break;
+    case "config-section": selectConfigSection(target.dataset.configSection); break;
+    case "import-ghostty-config": await importGhosttyConfig(); break;
     case "config-discard": await discardConfigChanges(); break;
     case "reload-config": await loadTerminalConfig(true); render(); break;
     case "new-terminal": await openNewTerminal(); break;
@@ -1137,6 +1143,12 @@ export function handleKeydown(event: KeyboardEvent): void {
   }
 
   if (composingText(event)) return;
+  if (event.key === "Escape" && !state.modal && root.querySelector(".hosts-inspector")) {
+    event.preventDefault();
+    event.stopPropagation();
+    root.querySelector<HTMLButtonElement>('[data-action="close-library-host"]')?.click();
+    return;
+  }
   if (moveInstalledFontFocus(event)) return;
   if (event.key === "Escape" && state.folderMenuPath !== null && !state.modal) {
     const path = state.folderMenuPath; state.folderMenuPath = null;

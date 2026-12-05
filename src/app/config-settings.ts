@@ -1,4 +1,4 @@
-import { parseConfig, type ConfigEntry, type TerminalConfig } from "./config.ts";
+import { CONNECTION_SIDEBAR_HEIGHT, parseConfig, type ConfigEntry, type TerminalConfig } from "./config.ts";
 import { escapeHtml } from "./format.ts";
 import { CUSTOM_THEME_IDS, THEME_PRESETS } from "./theme-presets.ts";
 import { INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_TEXT_SIZES } from "./interface-preferences.ts";
@@ -17,6 +17,13 @@ export interface SettingDefinition {
   repeated?: boolean;
   fallback?: string;
 }
+export const TERMINAL_SECTIONS = [
+  { id: "display", label: "Text & colors", groups: ["Text", "Cursor", "Colors"] },
+  { id: "behavior", label: "Behavior", groups: ["Shell", "Session", "Clipboard", "Privacy", "Keyboard", "Notifications"] },
+  { id: "layout", label: "Window & layout", groups: ["Workspace", "Window", "Quick terminal"] },
+  { id: "files", label: "Profiles & files", groups: ["Profiles", "Updates"] },
+] as const;
+export type TerminalSection = typeof TERMINAL_SECTIONS[number]["id"];
 const select = (key: string, label: string, property: string, group: string, options: readonly string[], help?: string): SettingDefinition => ({ key, label, property, group, kind: "select", options, help });
 const bool = (key: string, label: string, property: string, group: string, help?: string): SettingDefinition => select(key, label, property, group, ["true", "false"], help);
 const text = (key: string, label: string, property: string, group: string, help?: string): SettingDefinition => ({ key, label, property, group, kind: "text", help });
@@ -35,11 +42,13 @@ export const CONFIG_SETTINGS: readonly SettingDefinition[] = [
   select("interface-scale", "Interface scale", "interfaceScale", "Workspace", ["", "0.8", "1", "1.2", "1.4", "1.6", "1.8", "2"]),
   number("sidebar-width", "Connections width (pixels)", "sidebarWidth", "Workspace", 160, 600, "Drag the connection sidebar edge to resize; widths adapt to leave room for the workspace."),
   bool("sidebar-collapsed", "Collapse connections", "sidebarCollapsed", "Workspace"),
+  number("sidebar-connections-height", "Connection list height", "sidebarConnectionsHeight", "Workspace", CONNECTION_SIDEBAR_HEIGHT.min, CONNECTION_SIDEBAR_HEIGHT.max, "Drag the horizontal divider to adjust the height in pixels."),
+  bool("sidebar-tree-collapsed", "Hide the connection list", "sidebarTreeCollapsed", "Workspace", "Manage and Utilities stay visible when the list is hidden."),
   number("tools-sidebar-width", "Connection tools width (pixels)", "toolsSidebarWidth", "Workspace", 140, 400),
   bool("tools-sidebar-collapsed", "Collapse connection tools", "toolsSidebarCollapsed", "Workspace"),
   lines("font-family", "Font families", "fontFamily", "Text", "One font per line, in fallback order. Empty uses bundled JetBrains Mono."),
   number("font-size", "Font size (points)", "fontSize", "Text", 0, 200),
-  text("theme", "Terminal theme", "theme", "Text", "Theme name or light:Name,dark:Name. Empty follows the workspace theme."),
+  text("theme", "Terminal palette override", "theme", "Text", "Leave blank to follow Ternway’s workspace theme. Enter a built-in or Ghostty theme name to override it."),
   ...Object.entries({ background: "Background", foreground: "Foreground", "cursor-color": "Cursor", "cursor-text": "Cursor text", "selection-background": "Selection background", "selection-foreground": "Selection text" }).map(([key, label]) => ({ key, label, group: "Colors", kind: "color" as const })),
   lines("palette", "ANSI palette", "colors.palette", "Colors", "One index=#rrggbb per line; indices 0–255. Empty restores theme colors."),
   select("cursor-style", "Cursor shape", "cursorStyle", "Cursor", ["block", "bar", "underline"]),
@@ -125,21 +134,43 @@ export function updatesFromFields(fields: Iterable<[string, string]>, baseline: 
   return updates;
 }
 
-export const MAIN_ONLY_SETTINGS = new Set(["sidebar-width", "sidebar-collapsed", "tools-sidebar-width", "tools-sidebar-collapsed", "app-theme", "app-theme-light", "app-theme-dark", "interface-density", "interface-font", "interface-scale", "interface-text-size", "interface-motion", "fullscreen", "window-width", "window-height", "window-theme", "window-decoration", "window-save-state", "clipboard-history", "save-scrollback", "quick-terminal-position", "quick-terminal-size", "quick-terminal-autohide", "auto-update", "auto-update-channel"]);
+export const MAIN_ONLY_SETTINGS = new Set(["sidebar-width", "sidebar-collapsed", "sidebar-connections-height", "sidebar-tree-collapsed", "tools-sidebar-width", "tools-sidebar-collapsed", "app-theme", "app-theme-light", "app-theme-dark", "interface-density", "interface-font", "interface-scale", "interface-text-size", "interface-motion", "fullscreen", "window-width", "window-height", "window-theme", "window-decoration", "window-save-state", "clipboard-history", "save-scrollback", "quick-terminal-position", "quick-terminal-size", "quick-terminal-autohide", "auto-update", "auto-update-channel"]);
 
-export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<string, string>, profile = false): string {
+function optionLabel(value: string): string {
+  if (!value) return "Default or inherited";
+  if (value === "true") return "On";
+  if (value === "false") return "Off";
+  return THEME_PRESETS.find(theme => theme.id === value)?.name ?? value.replace(/(^|[-_])([a-z])/g, (_, boundary: string, letter: string) => (boundary ? " " : "") + letter.toUpperCase());
+}
+
+export function ghosttyConfigFields(entries: readonly ConfigEntry[], includeColors: boolean): Map<string, string> {
+  const behavior = new Set(["Text", "Cursor", "Clipboard", "Shell", "Session", "Keyboard", "Notifications"]);
+  const result = new Map<string, string>();
+  for (const setting of CONFIG_SETTINGS) {
+    if (setting.key === "theme" || MAIN_ONLY_SETTINGS.has(setting.key) || !(behavior.has(setting.group) || includeColors && setting.group === "Colors")) continue;
+    if (!includeColors && colorProperties[setting.key]) continue;
+    const matches = entries.filter(entry => entry.key === setting.key);
+    if (!matches.length) continue;
+    const { config, errors } = parseConfig(matches);
+    if (!errors.length) result.set(setting.key, settingValue(setting, config));
+  }
+  return result;
+}
+
+export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<string, string>, profile = false, section?: TerminalSection): string {
   const settings = CONFIG_SETTINGS.filter(field => !field.key.startsWith("tools-sidebar-"));
-  const groups = [...new Set(settings.map(field => field.group))];
+  const groups: readonly string[] = TERMINAL_SECTIONS.find(current => current.id === section)?.groups ?? [...new Set(settings.map(field => field.group))];
   return groups.map(group => `<details class="config-setting-group" ${["Text", "Workspace"].includes(group) ? "open" : ""}><summary>${escapeHtml(group)}</summary><div class="config-setting-grid">${settings.filter(field => field.group === group).map(field => {
     const value = values?.get(field.key) ?? settingValue(field, config);
     const name = `config:${field.key}`;
     const global = profile && MAIN_ONLY_SETTINGS.has(field.key);
-    const attrs = `name="${name}" data-config-key="${field.key}" spellcheck="false" ${global ? "disabled" : ""}`;
+    const id = `config-field-${field.key}`;
+    const attrs = `id="${id}" name="${name}" data-config-key="${field.key}" title="${field.key}" spellcheck="false" ${global ? "disabled" : ""}`;
     const available = settingOptions(field, config);
     const options = available && !available.includes(value) ? [value, ...available] : available;
     const control = field.kind === "lines" ? `<textarea ${attrs} rows="3">${escapeHtml(value)}</textarea>`
-      : options ? `<select ${attrs}>${options.map(option => `<option value="${escapeHtml(option)}" ${option === value ? "selected" : ""}>${escapeHtml(option || "Default / inherit")}</option>`).join("")}</select>`
-      : `<input ${attrs} type="${field.kind === "number" ? "number" : "text"}" value="${escapeHtml(value)}" ${field.kind === "number" ? `min="${field.min}" max="${field.max}" step="${field.step}"` : ""} ${field.kind === "color" ? 'placeholder="#rrggbb or empty for theme"' : ""}/>`;
-    return `<label class="field ${field.kind === "lines" ? "field-wide" : ""}"><span>${escapeHtml(field.label)}</span>${control}${global ? `<small>Set in Main configuration; shared by all profiles.</small>` : field.help ? `<small>${escapeHtml(field.help)}</small>` : ""}<small class="config-key">${field.key}</small><button type="button" class="button button-quiet config-reset-field" data-action="config-inherit" data-config-reset="${field.key}" ${global ? "disabled" : ""}>Use inherited / default value</button></label>`;
+      : options ? `<select ${attrs}>${options.map(option => `<option value="${escapeHtml(option)}" ${option === value ? "selected" : ""}>${escapeHtml(optionLabel(option))}</option>`).join("")}</select>`
+      : `<input ${attrs} type="${field.kind === "number" ? "number" : "text"}" value="${escapeHtml(value)}" ${field.kind === "number" ? `min="${field.min}" max="${field.max}" step="${field.step}"` : ""} ${field.kind === "color" ? 'placeholder="Theme default"' : field.key === "theme" ? 'placeholder="Follow workspace theme"' : ""}/>`;
+    return `<div class="config-setting field ${field.kind === "lines" ? "field-wide" : ""}"><div class="config-setting-label"><label for="${id}">${escapeHtml(field.label)}</label>${global ? "" : `<button type="button" class="button button-quiet config-reset-field" data-action="config-inherit" data-config-reset="${field.key}" aria-label="Reset ${escapeHtml(field.label)} to its default or inherited value">Reset</button>`}</div>${control}${global ? `<small>Set this in Main configuration.</small>` : field.help ? `<small>${escapeHtml(field.help)}</small>` : ""}</div>`;
   }).join("")}</div></details>`).join("");
 }
