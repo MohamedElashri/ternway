@@ -557,7 +557,7 @@ try:
     wait(lambda: 'Company/Production' in invoke('get_state')['connectionFolders'], 'rename folder subtree inline')
     create_folder('', 'Temporary')
     sidebar_drag('[data-folder-path="Temporary"]', '[data-folder-path="Company"]')
-    wait(lambda: invoke('get_state')['connectionFolderOrder'][0]=='Temporary', 'drag folder order persists')
+    wait(lambda: invoke('get_state')['connectionFolderOrder'][:1]==['Temporary'], 'drag folder order persists')
     other_connection = next(server for server in invoke('get_state')['servers'] if server['id']!=saved_connection['id'])
     sidebar_drag(f'.server-item[data-server-id="{other_connection["id"]}"]', '[data-folder-path="Temporary"]')
     wait(lambda: next(server for server in invoke('get_state')['servers'] if server['id']==other_connection['id'])['groupName']=='Temporary', 'move connection before folder removal')
