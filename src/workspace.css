@@ -8,7 +8,7 @@
   --workspace-hover: color-mix(in srgb, var(--ink) 8%, transparent);
   --workspace-edge: color-mix(in srgb, var(--line) 75%, transparent);
   --workspace-selected: color-mix(in srgb, var(--accent) 15%, var(--canvas));
-  --workspace-button-border: color-mix(in srgb, var(--ink) 35%, var(--line-strong));
+  --workspace-button-border: color-mix(in srgb, var(--ink) 48%, var(--line-strong));
   position: relative;
   grid-template: var(--workspace-header-height) minmax(0, 1fr) / var(--connections-width, 238px) minmax(0, 1fr);
 }

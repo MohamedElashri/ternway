@@ -170,7 +170,7 @@ def review_desktop(h):
         close_appearance()
 
     evidence = {}
-    for theme_id in ('ternway-dark', 'ternway-light'):
+    for theme_id in ('ternway-dark', 'ternway-light', 'github-dark-dimmed'):
         theme(theme_id)
         evidence[theme_id] = quality(h, *controls)
         review_hover(h, DOCK_FILES)
