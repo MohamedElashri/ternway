@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 - 2026-12-17
+
+- Make Manage, Utilities, Dock Files, and connection recovery actions easier to see.
+- Improve keyboard focus and button contrast in light, dark, and dimmed themes.
+- Update the desktop runtime and bundled SSH dependencies.
+
 ## 0.8.1 - 2026-12-05
 
 - Collapse and resize the connection list. Host actions open next to the selected card.
