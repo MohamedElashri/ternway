@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 
 test("frontend IPC calls reference registered Tauri commands", () => {
   const backend = readFileSync(new URL("../src-tauri/src/lib.rs", import.meta.url), "utf8");

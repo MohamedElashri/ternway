@@ -9,15 +9,15 @@ use rustls::pki_types::{CertificateDer, ServerName as TlsServerName, UnixTime};
 use rustls::{DigitallySignedStruct, SignatureScheme};
 use tokio::io::{AsyncRead, AsyncWrite};
 
-use ironrdp_connector::credssp::CredsspSequence;
+use ironrdp_connector::credssp::{CredsspAuth, CredsspSequence};
 use ironrdp_connector::sspi::credssp::TsRequest;
 use ironrdp_connector::sspi::generator::{GeneratorState, NetworkRequest};
 use ironrdp_connector::{
-    custom_err, general_err, reason_err, BitmapConfig, ClientConnector, ClientConnectorState,
-    Config, ConnectionResult, ConnectorError, ConnectorErrorKind, ConnectorResult, Credentials,
-    DesktopSize, ServerName,
+    custom_err, general_err, reason_err, AudioPlaybackMode, BitmapConfig, ClientConnector,
+    ClientConnectorState, Config, ConnectionResult, ConnectorError, ConnectorErrorKind,
+    ConnectorResult, Credentials, DesktopSize, ServerName,
 };
-use ironrdp_pdu::gcc::{ConnectionType, KeyboardType};
+use ironrdp_pdu::gcc::{ConnectionType, KeyboardType, RdpVersion};
 use ironrdp_pdu::rdp::capability_sets::{
     client_codecs_capabilities, BitmapCodecs, MajorPlatformType, RailSupportLevel,
 };
@@ -334,7 +334,7 @@ where
         selected_protocol,
         ServerName::new(server_name),
         public_key.to_vec(),
-        None,
+        CredsspAuth::Ntlm,
     )?;
     let mut buf = WriteBuf::new();
     loop {
@@ -530,6 +530,7 @@ pub fn connector_config(
             lossy_compression: false,
             color_depth: 32,
             codecs: client_codecs_capabilities(&[]).unwrap_or(BitmapCodecs(Vec::new())),
+            drawing_orders: false,
         }),
     };
     Config {
@@ -541,6 +542,7 @@ pub fn connector_config(
         device_scale_factor: None,
         monitor_extended_layout: None,
         relative_mouse_input: false,
+        rdp_version: RdpVersion::V5_PLUS,
         // What the connection request asks for ([Nla]); never Standard RDP Security. Either
         // way the connection is inside TLS: CredSSP runs on top of it.
         enable_tls: nla != Nla::Required,
@@ -571,7 +573,9 @@ pub fn connector_config(
         // ZestSSH Host reads its one-time secret from that PDU without the flag, which asks a
         // Windows server to sign a person in.)
         autologon: matches!(nla, Nla::Required | Nla::Offered),
+        #[allow(deprecated, reason = "IronRDP still requires this field in struct literals")]
         enable_audio_playback: false,
+        audio_playback_mode: Some(AudioPlaybackMode::Disabled),
         enable_audio_capture: false,
         performance_flags: PerformanceFlags::default(),
         license_cache: None,

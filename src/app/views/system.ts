@@ -3,6 +3,7 @@ import { renderCommandResults } from "../command-results";
 import { renderTerminalTab } from "../tab-view";
 import { renderTabActions } from "../tab-menu";
 import { renderTerminalControls } from "../terminal-controls";
+import { renderReconnectAction } from "../terminal-reconnect";
 import { icon } from "../../icons";
 import type { ProcessInfo, RemoteFile, ServiceInfo } from "../../types";
 import { leaves } from "../panes";
@@ -89,7 +90,7 @@ export function paneCount(group: TerminalGroup): string {
 /** Local shells fill the content area below their tab strip. */
 function renderLocalTerminal(): string {
   const current = state.terminalTabs.find(tab => tab.id === state.activeTerminalTabId);
-  return `<section class="terminal-workspace terminal-workspace-local" aria-label="Local terminal"><div class="terminal-session-bar">${renderTabStrip()}${quickMode ? "" : renderTerminalControls(current, false)}</div>${current?.phase === "dormant" ? `<div class="terminal-meta"><span>Saved layout · session not started</span>${quickMode ? '<button class="text-button" data-action="reconnect-terminal">Start session</button>' : ""}</div>` : ""}${current ? '<div class="terminal-surface" data-terminal-surface></div>' : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>No local terminals open</h2><button class="button button-primary" data-action="new-terminal">${icon("plus")} New terminal</button></div>`}</section>`;
+  return `<section class="terminal-workspace terminal-workspace-local" aria-label="Local terminal"><div class="terminal-session-bar">${renderTabStrip()}${quickMode ? "" : renderTerminalControls(current, false)}</div>${current?.phase === "dormant" ? `<div class="terminal-meta"><span>Saved layout · session not started</span>${quickMode ? renderReconnectAction(current) : ""}</div>` : ""}${current ? '<div class="terminal-surface" data-terminal-surface></div>' : `<div class="terminal-empty"><div class="terminal-empty-art">${icon("terminal")}</div><h2>No local terminals open</h2><button class="button button-primary" data-action="new-terminal">${icon("plus")} New terminal</button></div>`}</section>`;
 }
 
 export function renderProcesses(): string {

@@ -521,7 +521,7 @@ mod tests {
         let restored =
             Store::open(&path.join("restored.db"), &path.join("restored-vault")).unwrap();
         use sha2::{Digest, Sha256};
-        let checksum = format!("{:x}", Sha256::digest(std::fs::read(&backup).unwrap()));
+        let checksum = hex::encode(Sha256::digest(std::fs::read(&backup).unwrap()));
         restored
             .restore_backup(&backup, &checksum, &path.join("recovery.json"))
             .unwrap();

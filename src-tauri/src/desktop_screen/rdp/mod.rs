@@ -11,7 +11,7 @@ use audio::Speaker;
 use channels::{ChannelGuard, Look};
 use clipboard::Clipboard;
 use ironrdp_connector::connection_activation::ConnectionActivationState;
-use ironrdp_connector::ClientConnector;
+use ironrdp_connector::{AudioPlaybackMode, ClientConnector};
 use ironrdp_graphics::image_processing::PixelFormat;
 use ironrdp_mstsgu::{GwClient, GwConnectTarget};
 use ironrdp_pdu::gcc::{ClientMonitorData, Monitor, MonitorFlags};
@@ -119,13 +119,16 @@ where
     );
     config.monitor_layout = monitor_layout(count);
     config.pointer_software_rendering = true;
-    config.enable_audio_playback = request.sound && allow_redirect;
+    let play_audio = request.sound && allow_redirect;
+    if play_audio {
+        config.audio_playback_mode = Some(AudioPlaybackMode::Client);
+    }
     let credentials = auth::hold_credentials(&mut config);
     let mut connector = ClientConnector::new(config, ([127, 0, 0, 1], 0).into());
     if allow_redirect {
         connector = connector.with_static_channel(Clipboard::new(true));
     }
-    if request.sound && allow_redirect {
+    if play_audio {
         connector = connector
             .with_static_channel(Rdpsnd::new(Box::new(Speaker::new(session.audio.clone()))));
     }

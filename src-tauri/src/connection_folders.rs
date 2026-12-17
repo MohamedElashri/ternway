@@ -314,7 +314,7 @@ mod tests {
         let backup = dir.join("backup.json");
         store.export_backup(&backup, false).unwrap();
         use sha2::{Digest, Sha256};
-        let checksum = format!("{:x}", Sha256::digest(std::fs::read(&backup).unwrap()));
+        let checksum = hex::encode(Sha256::digest(std::fs::read(&backup).unwrap()));
         store.change_connection_folder("Company", None).unwrap();
         store.set_connection_order(&[]).unwrap();
         store

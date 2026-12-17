@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 from native_webdriver import request as webdriver_request
 import native_directory_review
+import native_workspace_actions_review
 
 if not sys.platform.startswith("linux"):
     raise SystemExit("Run this harness on an isolated Linux test runner.")
@@ -557,7 +558,7 @@ try:
     wait(lambda: 'Company/Production' in invoke('get_state')['connectionFolders'], 'rename folder subtree inline')
     create_folder('', 'Temporary')
     sidebar_drag('[data-folder-path="Temporary"]', '[data-folder-path="Company"]')
-    wait(lambda: invoke('get_state')['connectionFolderOrder'][0]=='Temporary', 'drag folder order persists')
+    wait(lambda: invoke('get_state')['connectionFolderOrder'][:1]==['Temporary'], 'drag folder order persists')
     other_connection = next(server for server in invoke('get_state')['servers'] if server['id']!=saved_connection['id'])
     sidebar_drag(f'.server-item[data-server-id="{other_connection["id"]}"]', '[data-folder-path="Temporary"]')
     wait(lambda: next(server for server in invoke('get_state')['servers'] if server['id']==other_connection['id'])['groupName']=='Temporary', 'move connection before folder removal')
@@ -616,7 +617,9 @@ try:
     type_into('[data-form="ssh-password"] [name="password"]', 'incorrect fixture password')
     click('[data-form="ssh-password"] button[type="submit"]')
     wait(lambda: read("return document.querySelector('.workspace-connection-status')?.textContent.includes('Connection failed');"), 'rejected password leaves a retryable connection')
-    click('[data-action="reconnect-terminal"]')
+    native_workspace_actions_review.review_recovery(globals(), native_workspace_actions_review.RECONNECT, 'workspace-actions-reconnect-failed.png')
+    native_workspace_actions_review.keyboard_focus(globals(), '[data-action="find-terminal"]', native_workspace_actions_review.RECONNECT, backwards=True)
+    native_workspace_actions_review.press_key(globals(), '\ue007')
     wait(lambda: shown('[data-form="ssh-password"]'), 'password prompt after rejected credentials')
     type_into('[data-form="ssh-password"] [name="password"]', ' fixture SSH password ')
     click('[data-form="ssh-password"] button[type="submit"]')
@@ -675,6 +678,7 @@ try:
     select_server_view('terminal')
     import native_sidebar_review
     native_sidebar_review.run(globals())
+    native_workspace_actions_review.review_desktop(globals())
     def check_tab_alignment():
         def measured():
             return read("const work=[...document.querySelectorAll('.workspace-tab')].map(el=>{const r=el.getBoundingClientRect();return {height:r.height,top:r.top};});const terms=[...document.querySelectorAll('.term-tab')].map(el=>el.getBoundingClientRect().height);const visible=[...document.querySelectorAll('.workspace-tabs .workspace-tab.active,.terminal-tab-list .term-tab.active')].every(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});return {work,terms,visible,nested:document.querySelectorAll('button button').length};")
@@ -726,6 +730,8 @@ try:
         wait(lambda: read('return Math.abs(window.innerWidth-arguments[0])<=16;', width), 'resized remote terminal viewport')
         check_tab_alignment()
         compact_terminal_geometry()
+        if width == 640:
+            native_workspace_actions_review.review_compact(globals())
         assert read("""
             const workspace = document.querySelector('.workspace-tab.active');
             const session = document.querySelector('.term-tab.active');
@@ -758,6 +764,7 @@ try:
     wait(lambda: read("return document.querySelector('.terminal-session-status')?.textContent.includes('Disconnected');"), 'disconnected terminal keeps reconnect accessible')
     assert read("return document.querySelector('.workspace-nav [data-view=dashboard]')?.disabled===false && document.querySelector('.workspace-nav [data-view=files]')?.disabled===false;"), 'Exiting a shell must not disable tools on its still-authenticated SSH connection'
     compact_terminal_geometry()
+    native_workspace_actions_review.review_recovery(globals(), native_workspace_actions_review.RECONNECT, 'workspace-actions-reconnect-ended.png')
     exited_pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
     click('[data-action="reconnect-terminal"]')
     wait(lambda: read("return document.querySelector('.term-tab.active').dataset.terminalTab !== arguments[0] && !document.querySelector('[data-action=\"reconnect-terminal\"]').disabled;", exited_pane), 'disconnected reconnect replaces the exited session')
@@ -909,6 +916,11 @@ try:
     native_sidebar_review.painted_layout(globals(), lambda: shown('[data-file-drop]') and not shown('.operation-banner'), 'remote Files workspace is ready again')
     click('.workspace-host [aria-label="Connection actions"]')
     click('[data-action="disconnect"]')
+    wait(lambda: shown('[data-action="accept-app-dialog"]') or shown(native_workspace_actions_review.OPEN_TERMINAL), 'disconnect renders the confirmation or empty terminal')
+    if shown('[data-action="accept-app-dialog"]'):
+        click('[data-action="accept-app-dialog"]')
+    native_workspace_actions_review.review_recovery(globals(), native_workspace_actions_review.OPEN_TERMINAL, 'workspace-actions-open-after-disconnect.png')
+    check('connection failure, shell exit and explicit disconnect expose a prominent recovery action')
     open_local()
     preview = invoke('preview_library_backup', path=str(backup))
     assert preview['connections'] == 2 and not preview['includesSecrets']

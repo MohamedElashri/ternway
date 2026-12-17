@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 static EDIT_LOCK: Mutex<()> = Mutex::new(());
 pub fn revision(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text.as_bytes()))
+    hex::encode(Sha256::digest(text.as_bytes()))
 }
 
 pub fn profile_path(base: &Path, profile: Option<&str>) -> Result<PathBuf, String> {

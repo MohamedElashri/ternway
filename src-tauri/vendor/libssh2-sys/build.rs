@@ -41,7 +41,6 @@ fn main() {
         .file("libssh2/src/cipher-chachapoly.c")
         .file("libssh2/src/comp.c")
         .file("libssh2/src/crypt.c")
-        .file("libssh2/src/crypto.c")
         .file("libssh2/src/global.c")
         .file("libssh2/src/hostkey.c")
         .file("libssh2/src/keepalive.c")
@@ -49,6 +48,7 @@ fn main() {
         .file("libssh2/src/knownhost.c")
         .file("libssh2/src/mac.c")
         .file("libssh2/src/misc.c")
+        .file("libssh2/src/openssl.c")
         .file("libssh2/src/packet.c")
         .file("libssh2/src/pem.c")
         .file("libssh2/src/poly1305.c")
@@ -59,15 +59,14 @@ fn main() {
         .file("libssh2/src/transport.c")
         .file("libssh2/src/userauth.c")
         .file("libssh2/src/userauth_kbd_packet.c")
+        .file("libssh2/src/version.c")
         .include(&include)
         .include("libssh2/src");
 
     cfg.define("HAVE_LONGLONG", None);
 
     if target.contains("windows") {
-        cfg.include("libssh2/win32");
         cfg.define("LIBSSH2_WIN32", None);
-        cfg.file("libssh2/src/agent_win.c");
 
         if env::var_os("CARGO_FEATURE_OPENSSL_ON_WIN32").is_some() {
             cfg.define("LIBSSH2_OPENSSL", None);
@@ -82,6 +81,7 @@ fn main() {
             println!("cargo:rustc-link-lib=advapi32");
         } else {
             cfg.define("LIBSSH2_WINCNG", None);
+            cfg.file("libssh2/src/wincng.c");
         }
     } else {
         cfg.flag("-fvisibility=hidden");
@@ -154,9 +154,11 @@ fn main() {
             .replace("@exec_prefix@", "")
             .replace("@libdir@", dst.join("lib").to_str().unwrap())
             .replace("@includedir@", include.to_str().unwrap())
-            .replace("@LIBS@", "")
-            .replace("@LIBSREQUIRED@", "")
-            .replace("@LIBSSH2VER@", version),
+            .replace("@LIBSSH2_PC_REQUIRES@", "")
+            .replace("@LIBSSH2_PC_REQUIRES_PRIVATE@", "")
+            .replace("@LIBSSH2_PC_LIBS@", "")
+            .replace("@LIBSSH2_PC_LIBS_PRIVATE@", "")
+            .replace("@LIBSSH2_VERSION@", version),
     )
     .unwrap();
 
