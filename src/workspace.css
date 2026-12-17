@@ -500,7 +500,7 @@
 .app-shell .content-area-home { padding: 0; }
 .app-shell .content-area-docked { padding: 0; }
 .app-shell .content-area-local, .app-shell .content-area-terminal { padding-block: 14px; background: var(--canvas); }
-.connect-prompt .button { min-height: 38px; height: auto; padding: 6px 14px; font-size: .8125rem; font-weight: 650; }
+:is(.connect-prompt, .terminal-empty) .button-primary { min-height: 38px; height: auto; padding: 6px 14px; font-size: .8125rem; font-weight: 650; }
 .app-shell .terminal-workspace {
   border: 1px solid var(--workspace-edge);
   border-radius: 12px;
