@@ -317,6 +317,8 @@
 }
 .app-shell .library-navigation .utility-link:hover { border-color: var(--accent); background: var(--workspace-hover); }
 .library-navigation { display: grid; min-width: 0; gap: 4px; }
+.server-rail-foot .library-navigation { gap: 2px; }
+.app-shell .server-rail-foot .library-navigation .utility-link { min-height: 27px; padding-block: 4px; }
 .app-shell .library-navigation .utility-link[aria-current="page"] { border-color: var(--accent); color: var(--accent-strong); background: var(--workspace-selected); }
 .library-navigation .utility-link:focus-visible { outline-offset: -2px; }
 .library-navigation .utility-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
