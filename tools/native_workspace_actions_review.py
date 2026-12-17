@@ -89,6 +89,12 @@ BUTTON_METRICS = """
 
 
 def quality(h, *selectors, text=True, boundary=True, font_size=13):
+    # Measure the requested state after CSS has finished interpolating the palette.
+    h['wait'](lambda: h['read']("""
+        return arguments[0].every(selector => [...document.querySelectorAll(selector)].every(button =>
+            !button.getAnimations().some(animation => animation instanceof CSSTransition &&
+                (animation.pending || animation.playState === 'running'))));
+    """, selectors), 'workspace button transitions finish')
     groups = h['read'](BUTTON_METRICS, selectors)
     for selector, buttons in zip(selectors, groups, strict=True):
         assert buttons, f'No rendered button matches {selector}'
