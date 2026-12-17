@@ -64,7 +64,7 @@ test-soak: ## Repeated real PTY lifecycle, job cleanup, Unicode/output and resiz
 	cargo test $(CARGO_MANIFEST) --lib repeated_terminal_lifecycle_soak -- --ignored --nocapture --test-threads=1
 
 lint: node_modules ## TypeScript type check and clippy
-	npx tsc --noEmit
+	npm run typecheck
 	cargo clippy $(CARGO_MANIFEST)
 
 fmt: ## Format the Rust code

@@ -7,7 +7,7 @@ use super::sync::Received;
 use super::wire::HostEvent;
 use crate::pty_output::OutputPump;
 use crate::terminal::{TerminalActivity, TerminalCommand};
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -59,8 +59,8 @@ pub(super) fn run(
 }
 
 fn chaff() -> Vec<u8> {
-    let mut random = rand::thread_rng();
-    let mut bytes = vec![0; random.gen_range(0..=16)];
+    let mut random = rand::rng();
+    let mut bytes = vec![0; random.random_range(0..=16)];
     random.fill_bytes(&mut bytes);
     bytes
 }

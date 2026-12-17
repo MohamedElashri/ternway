@@ -4,7 +4,7 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
 };
 use argon2::{Algorithm, Argon2, Params, Version};
-use rand::{rngs::OsRng, RngCore};
+use rand::{rngs::SysRng, TryRng};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
@@ -169,8 +169,7 @@ impl CredentialStore {
             state.key = Some(key);
             state.document = document;
         } else {
-            let mut salt = [0u8; SALT_LENGTH];
-            OsRng.fill_bytes(&mut salt);
+            let salt = vault_random_bytes()?;
             state.salt = Some(salt);
             state.key = Some(derive_key(password, &salt)?);
             state.document = CredentialDocument::default();
@@ -278,8 +277,7 @@ impl CredentialStore {
             ));
         }
         let (_, document) = decrypt_file(&state.path, current)?;
-        let mut salt = [0u8; SALT_LENGTH];
-        OsRng.fill_bytes(&mut salt);
+        let salt = vault_random_bytes()?;
         let key = derive_key(new, &salt)?;
         persist_document(&state.path, &key, &salt, &document)?;
         state.key = Some(key);
@@ -364,6 +362,13 @@ fn remove_empty_server(document: &mut CredentialDocument, server_id: &str) {
     }
 }
 
+fn vault_random_bytes<const LENGTH: usize>() -> Result<[u8; LENGTH], String> {
+    let mut bytes = [0; LENGTH];
+    SysRng.try_fill_bytes(&mut bytes)
+        .map_err(|error| format!("Could not get random bytes for the credential vault: {error}"))?;
+    Ok(bytes)
+}
+
 fn derive_key(
     password: &str,
     salt: &[u8; SALT_LENGTH],
@@ -390,7 +395,7 @@ fn decrypt_file(
         .map_err(|_| "Could not initialize credential encryption".to_string())?;
     let plaintext = Zeroizing::new(
         cipher
-            .decrypt(Nonce::from_slice(&nonce), ciphertext)
+            .decrypt(&Nonce::from(nonce), ciphertext)
             .map_err(|_| format!("{MASTER_PASSWORD_INVALID}: The master password is incorrect or the credential vault is damaged."))?,
     );
     let document = serde_json::from_slice(&plaintext)
@@ -438,12 +443,11 @@ fn persist_document(
         Zeroizing::new(serde_json::to_vec(document).map_err(|error| {
             format!("Could not encode the encrypted credential vault: {error}")
         })?);
-    let mut nonce = [0u8; NONCE_LENGTH];
-    OsRng.fill_bytes(&mut nonce);
+    let nonce = vault_random_bytes::<NONCE_LENGTH>()?;
     let cipher = Aes256Gcm::new_from_slice(key)
         .map_err(|_| "Could not initialize credential encryption".to_string())?;
     let ciphertext = cipher
-        .encrypt(Nonce::from_slice(&nonce), plaintext.as_ref())
+        .encrypt(&Nonce::from(nonce), plaintext.as_ref())
         .map_err(|_| "Could not encrypt the credential vault".to_string())?;
     let mut bytes =
         Vec::with_capacity(FILE_MAGIC.len() + 1 + SALT_LENGTH + NONCE_LENGTH + ciphertext.len());
@@ -497,6 +501,25 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod lock_tests {
     use super::*;
+
+    #[test]
+    fn unlocks_a_vault_written_before_the_crypto_dependency_update() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+
+        // Version 1 vault produced with Argon2 0.5.3 and AES-GCM 0.10.3.
+        let bytes = STANDARD.decode(concat!(
+            "VEVSTldBWS1DUkVERU5USUFMUwEBAQEBAQEBAQEBAQEBAQEBAgICAgICAgICAgIC",
+            "pymG/+n6c1jdpA3DG3Eg5g+FurWsUO7jCsmuOjnbiSXocBVVL8f63caUp4tzH2xSt55bsANbRj1Qm3I6cyTe/hj/GA9E7Xk=",
+        )).unwrap();
+        let path = std::env::temp_dir().join(format!("ternway-v1-vault-{}", Uuid::new_v4()));
+        fs::write(&path, bytes).unwrap();
+        let vault = CredentialStore::open(&path).unwrap();
+        let result = vault.unlock("fixture-master-password")
+            .and_then(|_| vault.get("fixture", "password"));
+        fs::remove_file(&path).unwrap();
+        assert_eq!(result.unwrap().as_deref(), Some("fixture-password"));
+    }
+
     #[test]
     fn idle_deadline_tracks_activity_and_lock_discards_plaintext_and_key() {
         let path = std::env::temp_dir().join(format!("ternway-idle-{}", Uuid::new_v4()));

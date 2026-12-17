@@ -13,19 +13,21 @@ jobs:
         os: [macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: npm
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - name: Install Zig for native libghostty-vt
         if: runner.os == 'Linux'
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@v2.2.1
         with:
           version: 0.17.1
       - name: Cache Rust build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: ./src-tauri -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -41,7 +43,7 @@ jobs:
       - name: Soak terminal lifecycle and output
         timeout-minutes: 5
         run: make test-soak
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
       - name: Install loopback SSH fixture

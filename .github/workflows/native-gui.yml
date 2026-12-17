@@ -13,18 +13,20 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
           cache: npm
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - name: Install Zig for native libghostty-vt
         if: runner.os == 'Linux'
-        uses: mlugg/setup-zig@v2
+        uses: mlugg/setup-zig@v2.2.1
         with:
           version: 0.17.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: ./src-tauri -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -34,7 +36,7 @@ jobs:
         with:
           packages: build-essential openssh-client libayatana-appindicator3-dev libgtk-3-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev librsvg2-dev patchelf webkitgtk-webdriver xvfb xauth weston dbus-x11
       - run: npm ci
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: '3.12'
       - name: Install disposable SSH fixture
@@ -60,7 +62,7 @@ jobs:
         run: bash tools/run-native-gui.sh wayland
       - name: Upload native QA evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: native-gui-x11-and-wayland
           path: |
