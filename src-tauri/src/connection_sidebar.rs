@@ -244,7 +244,7 @@ mod tests {
         );
         let backup = dir.join("backup.json");
         store.export_backup(&backup, false).unwrap();
-        let checksum = format!("{:x}", Sha256::digest(std::fs::read(&backup).unwrap()));
+        let checksum = hex::encode(Sha256::digest(std::fs::read(&backup).unwrap()));
         store.change_connection_folder("Company", None).unwrap();
         assert!(store.list_servers().unwrap()[0].group_name.is_none());
         assert_eq!(store.default_connection_folder().unwrap(), "Home");

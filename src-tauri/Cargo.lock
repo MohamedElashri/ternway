@@ -6509,6 +6509,7 @@ dependencies = [
  "ghostty-vt",
  "glob",
  "gtk",
+ "hex",
  "icy_sixel",
  "image",
  "ironrdp-connector",

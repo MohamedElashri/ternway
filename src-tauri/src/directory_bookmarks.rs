@@ -3,7 +3,7 @@ use rusqlite::{params, Connection};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
-const BOOKMARK_LIMIT: usize = 100;
+const BOOKMARK_LIMIT: i64 = 100;
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct DirectoryBookmark {

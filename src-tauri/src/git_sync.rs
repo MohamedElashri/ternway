@@ -400,7 +400,7 @@ pub struct Preview {
 fn preview_token(settings: &Settings, head: Option<&str>, local: &Local) -> Result<String, String> {
     let bytes = serde_json::to_vec(&(settings, head, &local.portable, &local.existing))
         .map_err(|error| error.to_string())?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 fn review(

@@ -57,7 +57,7 @@ fn digest(mut file: impl Read, cancel: Option<&Arc<AtomicBool>>) -> Result<Strin
         ensure_not_cancelled(cancel)?;
         let length = file.read(&mut buffer).map_err(|error| error.to_string())?;
         if length == 0 {
-            return Ok(format!("{:x}", hash.finalize()));
+            return Ok(hex::encode(hash.finalize()));
         }
         hash.update(&buffer[..length]);
     }

@@ -2726,7 +2726,7 @@ fn read_editor_bytes(
 }
 
 pub(crate) fn editor_revision(content: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(content))
+    hex::encode(Sha256::digest(content))
 }
 
 /// The modification time and size of a remote file, used to notice edits made by others.

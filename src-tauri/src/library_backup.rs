@@ -65,7 +65,7 @@ fn bounded_read(path: &Path) -> Result<Vec<u8>, String> {
 }
 fn read(path: &Path) -> Result<(Backup, String), String> {
     let bytes = bounded_read(path)?;
-    let checksum = format!("{:x}", Sha256::digest(&bytes));
+    let checksum = hex::encode(Sha256::digest(&bytes));
     let mut backup: Backup =
         serde_json::from_slice(&bytes).map_err(|_| "Invalid Ternway backup".to_string())?;
     // Older version 1 backups have groups but no explicit empty folders.
