@@ -484,6 +484,8 @@ function renderServerNavigation(server: ServerProfile): string {
   const primary = linked ? primaryViews.slice(0, 2) : primaryViews;
   const activeTool = groups.flatMap(([, items]) => [...items]).find(([view]) => view === state.activeView);
   const address = (linked ? "OpenSSH · " : "") + hostEndpoint(server);
+  const dockVisible = dockShown();
+  const dockLabel = dockVisible ? "Expand view" : "Show terminal";
   const hostMenu = workspaceMenu("Connection actions", "more",
     `<div class="workspace-menu-address">${escapeHtml(address)}</div>${serverActions(server, true)}`);
   return `<div class="workspace-context">
@@ -495,8 +497,8 @@ function renderServerNavigation(server: ServerProfile): string {
   <nav class="workspace-nav" aria-label="Server views">
     <div class="workspace-primary-views">${primary.map(([view, name, glyph]) => `<button type="button" class="workspace-nav-link" data-view="${view}"${state.activeView === view ? ' aria-current="page"' : ""}${view === "files" && sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ""}>${icon(glyph)}<span>${name}</span></button>`).join("")}</div>
     ${workspaceMenu("Server tools", "activity", tools, activeTool ? activeTool[1] : "Tools", `workspace-nav-link workspace-tools${activeTool ? " active" : ""}`)}
-    ${state.activeView !== "terminal" ? `<button type="button" class="workspace-dock-toggle utility-link" data-action="toggle-dock" aria-pressed="${dockShown()}" aria-label="Dock terminal" title="Show or hide the terminal dock">${icon("split")} <span>${dockShown() ? "Expand view" : "Show terminal"}</span></button>` :
-      `<button type="button" class="workspace-dock-toggle utility-link" data-action="dock-files"${sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ' title="Open Files beside this terminal"'} aria-label="Dock Files">${icon("split")} <span>Dock Files</span></button>`}
+    ${state.activeView !== "terminal" ? `<button type="button" class="button workspace-dock-toggle" data-action="toggle-dock" aria-pressed="${dockVisible}" aria-label="Dock terminal" title="Show or hide the terminal dock">${icon("split")} <span>${dockLabel}</span></button>` :
+      `<button type="button" class="button workspace-dock-toggle" data-action="dock-files"${sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ' title="Open Files beside this terminal"'} aria-label="Dock Files">${icon("split")} <span>Dock Files</span></button>`}
   </nav></div>`;
 }
 
@@ -669,7 +671,7 @@ export function renderConnectPrompt(): string {
     ? ` The connection routes through ${escapeHtml(profileRouteLabel(bastion))}.`
     : "";
   const savedDetails = server.hostInfo ? `<button class="button button-quiet" data-action="remote-host-details" data-remote-host-id="${escapeHtml(server.id)}">${icon("info")} View last observed details</button>` : "";
-  return `<div class="connect-prompt"><div class="connect-prompt-art">${icon("terminalSmall")}</div><h2>Connect to ${escapeHtml(server.name)}</h2><p>${escapeHtml(server.host)}${route}</p><button class="button button-primary" data-action="connect">${icon("play")} Connect</button>${savedDetails}</div>`;
+  return `<div class="connect-prompt"><div class="connect-prompt-art">${icon("terminalSmall")}</div><h2>Connect to ${escapeHtml(server.name)}</h2><p>${escapeHtml(server.host)}${route}</p><button class="button button-primary" type="button" data-action="connect">${icon("play")} Connect</button>${savedDetails}</div>`;
 }
 
 export function renderViewBody(): string {
