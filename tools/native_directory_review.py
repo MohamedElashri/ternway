@@ -49,6 +49,11 @@ def review_workspace(h, server_id):
     click('.workspace-nav [data-action="toggle-dock"]')
     painted_layout(h, lambda: h['shown']('.dock-main .editor-review'), 'editor review appears in the narrow dock')
     assert_layout(h, '.dock-main', 'editor-conflict')
+    click('.dock-main [data-action="file-browser-tab"]')
+    wait(lambda: h['shown']('.dock-main [data-file-drop]'), 'Files tab opens in the narrow dock')
+    click('.dock-main [data-action="file-editor-tab"]')
+    wait(lambda: read("return document.querySelector('.dock-main #file-editor-content')?.value === 'editor conflict'"),
+         'editor tab restores the conflict draft in the narrow dock')
     h['check']('file editor conflict actions fit in a narrow dock with enlarged text')
     click('.workspace-nav [data-action="toggle-dock"]')
     set_text_size(h, '100')

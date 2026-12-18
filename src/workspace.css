@@ -1119,7 +1119,7 @@
   .files-panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
 }
 
-.file-tab-strip { display: flex; align-items: center; gap: 5px; overflow-x: auto; margin-bottom: 12px; }
+.file-tab-strip { display: flex; align-items: center; gap: 5px; overflow-x: auto; padding-bottom: 18px; }
 .file-tab { display: flex; flex: none; align-items: center; gap: 2px; }
 .file-tab-strip button[aria-pressed="true"] { background: var(--workspace-selected); color: var(--accent-strong); }
 .file-tab .dirty::after { content: ""; height: 6px; width: 6px; flex: none; border-radius: 50%; background: var(--accent-strong); }
