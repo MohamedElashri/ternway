@@ -1,7 +1,8 @@
 """Review the source-first import UI and refresh edited configs in native WebKit."""
 
 def run(h):
-    source = h['root'] / 'import-review.conf'
+    source = h['root'] / 'configuration-sources' / 'another-level-of-connection-configuration' / 'import-review.conf'
+    source.parent.mkdir(parents=True)
     marker = h['root'] / 'import-command-must-not-run'
     first_key = h['root'] / 'first-key'
     next_key = h['root'] / 'next-key'
