@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.3 - 2026-12-18
 
 - Keep Manage and Utilities button borders and labels visible at larger interface text sizes.
 - Keep workspace navigation, Settings, connection forms, and tool actions visible in narrow windows and docked panes.
