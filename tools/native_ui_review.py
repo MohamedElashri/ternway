@@ -20,6 +20,69 @@ def select_appearance_page(h, page):
         h['click'](tab)
 
 
+def assert_settings_width(h, page):
+    geometry = h['read']("""
+        const dialog = document.querySelector('.settings-dialog');
+        const content = dialog.querySelector('.settings-content');
+        const labels = [...dialog.querySelectorAll('.settings-nav-item > span:last-child')];
+        return {width: innerWidth, dialog: dialog.scrollWidth - dialog.clientWidth,
+            content: content.scrollWidth - content.clientWidth,
+            clipped: labels.filter(label => label.scrollWidth > label.clientWidth + 1).map(label => label.textContent)};
+    """)
+    assert geometry['dialog'] <= 1 and geometry['content'] <= 1 and not geometry['clipped'], (page, geometry)
+    h['check_layout']('.settings-dialog', f'settings-{page.replace("/", "-")}')
+
+
+def activate_by_keyboard(h, selector):
+    # WebDriver pointer coordinates are unreliable while the native webview is zoomed.
+    assert h['execute']("""
+        const control = [...document.querySelectorAll(arguments[0])].find(el => el.getClientRects().length);
+        control?.focus();
+        return control === document.activeElement;
+    """, selector, idempotent=True), selector
+    h['request']('POST', f"/session/{h['session']}/actions", {'actions': [
+        {'type': 'key', 'id': 'native-layout-keyboard', 'actions': [
+            {'type': phase, 'value': '\ue007'} for phase in ('keyDown', 'keyUp')
+        ]},
+    ]})
+    h['activations']['keyboard'] += 1
+
+
+def review_enlarged_settings(h, pages):
+    def set_sizes(text_size, scale):
+        revision = h['invoke']('load_config')['revision']
+        h['invoke']('save_config_settings', profile=None, expectedRevision=revision, updates=[
+            {'key': 'interface-text-size', 'values': [text_size]},
+            {'key': 'interface-scale', 'values': [scale] if scale else []},
+        ])
+
+    rect = f"/session/{h['session']}/window/rect"
+    h['request']('POST', rect, {'width': 640, 'height': 480})
+    try:
+        for width, scale in [(640, None), (320, '2')]:
+            set_sizes('130', scale)
+            h['wait'](lambda: h['read']("""
+                return Math.abs(innerWidth - arguments[0]) <= 2 &&
+                    Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - 20.8) < .1;
+            """, width), 'enlarged Settings matches the expected viewport and text size')
+            for page in pages:
+                activate_by_keyboard(h, f'[data-settings-page="{page}"]')
+                h['wait'](lambda: h['shown'](f'[data-settings-page-panel="{page}"]'), f'{page} selected by keyboard')
+                assert_settings_width(h, page)
+                if page == 'appearance':
+                    for subpage in ('themes', 'interface'):
+                        activate_by_keyboard(h, f'[data-appearance-page="{subpage}"]')
+                        h['wait'](lambda: h['shown'](f'[data-appearance-page="{subpage}"][aria-selected="true"]'), f'{subpage} selected by keyboard')
+                        assert_settings_width(h, f'appearance/{subpage}')
+    finally:
+        set_sizes('100', None)
+        h['request']('POST', rect, {'width': 1200, 'height': 780})
+        h['wait'](lambda: h['read']("""
+            return Math.abs(innerWidth - 1200) <= 2 && getComputedStyle(document.documentElement).fontSize === '16px';
+        """), 'desktop Settings viewport and default text size restored')
+    h['check']('all Settings pages keep readable navigation and fit without horizontal scrolling at 130% text and 100% or 200% zoom')
+
+
 def review_custom_theme(h, config_file):
     h['click']('[data-theme-picker-mode="dark"]')
     original_config = config_file.read_text()
@@ -174,9 +237,10 @@ def run(h):
     h['check']('system theme keeps separate light and dark presets and selects the current system palette')
     h['screenshot']('settings-appearance-preferences.png')
     review_custom_theme(h, config_file)
+    pages = ('appearance', 'terminal', 'connections', 'security', 'updates', 'about')
     for width,height in [(640,480),(1200,780)]:
         h['request']('POST',f"/session/{h['session']}/window/rect",{'width':width,'height':height})
-        for page in ['appearance','terminal','connections','security','updates','about']:
+        for page in pages:
             h['click'](f'[data-settings-page="{page}"]')
             result=h['read']("""const modal=document.querySelector('.modal-settings'),footer=document.querySelector('.settings-footer'),nav=document.querySelector('.settings-nav');
 const r=modal.getBoundingClientRect(), f=footer.getBoundingClientRect(),n=nav.getBoundingClientRect();
@@ -217,4 +281,6 @@ return {sections:document.querySelectorAll('.settings-group').length,overflow:mo
     assert 'interface-scale' not in config_file.read_text()
     if h['shown']('[data-action="dismiss-toast"]'):h['click']('[data-action="dismiss-toast"]')
     h['check']('clearing a persisted zoom restores the actual webview and Settings to 100%')
+    review_enlarged_settings(h, pages)
+    h['click']('[data-settings-page="appearance"]')
     select_appearance_page(h, 'themes')

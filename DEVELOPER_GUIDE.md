@@ -35,6 +35,31 @@ make dev
 Frontend code is in `src/app/` and Rust code is in `src-tauri/src/`.
 The [CI workflow](.github/workflows/check.yml) shows how to run the loopback SSH tests.
 
+### Native layout checks
+
+The [native GUI workflow](.github/workflows/native-gui.yml) runs the layout suite
+in WebKitGTK on X11 and Wayland. It checks the main pages, tool tabs, docked panes,
+dialogs, overlays, and separate terminal and workspace windows. The suite uses
+desktop and narrow windows, 130% interface text, and 200% zoom. It checks
+visible button names and hit targets, then uses native pointer and keyboard
+input to verify workflows against disposable fixtures. SSH and FTPS connect to
+loopback servers, and the FTPS test supplies files in place of native chooser input.
+
+On Linux, install the build and test dependencies from the workflow. Build an
+isolated test app, then run the suite.
+
+```sh
+npm run tauri -- build --debug --no-bundle \
+  --config '{"productName":"Ternway CI","identifier":"dev.elashri.ternway.ci","bundle":{"createUpdaterArtifacts":false}}'
+layout_run=$(mktemp -d)
+TERNWAY_GUI_ROOT="$layout_run/x11" bash tools/run-native-gui.sh x11
+```
+
+The `artifacts/layout.json` report records each surface and viewport, button
+observations, pointer and keyboard activations, and any layout failures. A
+screenshot accompanies a failed layout. `artifacts/results.json` lists passed
+workflow assertions after a successful run.
+
 ## Release
 
 Update the npm, Cargo, and Tauri versions and add a version entry to

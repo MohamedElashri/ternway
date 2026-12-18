@@ -3,7 +3,8 @@ import type { TerminalTab } from "../types.ts";
 
 export function renderReconnectAction(tab: TerminalTab): string {
   const needsSession = tab.closed || tab.phase === "dormant" || tab.phase === "disconnected" || tab.phase === "failed" || tab.phase === "cancelled";
-  return `<button class="button terminal-session-action${needsSession ? " button-primary" : ""}" type="button" data-action="reconnect-terminal" title="Open a fresh session in this pane" ${tab.connecting ? "disabled" : ""}>${icon("restart")} ${tab.phase === "dormant" ? "Start session" : "Reconnect"}</button>`;
+  const label = tab.phase === "dormant" ? "Start session" : "Reconnect";
+  return `<button class="button terminal-session-action${needsSession ? " button-primary" : ""}" type="button" data-action="reconnect-terminal" aria-label="${label}" title="${label}" ${tab.connecting ? "disabled" : ""}>${icon("restart")}<span>${label}</span></button>`;
 }
 
 interface ReconnectEffects {

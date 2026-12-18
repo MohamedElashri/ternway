@@ -5,6 +5,7 @@ import { errorText, OperationCancelledError } from "./command-client";
 import { DesktopInputQueue, type DesktopInput } from "./desktop-input";
 import { escapeHtml } from "./format";
 import { render } from "./render";
+import { syncCustomSelect } from "./select-controls";
 import { cancelCurrentOperation, invokeCommand } from "./session";
 import { root, state } from "./state";
 import { showToast } from "./toasts";
@@ -488,6 +489,8 @@ export function updateDesktopScreenForm(select: HTMLSelectElement): void {
     if (!port.value || Number(port.value) === defaultPort[previous]) port.value = String(defaultPort[protocol]);
     route.querySelector<HTMLOptionElement>('option[value="rd-gateway"]')!.disabled = protocol !== "rdp";
     if (protocol !== "rdp" && route.value === "rd-gateway") route.value = "";
+    const picker = route.closest<HTMLElement>(".custom-select");
+    if (picker) syncCustomSelect(picker);
   }
   form.dataset.desktopRoute = route.value === "rd-gateway" ? "gateway" : "standard";
 }

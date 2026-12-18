@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.3 - 2026-12-18
+
+- Keep Manage and Utilities button borders and labels visible at larger interface text sizes.
+- Keep workspace navigation, Settings, connection forms, and tool actions visible in narrow windows and docked panes.
+- Keep Files path buttons clear of scrollbars and let remote file actions wrap without covering controls.
+- Keep workspace buttons visible during background operations and notifications.
+- Wrap long FTPS hostnames and paths so Upload and Refresh stay reachable.
+- Keep FTPS controls in place when transfer notifications appear or expire.
+- Enable the RD Gateway option immediately when switching Remote Desktop to RDP.
+- Fit the command palette and server controls in short windows at higher zoom.
+- Name icon-only Docker and server tool actions for keyboard and screen-reader users.
+
 ## 0.8.2 - 2026-12-17
 
 - Make Manage, Utilities, Dock Files, and connection recovery actions easier to see.

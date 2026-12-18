@@ -138,7 +138,7 @@ export function renderFtps(): string {
   }
   const disabled = busy ? " disabled" : "";
   const parent = listing.path.slice(0, listing.path.lastIndexOf("/")) || "/";
-  return `<div class="modal-body form-stack">
+  return `<div class="modal-body form-stack ftps-browser">
     <div class="file-pane-heading"><h3>${escapeHtml(endpoint)}</h3><button type="button" class="button button-quiet" data-action="ftps-upload"${disabled}>${icon("upload")} Upload file</button></div>
     <div class="file-path-controls"><button type="button" class="icon-button" data-action="ftps-folder" data-ftps-path="${escapeHtml(parent)}" aria-label="Parent folder"${listing.path === "/" ? " disabled" : disabled}>${icon("back")}</button><code>${escapeHtml(listing.path)}</code><button type="button" class="icon-button" data-action="ftps-folder" data-ftps-path="${escapeHtml(listing.path)}" aria-label="Refresh FTPS folder"${disabled}>${icon("refresh")}</button></div>
     ${failure}${working}

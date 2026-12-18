@@ -6494,7 +6494,7 @@ dependencies = [
 
 [[package]]
 name = "ternway"
-version = "0.8.2"
+version = "0.8.3"
 dependencies = [
  "aes",
  "aes-gcm",

@@ -1,7 +1,8 @@
 """Review the source-first import UI and refresh edited configs in native WebKit."""
 
 def run(h):
-    source = h['root'] / 'import-review.conf'
+    source = h['root'] / 'configuration-sources' / 'another-level-of-connection-configuration' / 'import-review.conf'
+    source.parent.mkdir(parents=True)
     marker = h['root'] / 'import-command-must-not-run'
     first_key = h['root'] / 'first-key'
     next_key = h['root'] / 'next-key'
@@ -51,6 +52,7 @@ def run(h):
         h['screenshot'](name)
         assert visible['list'] >= 56, visible
         assert visible['destination'], 'new-host destination must stay visible beside the primary action'
+        h['check_layout']('.modal-ssh-import', name.removesuffix('.png'))
 
     write_config()
     try:
@@ -83,6 +85,7 @@ def run(h):
         h['click']('[data-import-destination] .custom-select-trigger')
         menu = h['read']("const r=document.querySelector('[data-import-destination] .custom-select-options').getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height,viewport:innerHeight};")
         assert menu['top'] >= 0 and menu['bottom'] <= menu['viewport'] and menu['height'] >= 38, menu
+        h['check_layout']('[data-import-destination] .custom-select-options', 'ssh-import-folder-menu')
         h['screenshot']('ssh-import-folder-menu.png')
         h['click']('[data-import-destination] .custom-select-option[data-value="new"]')
         h['type_into']('[name="groupName"]', 'Native temporary folder')

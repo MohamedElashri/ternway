@@ -16,8 +16,12 @@ export function syncCustomSelect(picker: HTMLElement): void {
   if (!select || !label) return;
   label.textContent = select.selectedOptions[0]?.textContent ?? "Choose an option…";
   const trigger = picker.querySelector<HTMLButtonElement>(".custom-select-trigger");
-  if (trigger) trigger.setAttribute("aria-label", [trigger.dataset.selectLabel, label.textContent].filter(Boolean).join(": "));
-  picker.querySelectorAll<HTMLButtonElement>(".custom-select-option").forEach((option) => {
+  if (trigger) {
+    trigger.disabled = select.disabled;
+    trigger.setAttribute("aria-label", [trigger.dataset.selectLabel, label.textContent].filter(Boolean).join(": "));
+  }
+  picker.querySelectorAll<HTMLButtonElement>(".custom-select-option").forEach((option, index) => {
+    option.disabled = select.options[index]?.disabled ?? true;
     const selected = option.dataset.value === select.value;
     option.classList.toggle("selected", selected);
     option.setAttribute("aria-selected", String(selected));
@@ -47,7 +51,6 @@ export function enhanceSelects(root: HTMLElement, scope: ParentNode = root): voi
     const labelText = label?.querySelector(":scope > span")?.textContent
       ?? [...(label?.childNodes ?? [])].filter(node => node.nodeType === 3).map(node => node.textContent).join(" ");
     trigger.dataset.selectLabel = (ariaLabel || labelText || "").replace(/\s+/g, " ").trim();
-    trigger.disabled = select.disabled;
     trigger.innerHTML = `<span class="custom-select-label"></span>${icon("chevron", "custom-select-chevron")}`;
     const options = document.createElement("span");
     options.id = listId;
@@ -60,7 +63,6 @@ export function enhanceSelects(root: HTMLElement, scope: ParentNode = root): voi
       option.type = "button";
       option.className = "custom-select-option";
       option.dataset.value = nativeOption.value;
-      option.disabled = nativeOption.disabled;
       option.setAttribute("role", "option");
       const optionLabel = document.createElement("span");
       optionLabel.textContent = nativeOption.textContent;

@@ -2,6 +2,9 @@
 import os
 import time
 
+from native_page_layout_review import assert_layout, resize, set_text_size
+from native_sidebar_review import painted_layout
+
 
 def prepare(root):
     bin_dir = root / 'directory-test-bin'
@@ -40,6 +43,21 @@ def review_workspace(h, server_id):
     click('[data-action="editor-review-remote"]')
     wait(lambda: read("return document.querySelector('#editor-reviewed-content')?.value === 'outside edit';"), 'review shows the latest server version')
     assert read("return document.querySelector('#file-editor-content').value;") == 'editor conflict'
+    rect = h['request']('GET', f"/session/{h['session']}/window/rect")
+    resize(h, 850, 640)
+    set_text_size(h, '130')
+    click('.workspace-nav [data-action="toggle-dock"]')
+    painted_layout(h, lambda: h['shown']('.dock-main .editor-review'), 'editor review appears in the narrow dock')
+    assert_layout(h, '.dock-main', 'editor-conflict')
+    click('.dock-main [data-action="file-browser-tab"]')
+    wait(lambda: h['shown']('.dock-main [data-file-drop]'), 'Files tab opens in the narrow dock')
+    click('.dock-main [data-action="file-editor-tab"]')
+    wait(lambda: read("return document.querySelector('.dock-main #file-editor-content')?.value === 'editor conflict'"),
+         'editor tab restores the conflict draft in the narrow dock')
+    h['check']('file editor conflict actions fit in a narrow dock with enlarged text')
+    click('.workspace-nav [data-action="toggle-dock"]')
+    set_text_size(h, '100')
+    resize(h, rect['width'], rect['height'])
     click('[data-action="editor-resolve-review"][data-editor-choice="keep"]')
     invoke('write_remote_file', serverId=server_id, path='/qa-files/renamed.txt', content='another outside edit')
     click('.file-editor button[type="submit"]')

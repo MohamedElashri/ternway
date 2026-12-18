@@ -3,7 +3,7 @@
 .modal-ssh-import .modal-head h2 { font-size: 1.375rem; line-height: 1.2; }
 .modal-ssh-import [hidden] { display: none !important; }
 .import-flow { min-height: 0; margin: 0; padding: 16px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-.import-options { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; gap: 16px; }
+.import-options { min-width: 0; margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .import-steps { display: flex; gap: 24px; margin: 0; padding: 0 0 10px; list-style: none; border-bottom: 1px solid var(--line); }
 .import-steps li { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--muted); }
 .import-steps li > span { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--line); border-radius: 50%; font-weight: 700; }

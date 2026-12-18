@@ -288,9 +288,10 @@ export function renderShell(includeRail = true): string {
         : dockShown()
           ? `<section class="content-area content-area-docked">${renderDockLayout()}</section>`
           : `<section class="content-area${server ? (state.activeView === "terminal" ? " content-area-terminal" : "") : " content-area-home"}">${server ? renderConnectedContent() : renderEmptyWorkspace()}</section>`}
+      ${renderOperationBanner()}
     </main>
     ${renderTransferDrawer()}
-  </div>${renderOperationBanner()}${state.modal ? renderModal() : ""}${state.appDialogPrompt ? renderAppDialog() : ""}${state.transfer && !state.transfer.done && !state.transferQueueOpen ? renderTransferToast() : ""}${state.appToast ? renderAppToast() : ""}`;
+  </div>${state.modal ? renderModal() : ""}${state.appDialogPrompt ? renderAppDialog() : ""}${state.transfer && !state.transfer.done && !state.transferQueueOpen ? renderTransferToast() : ""}${state.appToast ? renderAppToast() : ""}`;
 }
 
 function renderWordmark(): string {
@@ -495,7 +496,7 @@ function renderServerNavigation(server: ServerProfile): string {
     <div class="workspace-host-actions"><span class="workspace-connection-status" data-phase="${connected ? "connected" : phase ?? "idle"}" role="status"><i class="connection-dot${connected ? " online" : ""}"></i><span>${label}</span></span><button type="button" class="icon-button workspace-host-details" data-action="remote-host-details" data-remote-host-id="${escapeHtml(server.id)}" aria-label="Host details" title="Host details">${icon("info")}<span>Host details</span></button>${hostMenu}</div>
   </div>
   <nav class="workspace-nav" aria-label="Server views">
-    <div class="workspace-primary-views">${primary.map(([view, name, glyph]) => `<button type="button" class="workspace-nav-link" data-view="${view}"${state.activeView === view ? ' aria-current="page"' : ""}${view === "files" && sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ""}>${icon(glyph)}<span>${name}</span></button>`).join("")}</div>
+    <div class="workspace-primary-views">${primary.map(([view, name, glyph]) => `<button type="button" class="workspace-nav-link" data-view="${view}" aria-label="${name}" title="${escapeHtml(view === "files" && sharingReason ? sharingReason : name)}"${state.activeView === view ? ' aria-current="page"' : ""}${view === "files" && sharingReason ? " disabled" : ""}>${icon(glyph)}<span>${name}</span></button>`).join("")}</div>
     ${workspaceMenu("Server tools", "activity", tools, activeTool ? activeTool[1] : "Tools", `workspace-nav-link workspace-tools${activeTool ? " active" : ""}`)}
     ${state.activeView !== "terminal" ? `<button type="button" class="button workspace-dock-toggle" data-action="toggle-dock" aria-pressed="${dockVisible}" aria-label="Dock terminal" title="Show or hide the terminal dock">${icon("split")} <span>${dockLabel}</span></button>` :
       `<button type="button" class="button workspace-dock-toggle" data-action="dock-files"${sharingReason ? ` disabled title="${escapeHtml(sharingReason)}"` : ' title="Open Files beside this terminal"'} aria-label="Dock Files">${icon("split")} <span>Dock Files</span></button>`}

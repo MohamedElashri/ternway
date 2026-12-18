@@ -177,6 +177,14 @@ def feature_output(command, script):
         return b'/etc/systemd/system/fixture.service\n' if b'-p FragmentPath' in command else b'Description=Fixture service\nActiveState=active\nMainPID=42\n'
     if command.startswith(b'journalctl '):
         return b'2026-11-06T12:00:00+0000 fixture service started\n'
+    if command.startswith(b'if command -v ufw '):
+        return b'ufw\n'
+    if command == b'LC_ALL=C ufw status numbered':
+        return b'Status: active\n[ 1] 22/tcp ALLOW IN Anywhere\n'
+    if command.startswith(b'if ! command -v ssh-keygen ') and command.endswith(b'done < ~/.ssh/authorized_keys'):
+        return b''
+    if b'package_supported=0' in command and b'/var/run/reboot-required' in command:
+        return b'3\t1\t0\tfixture-kernel\t2026-11-06\t0\t1\nDocker version fixture\n'
     if command.startswith(b'crontab -l '):
         return b'MAILTO = "fixture@example.invalid"\n@reboot printf "two  spaces"\n'
     if command.startswith(b'for f in /etc/crontab '):
