@@ -80,13 +80,9 @@ def request(method, arg, reply, listener, staged, private_data):
             else:
                 listing = "".join(f"type=file;size={len(data)}; {name}\r\n" for name, data in files.items())
                 channel.sendall(listing.encode())
-            try:
-                # End the data stream with TLS close_notify before closing the socket.
+            if method != "STOR":
+                # Listings and downloads end with the sender's TLS close_notify.
                 channel.unwrap().close()
-            except (BrokenPipeError, ConnectionResetError, ssl.SSLEOFError):
-                # Some upload clients close the data socket after sending the payload.
-                if method != "STOR":
-                    raise
         listener.close()
         listener = None
         reply("226 Transfer done")
