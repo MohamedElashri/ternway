@@ -612,6 +612,8 @@
 .log-session-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .log-session-actions .follow-toggle { min-height: 34px; }
 .app-shell .logs-controls { gap: 10px; }
+.logs-control-group { min-width: 0; }
+.logs-control-group .segmented-control { flex-wrap: wrap; }
 .app-shell .panel, .app-shell .stat-card { border-radius: 8px; }
 
 .transfer-drawer {
