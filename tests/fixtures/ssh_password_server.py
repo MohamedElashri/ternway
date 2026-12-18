@@ -181,6 +181,8 @@ def feature_output(command, script):
         return b'ufw\n'
     if command == b'LC_ALL=C ufw status numbered':
         return b'Status: active\n[ 1] 22/tcp ALLOW IN Anywhere\n'
+    if command.startswith(b'if ! command -v ssh-keygen ') and command.endswith(b'done < ~/.ssh/authorized_keys'):
+        return b''
     if b'package_supported=0' in command and b'/var/run/reboot-required' in command:
         return b'3\t1\t0\tfixture-kernel\t2026-11-06\t0\t1\nDocker version fixture\n'
     if command.startswith(b'crontab -l '):
