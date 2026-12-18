@@ -42,6 +42,7 @@ def run(h, server_id):
         click(f'.workspace-menu [data-action="discover-host-resources"][data-resource-host="{server_id}"]')
         wait(lambda: entries(60) and h['shown'](f'{panel} [data-resource-project]'),
              'container page and Compose project discovered')
+        h['check_layout']('.server-rail-flyout', 'container-resource-sidebar')
         first_page = time.monotonic() - started
         assert h['shown'](f'{panel} [aria-label="Ports for fixture-worker-000"]')
         assert read("return document.querySelector(arguments[0])?.disabled;", f'{panel} [data-action="host-resource-shell"][data-resource-container="resource-001"]')
@@ -58,6 +59,7 @@ def run(h, server_id):
         click(f'{panel} [data-action="host-resource-container-logs"][data-resource-container="resource-000"]')
         wait(lambda: read("return document.querySelector('.content-area')?.textContent.includes('fixture resource stdout');"),
              'resource logs open on the originating host')
+        h['check_layout']('.content-area', 'populated-container-logs')
         close_tree()
         load.unlink()
         click('.content-area [data-action="refresh"]')

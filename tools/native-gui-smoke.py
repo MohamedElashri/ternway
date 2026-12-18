@@ -15,6 +15,8 @@ import urllib.error
 import urllib.request
 from native_webdriver import request as webdriver_request
 import native_directory_review
+import native_page_layout_review
+import native_action_review
 import native_workspace_actions_review
 
 if not sys.platform.startswith("linux"):
@@ -31,7 +33,7 @@ os.environ.update({"XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str
 os.environ['TERNWAY_QA_KNOWN_HOSTS'] = str(root / 'known_hosts')
 config = root / "config" / "ternway"
 config.mkdir()
-(config / "config").write_text("command = /bin/sh\nenv = PS1=CI_TEST_PROMPT\nshell-integration = none\nwindow-save-state = always\nsave-scrollback = true\nclipboard-history = false\n")
+(config / "config").write_text("command = /bin/sh\nenv = PS1=CI_TEST_PROMPT\nshell-integration = none\nwindow-save-state = always\nsave-scrollback = true\nclipboard-history = false\nquick-terminal-autohide = false\n")
 log = (artifacts / "driver.log").open("w")
 reserved = socket.socket()
 reserved.bind(('127.0.0.1', 0))
@@ -46,6 +48,8 @@ session = None
 fixture = None
 fixture_log = None
 checks = []
+layout_checks = []
+activations = {'pointer': 0, 'keyboard': 0}
 
 def request(method, path, body=None, *, idempotent=False):
     if driver.poll() is not None: raise RuntimeError("Owned test driver exited; refusing to contact another process")
@@ -100,6 +104,7 @@ def click(selector):
         target = wait(prepare, selector, timeout=max(0, deadline-time.monotonic()))
         try:
             request("POST", f"/session/{session}/element/{target}/click", {})
+            activations['pointer'] += 1
             return
         except RuntimeError as error:
             # Queue-completion events can replace a button between lookup and
@@ -191,6 +196,10 @@ def check(name):
     checks.append(name)
     print(f"PASS {name}", flush=True)
 
+
+def check_layout(selector, surface):
+    native_page_layout_review.assert_layout(globals(), selector, surface)
+
 trap = socket.socket()
 trap.bind(("127.0.0.1", 0))
 trap.listen()
@@ -206,12 +215,17 @@ try:
     app_config = config / "config"
     app_config.write_text("config-file = ?../ghostty/config\n" + app_config.read_text())
     start()
+    native_action_review.prepare_local_files(globals())
     def check_startup_size():
         size = wait(lambda: read("return {width:window.innerWidth,height:window.innerHeight};"), "startup window geometry")
         assert 1100 <= size['width'] <= 1440 and 700 <= size['height'] <= 900, size
     wait(lambda: shown('.workspace-home'), 'fresh window opens to Hosts')
+    native_workspace_actions_review.review_library(globals())
+    native_page_layout_review.review_library(globals())
+    native_action_review.library(globals())
     click('.workspace-home [data-action=open-local]')
     wait(lambda: element('.ghostty-input'), 'initial local shell')
+    check_layout('.content-area-local', 'local-terminal')
     pane = read("return document.querySelector('.term-tab.active').dataset.terminalTab;")
     click('[data-action=workspace-home]')
     wait(lambda: shown('.workspace-home'), 'workspace home')
@@ -220,6 +234,7 @@ try:
     wait(lambda: read("return document.querySelector('.term-tab.active')?.dataset.terminalTab===arguments[0];", pane), 'return to the same local pane')
     check('workspace home opens and resumes an existing terminal without replacing it')
     check_startup_size()
+    native_page_layout_review.review_quick_terminal(globals())
     assert not invoke('plugin:window|is_fullscreen', label='main')
     assert all(entry['key'] not in ('window-width', 'window-height', 'fullscreen', 'window-decoration') for entry in invoke('load_config')['entries'])
     check('fresh workspace uses normal window size and decorations with a shared Ghostty config')
@@ -652,6 +667,7 @@ try:
     for card in ['.host-card:first-child', '.host-card:last-child']:
         click(card)
         wait(lambda: shown('.hosts-inspector[data-positioned]'), 'host actions are positioned')
+        check_layout('.hosts-inspector', 'host-actions')
         geometry = read("""
           const card = document.querySelector('.host-card[aria-expanded=true]').getBoundingClientRect();
           const actions = document.querySelector('.hosts-inspector').getBoundingClientRect();
@@ -679,6 +695,8 @@ try:
     import native_sidebar_review
     native_sidebar_review.run(globals())
     native_workspace_actions_review.review_desktop(globals())
+    native_page_layout_review.review_connected(globals())
+    native_action_review.connected(globals())
     def check_tab_alignment():
         def measured():
             return read("const work=[...document.querySelectorAll('.workspace-tab')].map(el=>{const r=el.getBoundingClientRect();return {height:r.height,top:r.top};});const terms=[...document.querySelectorAll('.term-tab')].map(el=>el.getBoundingClientRect().height);const visible=[...document.querySelectorAll('.workspace-tabs .workspace-tab.active,.terminal-tab-list .term-tab.active')].every(el=>{const a=el.getBoundingClientRect(),b=el.parentElement.getBoundingClientRect();return a.left>=b.left-1&&a.right<=b.right+1;});return {work,terms,visible,nested:document.querySelectorAll('button button').length};")
@@ -748,6 +766,7 @@ try:
             && !!header.querySelector('.workspace-connection-status').getClientRects().length;
     """), 'compact server header fits on one line'
     click('[aria-label="Connection actions"]')
+    check_layout('.workspace-menu', 'connection-actions-menu')
     assert read("return document.querySelector('.workspace-menu-address')?.textContent === arguments[0];", f'qa@127.0.0.1:{fixture_port}')
     execute("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));")
     check('compact server header saves space and keeps the complete address in its menu')
@@ -878,6 +897,7 @@ try:
     """)
     click('[aria-label="Actions for renamed.txt"]')
     assert shown('.workspace-menu [data-file-download="/qa-files/renamed.txt"]')
+    check_layout('.workspace-menu', 'remote-file-actions-menu')
     click('.workspace-menu [data-file-edit="/qa-files/renamed.txt"]')
     wait(lambda: read("return document.querySelector('[data-field=editor-content]')?.value===arguments[0];", content), 'file edit from the action menu')
     click('.file-tab [data-action="close-editor"]')
@@ -886,6 +906,8 @@ try:
     wait(lambda: shown('.file-name-button[data-file-path="/qa-files"]'), 'parent folder load completes')
     click('[aria-label="Actions for qa-files"]')
     click('.workspace-menu [data-file-delete="/qa-files"]')
+    wait(lambda: shown('.app-dialog'), 'remote deletion confirmation is visible')
+    check_layout('.app-dialog', 'remote-file-delete-confirmation')
     click('[data-action="accept-app-dialog"]')
     wait(lambda: not (fixture_root / 'files/qa-files').exists() and not shown('.file-name-button[data-file-path="/qa-files"]'), 'deleted folder disappears from SFTP listing')
     check('real SFTP create, UTF-8 edit, rename, listing and recursive delete stay within fixture files')
@@ -895,6 +917,8 @@ try:
     select_server_view('files')
     wait(lambda: shown('[data-file-drop]'), 'remote file browser')
     click('[data-action="toggle-transfer-queue"]')
+    wait(lambda: shown('#transfer-drawer .transfer-job'), 'populated transfer drawer')
+    check_layout('#transfer-drawer', 'populated-transfer-drawer')
     click('[data-action="run-transfer-queue"]')
     wait(lambda: any(p.stat().st_size > 0 for p in (fixture_root / 'files').glob('.fixture-upload.bin.*.part')), 'partial upload before pause')
     open_local()
@@ -950,6 +974,9 @@ try:
     for handle in request('GET', f'/session/{session}/window/handles'):
         request('POST', f'/session/{session}/window', {'handle':handle})
         check_startup_size()
+        wait(lambda: shown('.workspace-header'), 'saved window has workspace chrome')
+        check_layout('.workspace-header', 'saved-window-header')
+        check_layout('.content-area', 'saved-window-content')
     request('POST', f'/session/{session}/window', {'handle':original_handle})
     check("named layout opens in another native window at a usable size")
 
@@ -1026,11 +1053,13 @@ try:
     wait(lambda: execute("return typeof window.__ternwayUpdateTest.finishInstall==='function';"), 'installer is pending')
     assert not shown('[data-action="restart-update"]'), 'No restart before installation completes'
     assert read("return document.querySelector('[aria-current=step]')?.textContent;") == 'Install'
+    check_layout('.modal-updates', 'update-installing-dialog')
     screenshot('update-installing.png')
     click('.modal-updates [data-action="close-modal"]')
     assert shown('[data-update-notice] [data-action="check-updates"]'), 'Background update details stay accessible'
     execute("window.__ternwayUpdateTest.finishInstall(); return true;")
     wait(lambda: shown('[data-update-notice] [data-action="restart-update"]'), 'persistent restart-to-finish notice')
+    check_layout('[data-update-notice]', 'update-restart-notice')
     assert read("return JSON.parse(localStorage.getItem('ternway-update-restart')).version;") == '99.0.0-test'
     request('POST', f'/session/{session}/window', {'handle':other_handle})
     wait(lambda: shown('[data-update-notice] [data-action="restart-update"]'), 'other window receives restart readiness')
@@ -1106,6 +1135,8 @@ try:
         request('POST', f'/session/{session}/window', {'handle':handle})
         wait(lambda: read("return document.body.textContent.includes('Start session');"), f'restored dormant panes in {handle}')
         wait(lambda: read("return document.querySelector('.terminal-layer:not([hidden]) .ghostty-accessibility')?.textContent.includes('Saved layout.');"), f'restored terminal cells painted in {handle}')
+        check_layout('.workspace-header', 'restored-window-header')
+        check_layout('.content-area', 'restored-window-content')
         ids = read("return [...document.querySelectorAll('.term-tab')].map(el=>el.dataset.terminalTab);")
         assert all(value=='closed' for value in invoke('terminal_activities',sessionIds=ids).values()), 'Restored history must not start a process'
         if read("return document.body.textContent.includes(arguments[0]);", history_marker):
@@ -1122,6 +1153,9 @@ try:
     sidebar_restart_config = None
     (artifacts / "results.json").write_text(json.dumps({"backend": os.environ.get("GDK_BACKEND"), "checks": checks}, indent=2))
 finally:
+    (artifacts / 'layout.json').write_text(json.dumps({
+        'backend': os.environ.get('GDK_BACKEND'), 'checks': layout_checks, 'activations': activations,
+    }, indent=2))
     if sidebar_restart_config is not None:
         (config / 'config').write_text(sidebar_restart_config)
     if session:

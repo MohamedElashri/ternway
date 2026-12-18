@@ -156,6 +156,40 @@ def review_recovery(h, selector, screenshot):
     h['screenshot'](screenshot)
 
 
+def review_library(h):
+    rail = '.management-rail'
+
+    def set_text_size(size):
+        h['click'](f'{rail} [data-action="credential-settings"]')
+        h['click']('[data-settings-page="appearance"]')
+        select_preference(h, 'interface-text-size', size)
+        h['wait'](lambda: h['read']("""
+            return Math.abs(parseFloat(getComputedStyle(document.documentElement).fontSize) - arguments[0]) < 0.1;
+        """, 16 * int(size) / 100), 'management sidebar text size applies')
+        h['click']('.modal-settings [data-action="close-modal"]')
+        painted_layout(h, lambda: not h['shown']('.modal-settings'), 'Hosts sidebar is repainted after closing Settings')
+
+    for size, font_size in [('100', 13), ('130', 16.9)]:
+        if size == '130':
+            set_text_size(size)
+        painted_layout(h, lambda: h['shown'](rail), 'Hosts management sidebar is visible')
+        h['screenshot'](f'workspace-actions-library-{size}.png')
+        geometry = h['read']("""
+            const rail = document.querySelector(arguments[0]);
+            const left = rail.getBoundingClientRect().left + rail.clientLeft;
+            const right = left + rail.clientWidth;
+            const clipped = [...rail.querySelectorAll('.utility-link')].filter(button => {
+                const bounds = button.getBoundingClientRect();
+                return bounds.left < left || bounds.right > right;
+            }).map(button => button.getAttribute('aria-label'));
+            return {scrollWidth: rail.scrollWidth, clientWidth: rail.clientWidth, clipped};
+        """, rail)
+        assert geometry['scrollWidth'] <= geometry['clientWidth'] and not geometry['clipped'], (size, geometry)
+        quality(h, f'{rail} {MANAGE}', f'{rail} {UTILITIES}', font_size=font_size)
+    set_text_size('100')
+    h['check']('Hosts sidebar shows complete button borders and labels without horizontal scrolling at 100% and 130% text')
+
+
 def review_desktop(h):
     original_theme = h['read']("return document.querySelector('#app').dataset.colorTheme;")
     controls = (MANAGE, UTILITIES, DOCK_FILES, RECONNECT)

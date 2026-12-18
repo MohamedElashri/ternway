@@ -74,7 +74,7 @@ export function renderModal(): string {
   if (state.modal === "folder") return renderFolderModal();
   if (state.modal === "folder-sync") return renderModalShell("Sync folders", "", folderSyncReview(), "modal-service");
   if (state.modal === "tmux") return renderModalShell("tmux sessions", "Closing a tmux pane detaches its client and leaves the remote session running.", tmuxSessionList(), "modal-service");
-  if (state.modal === "ftps") return renderModalShell("FTPS", "", renderFtps(), "modal-service");
+  if (state.modal === "ftps") return renderModalShell("FTPS", "", renderFtps(), "modal-service modal-ftps");
   if (state.modal === "desktop-screen") return renderModalShell("Remote desktop", "", renderDesktopScreen(), "modal-desktop-screen");
   if (state.modal === "docker") return renderDockerModal();
   if (state.modal === "input-prompt") return renderTextInputModal();
