@@ -1,7 +1,7 @@
 import { configureSidebarLayout } from "./sidebar-layout";
 import { applyInterfaceFont } from "./interface-font";
 import { applyInterfacePreferences, clearLegacyInterfaceScale, legacyInterfaceScale, preferredSystemTheme, syncAppearanceControls } from "./interface-preferences";
-import { applyThemeTokens, namedTheme, themePreset, rememberTheme, restoredTheme, type ThemePreset } from "./theme-presets";
+import { applyThemeTokens, matchingTerminalTheme, namedTheme, themePreset, rememberTheme, restoredTheme, type ThemePreset } from "./theme-presets";
 import { invoke } from "@tauri-apps/api/core";
 import { errorText } from "./command-client";
 import { fontSizePx, hostMatches, keybindLines, parseColors, parseConfig, themeName, terminalTheme, type ColorConfig, type ConfigEntry, type TerminalConfig } from "./config";
@@ -62,18 +62,22 @@ export function profileForServer(server: { host: string; name: string }): string
 }
 
 async function resolveTheme(config: TerminalConfig, errors: string[], preset: ThemePreset): Promise<ResolvedProfile> {
-  let base = preset.terminal;
+  let base = matchingTerminalTheme(preset);
   let themeColors: ColorConfig | null = null;
+  let themeError: string | undefined;
   if (config.theme) {
     try {
       themeColors = parseColors(await invoke<ConfigEntry[]>("load_theme", { name: themeName(config.theme, preset.mode === "dark") }));
     } catch (error) {
       const bundled = namedTheme(themeName(config.theme, preset.mode === "dark"));
       if (bundled) base = bundled.terminal;
-      else errors.push(errorText(error));
+      else {
+        themeError = errorText(error);
+        errors.push(themeError);
+      }
     }
   }
-  return { config, theme: terminalTheme(base, themeColors, config.colors) };
+  return { config, theme: terminalTheme(base, themeColors, config.colors), themeError };
 }
 
 let configLoadVersion = 0;

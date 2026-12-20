@@ -878,11 +878,12 @@ h1 { margin-bottom: 0; font: 600 2.1875rem/1.05 var(--font-display); letter-spac
 .config-setting-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; padding: 8px 0 4px; }
 .config-setting-grid .field-wide { grid-column: 1 / -1; }
 .config-setting-grid small, .config-editor .field small { white-space: normal; overflow-wrap: anywhere; }
+.config-setting [data-config-theme-name][hidden] { display: none; }
 .config-setting { min-width: 0; align-content: start; }
 .config-setting-label { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 4px; }
 .config-setting-label .config-reset-field { height: auto; min-height: 22px; padding: 0 4px; border-color: transparent; font-size: .65rem; }
 .config-profile-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
-.config-profile-toolbar > .field { flex: 1; min-width: 160px; }
+.config-profile-toolbar > .field { flex: 1; min-width: min(160px, 100%); }
 .config-nav, .config-editor .config-actions { display: flex; flex-flow: row wrap; gap: 6px; }
 .config-nav { border-block-end: 1px solid var(--line); padding-bottom: 6px; }
 .config-nav .button { min-height: 29px; height: auto; padding: 5px 8px; border-color: transparent; }
@@ -895,3 +896,4 @@ h1 { margin-bottom: 0; font: 600 2.1875rem/1.05 var(--font-display); letter-spac
 .config-import-option { display: flex; align-items: center; gap: 5px; margin-bottom: 9px; font-size: .75rem; }
 .config-file-actions { margin-top: 8px; }
 @media (max-width: 620px) { .config-setting-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-height: 440px) { .config-commit { position: static; } }

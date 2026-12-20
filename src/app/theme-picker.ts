@@ -1,5 +1,5 @@
-import { applyThemeTokens, CUSTOM_THEME_IDS, DEFAULT_THEME_ID, findTheme, LIGHT_THEME_ID, THEME_PRESETS, themePreset, type CustomThemes, type ThemePreset } from "./theme-presets.ts";
-import type { ColorMode } from "./theme-colors.ts";
+import { applyThemeTokens, CUSTOM_THEME_IDS, DEFAULT_THEME_ID, findTheme, LIGHT_THEME_ID, matchingTerminalTheme, THEME_PRESETS, themePreset, type CustomThemes, type ThemePreset } from "./theme-presets.ts";
+import { terminalColors, type ColorMode } from "./theme-colors.ts";
 import { escapeHtml } from "./format.ts";
 import { icon } from "../icons.ts";
 
@@ -7,8 +7,9 @@ const MODES = ["light", "dark"] as const;
 const PREVIEW_COLORS = ["red", "green", "yellow", "blue", "magenta", "cyan"] as const;
 
 function previewColors(theme: ThemePreset): Record<string, string> {
-  const tokens = { ...theme.chrome };
-  for (const name of PREVIEW_COLORS) tokens[`preview-${name}`] = String(theme.terminal[name]);
+  const terminal = matchingTerminalTheme(theme);
+  const tokens = { ...theme.chrome, ...terminalColors(theme.chrome, terminal.background!, terminal.foreground!) };
+  for (const name of PREVIEW_COLORS) tokens[`preview-${name}`] = String(terminal[name]);
   return tokens;
 }
 
@@ -59,7 +60,8 @@ export function showThemePickerMode(picker: HTMLElement, mode: ColorMode, custom
 }
 
 function renderThemeCard(theme: ThemePreset, selected: boolean, followsSystem: boolean): string {
-  const { id, name, mode, chrome, terminal } = theme;
+  const { id, name, mode, chrome } = theme;
+  const terminal = matchingTerminalTheme(theme);
   return `<button type="button" class="theme-card" data-action="select-color-theme" data-theme-id="${id}" aria-pressed="${selected}"${followsSystem ? ` aria-label="Use ${escapeHtml(name)} for ${mode} mode"` : ""}>
     <span class="theme-swatch" aria-hidden="true" style="--swatch-bg:${terminal.background};--swatch-fg:${terminal.foreground};--swatch-accent:${chrome.accent}"></span>
     <span>${escapeHtml(name)}</span>${icon("check")}

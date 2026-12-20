@@ -438,10 +438,10 @@ try:
     assert sections == ['Appearance', 'Terminal', 'Connections', 'Security', 'Updates', 'About'], sections
     assert read("return document.querySelectorAll('.settings-group').length===1 && !!document.querySelector('#settings-appearance') && !document.querySelector('#settings-terminal');")
     click('[data-settings-page="terminal"]')
-    assert read("return !!document.querySelector('[data-native-terminal]') && !document.querySelector('#settings-appearance');")
+    assert read("return !!document.querySelector('#settings-terminal [data-form=config-settings]') && !document.querySelector('#settings-appearance');")
     assert read("return window.__settingsWorkspace===document.querySelector('.main-area');"), 'Settings open and page changes retain the main workspace'
     click('[data-settings-page="security"]')
-    assert read("return !!document.querySelector('[data-action=lock-vault]') && !document.querySelector('[data-native-terminal]');")
+    assert read("return !!document.querySelector('[data-action=lock-vault]') && !document.querySelector('#settings-terminal');")
     click('[data-settings-page="about"]')
     wait(lambda: read("return !!document.querySelector('.settings-content .about-details') && !document.querySelector('#settings-security');"), 'About settings page')
     assert read("return document.querySelector('.about-details')?.textContent.includes('libghostty-vt 1.0.1 (native)');")
@@ -484,7 +484,17 @@ try:
 
     assert sections[-1] == "About", sections
     assert read("return document.querySelector('#app').dataset.colorTheme;") == 'ternway-dark'
-    theme_backgrounds = [('ternway-dark','#0a0a0b'), ('ternway-light','#f5f5f5'), ('github-light','#ffffff'), ('github-dark','#0d1117'), ('github-dark-dimmed','#22272e'), ('github-light-high-contrast','#ffffff'), ('github-dark-high-contrast','#0a0c10'), ('github-light-colorblind','#ffffff'), ('github-dark-colorblind','#0d1117'), ('dracula','#282a36')]
+    theme_ids = ['ternway-dark', 'ternway-light', 'github-light', 'github-dark', 'github-dark-dimmed',
+                 'github-light-high-contrast', 'github-dark-high-contrast', 'github-light-colorblind',
+                 'github-dark-colorblind', 'dracula']
+    def terminal_matches_app(theme_id):
+        return read("""
+          const style = getComputedStyle(document.documentElement);
+          const color = key => style.getPropertyValue(key).trim();
+          return document.querySelector('#app').dataset.colorTheme === arguments[0]
+            && color('--terminal-background') === color('--canvas')
+            && color('--terminal-foreground') === color('--ink');
+        """, theme_id)
     def saved_theme_is(theme_id):
         values = [line.partition('=')[2].strip().strip('"') for line in (config / 'config').read_text().splitlines()
                   if line.partition('=')[0].strip() == 'app-theme']
@@ -502,9 +512,9 @@ try:
         """)
     def hover_point(x,y):
         request('POST', f'/session/{session}/actions', {'actions':[{'type':'pointer','id':'button-hover','parameters':{'pointerType':'mouse'},'actions':[{'type':'pointerMove','duration':0,'origin':'viewport','x':int(x),'y':int(y)}]}]})
-    for theme_id, background in theme_backgrounds:
+    for theme_id in theme_ids:
         native_ui_review.select_theme(globals(), theme_id)
-        wait(lambda: read("return document.querySelector('#app').dataset.colorTheme===arguments[0] && getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()===arguments[1];", theme_id, background), f'live {theme_id} workspace and terminal palette')
+        wait(lambda: terminal_matches_app(theme_id), f'live {theme_id} terminal matches app background and text')
         assert read("return document.querySelector('.terminal-layer').textContent.includes(arguments[0]);", terminal_theme_marker), 'Theme changes preserve terminal output'
         hover_point(5,5)
         normal=wait(lambda: (value if (value:=primary_button_metrics())['background']==value['accent'] else None), 'normal button palette')
@@ -517,6 +527,42 @@ try:
     # Theme previews update immediately. External file edits must wait for the
     # preference write rather than racing its revision-checked save.
     wait_saved_theme('dracula')
+    def choose_terminal_theme(value):
+        click('[data-settings-page="terminal"]')
+        picker = '.custom-select:has([data-field="config-terminal-theme"])'
+        click(f'{picker} .custom-select-trigger')
+        click(f'{picker} [data-value="{value}"]')
+        click('[data-form="config-settings"] button[type="submit"]')
+        wait(lambda: read("return document.querySelector('[data-config-notice]')?.textContent === 'Settings saved.';"), 'terminal theme saved')
+    def terminal_uses_separate_theme():
+        return read("""
+          const style = getComputedStyle(document.documentElement);
+          return style.getPropertyValue('--terminal-background').trim() === '#0a0a0b'
+            && style.getPropertyValue('--terminal-foreground').trim() === '#d6d1c4';
+        """)
+    def terminal_canvas_matches_background():
+        return read("""
+          const canvas = document.querySelector('.terminal-host:not([hidden]) canvas');
+          if (!canvas || canvas.width < 2 || canvas.height < 2) return false;
+          const background = getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim();
+          const rgba = canvas.getContext('2d').getImageData(canvas.width - 2, canvas.height - 2, 1, 1).data;
+          const color = '#' + [...rgba.slice(0, 3)].map(channel => channel.toString(16).padStart(2, '0')).join('');
+          return rgba[3] === 255 && color === background;
+        """)
+    choose_terminal_theme('ternway-dark')
+    wait(lambda: terminal_uses_separate_theme() and terminal_canvas_matches_background(), 'explicit terminal preset colors painted')
+    assert any(line.strip() == 'theme = ternway-dark' for line in (config / 'config').read_text().splitlines())
+    click('[data-settings-page="appearance"]')
+    native_ui_review.select_theme(globals(), 'github-light')
+    wait_saved_theme('github-light')
+    assert terminal_uses_separate_theme()
+    choose_terminal_theme('')
+    wait(lambda: terminal_matches_app('github-light') and terminal_canvas_matches_background(), 'terminal settings restore and paint app matching')
+    assert read("return document.querySelector('.terminal-layer').textContent.includes(arguments[0]);", terminal_theme_marker)
+    check('Terminal settings can save an independent palette and restore Match app theme without replacing the live shell')
+    click('[data-settings-page="appearance"]')
+    native_ui_review.select_theme(globals(), 'dracula')
+    wait_saved_theme('dracula')
     original_config = (config / 'config').read_text()
     (config / 'config').write_text(original_config + 'background = #123456\n')
     wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#123456';"), 'explicit terminal color applied')
@@ -527,11 +573,11 @@ try:
     # color override so the current workspace theme remains selected.
     current_config = (config / 'config').read_text()
     (config / 'config').write_text('\n'.join(line for line in current_config.splitlines() if line.partition('=')[0].strip() != 'background') + '\n')
-    wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#ffffff';"), 'terminal returns to preset after removing color override')
+    wait(lambda: terminal_matches_app('github-light'), 'terminal matches app again after removing color override')
     native_ui_review.select_theme(globals(), 'github-dark-dimmed')
-    wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#22272e';"), 'dimmed palette restored')
+    wait(lambda: terminal_matches_app('github-dark-dimmed'), 'dimmed palette restored')
     wait_saved_theme('github-dark-dimmed')
-    check('all built-in themes apply live; primary buttons retain text contrast and stable hover geometry in every theme')
+    check('terminal background and text match 10 app themes live, and primary buttons retain contrast and geometry')
     click('[data-action="close-modal"]')
     switch_theme()
     wait(lambda: read("return document.querySelector('#app').dataset.colorTheme==='github-light';") and saved_theme_is('github-light'), 'global toggle applies and saves the light theme')

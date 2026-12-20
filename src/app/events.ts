@@ -954,10 +954,19 @@ export function handleInput(event: Event): void {
 
 function updateCustomThemeColor(input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void {
   const editor = state.customThemeEditor;
-  const preview = input.closest("form")?.querySelector<HTMLElement>("[data-theme-preview]");
+  const form = input.closest("form");
+  const preview = form?.querySelector<HTMLElement>("[data-theme-preview]");
   if (!editor || editor.saving || !preview || !HEX_COLOR.test(input.value)) return;
-  editor.draft.colors[input.dataset.themeColor as CustomThemeColor] = input.value.toLowerCase();
-  previewTheme(preview, customThemePreset(editor.mode, editor.draft));
+  const color = input.dataset.themeColor as CustomThemeColor;
+  editor.draft.colors[color] = input.value.toLowerCase();
+  const preset = customThemePreset(editor.mode, editor.draft);
+  const linked = color === "canvas" ? "background" : color === "ink" ? "foreground" : undefined;
+  if (linked && !editor.draft.colors[linked]) {
+    const field = form?.querySelector<HTMLInputElement>(`[data-theme-color="${linked}"]`);
+    const value = preset.terminal[linked];
+    if (field && value) field.value = value;
+  }
+  previewTheme(preview, preset);
 }
 
 function resetCustomThemeBase(select: HTMLSelectElement): void {

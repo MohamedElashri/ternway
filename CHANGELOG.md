@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Match the app's background and text colors in the terminal by default, including when the system appearance changes. Keep explicit terminal themes and color overrides.
+- Put the terminal theme and font controls first in Settings. Choose a built-in or Ghostty theme, open individual color overrides as needed, and manage profiles in Profiles & files.
+- Keep the custom theme field open while switching Terminal settings sections, restore picker focus after config reloads, and report unavailable themes next to Save.
 - Keep Terminal, Files, and Dock Files in the same toolbar. Switch to either full view without restarting the shell.
 - Move dock placement to the workspace toolbar and resize the split with the arrow keys. Keep terminal controls and Find reachable in short windows, including while Files loads.
 - Connect to a saved host with one click. Open host actions with right-click, Shift+F10, or the actions button.

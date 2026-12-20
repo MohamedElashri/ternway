@@ -44,6 +44,12 @@ def run(g):
     def save():
         g['click']('[data-form="config-settings"] button[type="submit"]')
 
+    theme_picker = '.custom-select:has([data-field="config-terminal-theme"])'
+
+    def choose_theme(value):
+        g['click'](f'{theme_picker} .custom-select-trigger')
+        g['click'](f'{theme_picker} [data-value="{value}"]')
+
     def saved():
         # Watcher reload notifications can replace the success toast immediately.
         # The editor returning to a clean, enabled form is the persistent signal.
@@ -61,6 +67,38 @@ def run(g):
     try:
         open_settings()
         reload_settings()
+        assert g['shown']('[data-field="config-terminal-theme"] + .custom-select-trigger')
+        assert g['read']("return !document.querySelector('[data-config-key=background]').closest('details').open;")
+        theme_input = '[data-config-key="theme"]'
+        choose_theme('@custom')
+        assert g['read']("return document.activeElement.matches(arguments[0]);", theme_input)
+        select_section('behavior')
+        select_section('display')
+        assert g['shown'](theme_input), 'the custom theme field remains open across sections before typing'
+        choose_theme('')
+        g['click'](f'{theme_picker} .custom-select-trigger')
+        config_file.write_text(original + 'font-size = 15\n')
+        g['wait'](lambda: g['read']("return document.querySelector('[data-config-key=font-size]')?.value === '15';"), 'settings refreshed after an external edit')
+        assert g['read']("""
+            return document.activeElement.matches(arguments[0]) &&
+                document.activeElement.getAttribute('aria-expanded') === 'false';
+        """, f'{theme_picker} .custom-select-trigger'), 'config reload returns keyboard focus to the theme picker'
+        choose_theme('@custom')
+        missing_theme = 'CI native unavailable palette fixture'
+        g['type_into'](theme_input, missing_theme)
+        select_section('behavior')
+        save()
+        g['wait'](lambda: g['read']("""
+            const message = document.querySelector('[data-config-notice]')?.textContent;
+            return message?.startsWith('Settings saved.') && message.includes('Terminal theme unavailable')
+                && message.includes(arguments[0]);
+        """, missing_theme), 'saving an unavailable theme reports the lookup failure')
+        assert f'theme = {missing_theme}' in config_file.read_text()
+        config_file.write_text(original)
+        reload_settings()
+        assert 'Terminal theme unavailable' not in g['read']("return document.querySelector('[data-config-notice]').textContent;")
+        g['check']('theme editing survives section changes and config reloads, and an unavailable theme is reported next to Save')
+
         select_section('display')
         g['screenshot']('terminal-settings-text-and-colors.png')
         ghostty_file.write_text('font-size = 17\nbackground = #123456\n')
@@ -124,6 +162,7 @@ def run(g):
         g['check']('external file edits conflict with a dirty GUI draft and reload adopts the external value')
 
         # Creating a profile must return to the editor rather than leave it closed.
+        select_section('files')
         g['click']('[data-action="config-profile-create"]')
         g['type_into']('[data-form="input-prompt"] [name="value"]', profile_name)
         g['click']('[data-form="input-prompt"] button[type="submit"]')
@@ -133,9 +172,12 @@ def run(g):
         assert 'TERNWAY_GUI_CONFIG_TEST=one=two' in value('env')
         set_value('font-size', 21)
         set_value('env', 'TERNWAY_GUI_PROFILE_ONLY=present')
+        select_section('display')
+        choose_theme('dracula')
         save()
         saved()
         assert 'font-size = 21' in profile_file.read_text()
+        assert 'theme = dracula' in profile_file.read_text()
         assert 'font-size = 19' in config_file.read_text()
         assert value('font-size') == '21'
         assert value('env') == 'TERNWAY_GUI_PROFILE_ONLY=present'
@@ -144,17 +186,22 @@ def run(g):
         # inherited value, so future main-config edits continue to flow through.
         select_field('font-size')
         g['click']('[data-config-reset="font-size"]')
+        g['click']('[data-config-reset="theme"]')
         select_field('env')
         g['click']('[data-config-reset="env"]')
         save()
         saved()
-        assert not any(line.strip().startswith('font-size') or line.strip().startswith('env =') for line in profile_file.read_text().splitlines())
+        assert not any(line.partition('=')[0].strip() in {'font-size', 'env', 'theme'}
+                       for line in profile_file.read_text().splitlines())
         assert value('font-size') == '19'
         assert 'TERNWAY_GUI_CONFIG_TEST=one=two' in value('env')
+        select_section('display')
+        assert g['read']("return document.querySelector('[data-field=config-terminal-theme]').value;") == ''
         g['screenshot']('config-gui-profile-inheritance.png')
+        select_section('files')
         g['click']('[data-action="config-profile-delete"]')
         g['click']('[data-action="accept-app-dialog"]')
-        g['wait'](lambda: not profile_file.exists() and g['read']("return document.querySelector('[data-field=config-profile]')?.value===''"), 'profile deleted and main config selected')
+        g['wait'](lambda: not profile_file.exists() and g['read']("return (document.querySelector('[data-field=config-profile]')?.value ?? '') === '';"), 'profile deleted and default settings selected')
         g['check']('GUI profiles create, inherit main settings, save overrides, reset inheritance and delete without altering main config')
     finally:
         # Only fixture files are touched. Restore the native suite's prompt and
