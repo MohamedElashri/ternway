@@ -113,6 +113,59 @@ def click(selector):
                 raise
     raise AssertionError(f'Continuously replaced click target: {selector}')
 
+def right_click(selector):
+    def pointer(actions):
+        request('POST', f'/session/{session}/actions', {'actions': [
+            {'type': 'pointer', 'id': 'host-context-click', 'parameters': {'pointerType': 'mouse'}, 'actions': actions},
+        ]})
+
+    def move_to_target():
+        target = execute("""
+            const element = [...document.querySelectorAll(arguments[0])].find(el => el.getClientRects().length);
+            element?.scrollIntoView({block: 'center'});
+            return element ?? null;
+        """, selector, idempotent=True)
+        if not target:
+            return False
+        pointer([{'type': 'pointerMove', 'duration': 0, 'origin': target, 'x': 0, 'y': 0}])
+        return shown(f'{selector}:hover')
+
+    # A Hosts refresh can replace the card while moving the pointer. Only retry
+    # the move; send the secondary press and release exactly once.
+    wait(move_to_target, f'hover {selector} before right click')
+    pointer([{'type': 'pointerDown', 'button': 2}, {'type': 'pointerUp', 'button': 2}])
+    request('DELETE', f'/session/{session}/actions')
+    activations['pointer'] += 1
+
+def review_host_right_clicks():
+    # WebKitWebDriver can deliver secondary pointerUp as a primary mouseup,
+    # leaving the secondary button pressed. Run these checks after all drags.
+    row = '.server-item.active'
+    wait(lambda: shown(row), 'the restored host is visible in the sidebar')
+    right_click(row)
+    wait(lambda: shown('.workspace-menu [data-server-action="edit"]'), 'right click opens the sidebar host menu')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    assert read("return document.activeElement?.matches('.server-item.active');")
+    click('[data-action="workspace-home"]')
+    wait(lambda: shown('.host-card'), 'saved host cards on the Hosts page')
+    menu_positions = []
+    for card in ['.host-card-cell:first-child .host-card', '.host-card-cell:last-child .host-card']:
+        right_click(card)
+        wait(lambda: shown('.hosts-inspector[data-positioned]'), 'right click opens the host card actions')
+        check_layout('.hosts-inspector', 'host-actions')
+        geometry = read("""
+          const card = document.querySelector('.host-card-actions[aria-expanded=true]').previousElementSibling.getBoundingClientRect();
+          const actions = document.querySelector('.hosts-inspector').getBoundingClientRect();
+          return {left: actions.left, adjacent: Math.abs(actions.top-card.bottom) <= 8 || Math.abs(card.top-actions.bottom) <= 8,
+            overlapsCard: actions.left < card.right && actions.right > card.left, fits: actions.right <= innerWidth};
+        """)
+        assert geometry['adjacent'] and geometry['overlapsCard'] and geometry['fits'], geometry
+        menu_positions.append(geometry['left'])
+        click('[data-action="close-library-host"]')
+        assert read("return document.activeElement?.classList.contains('host-card');")
+    assert menu_positions[1] > menu_positions[0] + 30, menu_positions
+    check('right click opens actions for sidebar hosts and anchors each Hosts menu beside its card')
+
 def type_into(selector, text):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -663,24 +716,36 @@ try:
     check('saved connection labels and accents appear in the library and workspace tab, and search matches the label')
     click('[data-action="workspace-home"]')
     wait(lambda: shown('.host-card'), 'saved host cards on the Hosts page')
-    menu_positions = []
-    for card in ['.host-card:first-child', '.host-card:last-child']:
-        click(card)
-        wait(lambda: shown('.hosts-inspector[data-positioned]'), 'host actions are positioned')
-        check_layout('.hosts-inspector', 'host-actions')
-        geometry = read("""
-          const card = document.querySelector('.host-card[aria-expanded=true]').getBoundingClientRect();
-          const actions = document.querySelector('.hosts-inspector').getBoundingClientRect();
-          return {left: actions.left, adjacent: Math.abs(actions.top-card.bottom) <= 8 || Math.abs(card.top-actions.bottom) <= 8,
-            overlapsCard: actions.left < card.right && actions.right > card.left, fits: actions.right <= innerWidth};
-        """)
-        assert geometry['adjacent'] and geometry['overlapsCard'] and geometry['fits'], geometry
-        menu_positions.append(geometry['left'])
-        click('[data-action="close-library-host"]')
-        assert read("return document.activeElement?.classList.contains('host-card');")
-    assert menu_positions[1] > menu_positions[0] + 30, menu_positions
-    click('.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]')
-    check('host actions open beside each clicked card and return focus when closed')
+    click('.host-card-cell:first-child .host-card-actions')
+    wait(lambda: shown('.hosts-inspector[data-positioned]'), 'host actions button opens the same controls')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    assert read("return document.activeElement?.classList.contains('host-card-actions');")
+    fixture_host = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
+    fixture_card = f'.host-card[data-library-host="{fixture_host["id"]}"]'
+    assert execute("document.querySelector(arguments[0]).focus(); return true;", fixture_card)
+    native_workspace_actions_review.press_key(globals(), '\ue03a', backwards=True)
+    wait(lambda: shown('.hosts-inspector[data-positioned]'), 'Shift-F10 opens the focused host actions')
+    assert read("return document.querySelector('.hosts-inspector [data-action=connect-library-host]').textContent.trim() === 'Open workspace';")
+    assert execute("document.querySelector('[data-field=hosts-search]').focus(); return true;")
+    type_into('[data-field="hosts-search"]', 'no QA host matches this')
+    assert not shown('.hosts-inspector') and not shown(fixture_card)
+    type_into('[data-field="hosts-search"]', 'CI fixture SSH')
+    assert shown(fixture_card) and not shown('.hosts-inspector')
+    assert read("return document.activeElement?.dataset.field === 'hosts-search';")
+    type_into('[data-field="hosts-search"]', '')
+    click(fixture_card)
+    wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'primary host click returns to its SSH terminal')
+    row = f'.server-item[data-server-id="{fixture_host["id"]}"]'
+    assert execute("document.querySelector(arguments[0]).focus(); return true;", row)
+    native_workspace_actions_review.press_key(globals(), '\ue03a', backwards=True)
+    wait(lambda: shown('.workspace-menu [data-server-action="edit"]'), 'Shift-F10 opens the sidebar host context menu')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    native_workspace_actions_review.press_key(globals(), '\ue004')
+    assert read("return document.activeElement?.classList.contains('server-action');")
+    native_workspace_actions_review.press_key(globals(), '\ue007')
+    wait(lambda: shown('.workspace-menu [data-server-action="edit"]'), 'Enter on the sidebar actions button opens its menu')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    check('host cards connect directly, and keyboard and action buttons expose host controls')
     select_server_view('logs')
     wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
     select_server_view('dashboard')
@@ -1149,6 +1214,7 @@ try:
     screenshot("restored-layout.png")
     check("all native windows save and reopen dormant with opted-in history and no command replay")
     native_sidebar_review.verify_restart(globals())
+    review_host_right_clicks()
     (config / 'config').write_text(sidebar_restart_config)
     sidebar_restart_config = None
     (artifacts / "results.json").write_text(json.dumps({"backend": os.environ.get("GDK_BACKEND"), "checks": checks}, indent=2))

@@ -15,3 +15,17 @@ test("transfer history escapes paths and errors and offers only safe actions", (
     assert.equal(Boolean(document.querySelector('[data-job-action="replace"]')), status === "failed");
   }
 });
+
+test("queue actions precede the scrollable jobs in pending and history views", () => {
+  for (const history of [false, true]) {
+    const document = new JSDOM(renderTransferQueue([job("queued"), job("complete")], null, history)).window.document;
+    const actions = document.querySelector(".transfer-queue-actions")!;
+    const jobs = document.querySelector(".transfer-queue-jobs")!;
+    assert.equal(actions.nextElementSibling, jobs);
+    assert.equal(jobs.getAttribute("data-transfer-history"), String(history));
+    assert.equal(actions.querySelector('[data-action="transfer-queue-history"]')?.textContent,
+      history ? "Pending transfers" : "View history");
+    assert.equal(Boolean(actions.querySelector('[data-action="run-transfer-queue"]')), !history);
+    assert.ok(actions.querySelector('[data-action="refresh-transfer-queue"]'));
+  }
+});

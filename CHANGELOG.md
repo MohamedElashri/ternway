@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Keep Terminal, Files, and Dock Files in the same toolbar. Switch to either full view without restarting the shell.
+- Move dock placement to the workspace toolbar and resize the split with the arrow keys. Keep terminal controls and Find reachable in short windows, including while Files loads.
+- Connect to a saved host with one click. Open host actions with right-click, Shift+F10, or the actions button.
+- Keep host actions in view in short windows.
+- Label Hosts in the compact header and Transfers in the desktop toolbar. Keep open menus available during automatic Processes and Network updates.
+- Keep file and server table actions visible while scrolling horizontally. Keep editor Save and Transfers controls above the scrolling content.
+- Clarify file selection transfers and Docker create and inspect actions. Show which Logs source is selected.
+
 ## 0.8.3 - 2026-12-18
 
 - Keep Manage and Utilities button borders and labels visible at larger interface text sizes.

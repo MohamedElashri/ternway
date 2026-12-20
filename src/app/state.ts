@@ -29,6 +29,8 @@ export const isLocalWorkspace = (): boolean => state.activeWorkspaceTabId === LO
 
 /** A server's terminals docked beside its other views (Files, Logs, …). */
 export interface TerminalDock { open: boolean; position: "right" | "bottom"; ratio: number; terminalFirst?: boolean }
+export const DOCK_MIN_PERCENT = 15;
+export const DOCK_MAX_PERCENT = 85;
 export const terminalDocks = new Map<string, TerminalDock>();
 export const activeDock = (): TerminalDock | undefined =>
   state.activeWorkspaceTabId && !isLocalWorkspace() ? terminalDocks.get(state.activeWorkspaceTabId) : undefined;

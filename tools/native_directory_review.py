@@ -23,11 +23,11 @@ def review_workspace(h, server_id):
     assert session_id
     click('[data-action="workspace-home"]')
     wait(lambda: h['shown']('[data-field="hosts-search"]'), 'Hosts can open while SSH is live')
-    click(f'.host-card[data-library-host="{server_id}"]')
+    click(f'.host-card-actions[data-library-host="{server_id}"]')
     click(f'[data-action="library-host-files"][data-library-host="{server_id}"]')
     wait(lambda: h['shown']('.dock-files .terminal-dock') and h['shown']('.files-panes .local-files'), 'live SSH and both file panes share the workspace')
     assert read("return document.querySelector('.term-tab.active')?.dataset.terminalTab;") == session_id
-    click('.workspace-nav [data-action="toggle-dock"]')
+    click('.workspace-nav [data-view="files"]')
     wait(lambda: h['shown']('.file-name-button[data-file-path="/qa-files"]'), 'expanded file browser')
     click('.file-name-button[data-file-path="/qa-files"]')
     click('.file-name-button[data-file-edit="/qa-files/renamed.txt"]')
@@ -46,16 +46,28 @@ def review_workspace(h, server_id):
     rect = h['request']('GET', f"/session/{h['session']}/window/rect")
     resize(h, 850, 640)
     set_text_size(h, '130')
-    click('.workspace-nav [data-action="toggle-dock"]')
+    click('.workspace-nav [data-action="dock-files"]')
     painted_layout(h, lambda: h['shown']('.dock-main .editor-review'), 'editor review appears in the narrow dock')
     assert_layout(h, '.dock-main', 'editor-conflict')
     click('.dock-main [data-action="file-browser-tab"]')
     wait(lambda: h['shown']('.dock-main [data-file-drop]'), 'Files tab opens in the narrow dock')
+    file_actions = '.dock-main [aria-label="Actions for renamed.txt"]'
+    assert h['execute']("""
+        const action = document.querySelector(arguments[0]);
+        action.closest('tr').scrollIntoView({ block: 'center', inline: 'start' });
+        const table = action.closest('.table-scroll');
+        table.scrollLeft = 0;
+        const box = action.getBoundingClientRect();
+        return table.scrollWidth > table.clientWidth &&
+            action.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    """, file_actions), 'remote row actions stay on screen before horizontal scrolling'
+    click(file_actions)
+    wait(lambda: h['shown']('.workspace-menu [data-file-edit="/qa-files/renamed.txt"]'), 'visible row menu opens')
     click('.dock-main [data-action="file-editor-tab"]')
     wait(lambda: read("return document.querySelector('.dock-main #file-editor-content')?.value === 'editor conflict'"),
          'editor tab restores the conflict draft in the narrow dock')
-    h['check']('file editor conflict actions fit in a narrow dock with enlarged text')
-    click('.workspace-nav [data-action="toggle-dock"]')
+    h['check']('remote row actions and file editor conflict controls stay reachable in a narrow dock with enlarged text')
+    click('.workspace-nav [data-view="files"]')
     set_text_size(h, '100')
     resize(h, rect['width'], rect['height'])
     click('[data-action="editor-resolve-review"][data-editor-choice="keep"]')

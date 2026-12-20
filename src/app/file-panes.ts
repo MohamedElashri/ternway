@@ -152,14 +152,14 @@ function upPath(path: string): string {
 function localPathControls(pane: LocalPane): string {
   const crumbs = (pane.path ?? "").split("/").filter(Boolean);
   return `<div class="file-path-controls">
-    <button type="button" class="icon-button" data-action="local-back" aria-label="Back one local directory"${pane.history?.target(-1) ? "" : " disabled"}>${icon("back")}</button>
-    <button type="button" class="icon-button" data-action="local-forward" aria-label="Forward one local directory"${pane.history?.target(1) ? "" : " disabled"}>${icon("chevron")}</button>
+    <button type="button" class="icon-button" data-action="local-back" aria-label="Back one local directory" title="Back"${pane.history?.target(-1) ? "" : " disabled"}>${icon("back")}</button>
+    <button type="button" class="icon-button" data-action="local-forward" aria-label="Forward one local directory" title="Forward"${pane.history?.target(1) ? "" : " disabled"}>${icon("chevron")}</button>
     <nav class="breadcrumbs" aria-label="Local path">${pane.path ? ["root", ...crumbs].map((name, index) => {
       const label = escapeHtml(name);
       return index === crumbs.length ? `<span aria-current="location">${label}</span>`
         : `<button type="button" data-action="local-folder" data-path="/${escapeHtml(crumbs.slice(0, index).join("/"))}">${label}</button>${icon("chevron")}`;
     }).join("") : ""}</nav>
-    <button type="button" class="icon-button file-parent" data-action="local-folder" data-path="${escapeHtml(upPath(pane.path ?? "/"))}" aria-label="Parent local directory"${!pane.path || pane.path === "/" ? " disabled" : ""}>${icon("down")}</button>
+    <button type="button" class="icon-button file-parent" data-action="local-folder" data-path="${escapeHtml(upPath(pane.path ?? "/"))}" aria-label="Parent local directory" title="Parent folder"${!pane.path || pane.path === "/" ? " disabled" : ""}>${icon("down")}</button>
   </div>`;
 }
 
@@ -172,7 +172,7 @@ export function renderLocalFiles(): string {
     <div class="panel table-panel local-files-table">
       <div class="file-table-search"><span>${icon("search")}</span><input data-field="local-file-search" aria-label="Filter local files" type="search" value="${escapeHtml(pane.query)}" placeholder="Filter local files…"/>
         <label class="toggle-control"><input type="checkbox" data-field="local-show-hidden" ${pane.showHidden ? "checked" : ""}/><span></span>Show hidden</label>
-        <button class="icon-button" type="button" data-action="refresh-local-files" aria-label="Refresh local files">${icon("refresh")}</button></div>
+        <button class="icon-button" type="button" data-action="refresh-local-files" aria-label="Refresh local files" title="Refresh local files">${icon("refresh")}</button></div>
       ${pane.error ? `<p class="local-files-error" role="alert">${escapeHtml(pane.error)}</p>` : ""}
       <div class="table-scroll local-files-scroll" tabindex="0" role="region" aria-label="Local files"><table><thead><tr><th aria-label="Selection"></th><th>Name</th><th>Size</th><th>Modified</th></tr></thead><tbody data-local-file-rows>${localRows(pane)}</tbody></table></div>
       ${pane.hasMore ? `<div class="collection-footer"><button type="button" class="button button-quiet" data-action="more-local-files"${pane.loading ? " disabled" : ""}>Load more</button></div>` : ""}
@@ -227,8 +227,8 @@ export function renderFileSelectionActions(): string {
   const upload = pane?.selected.size ?? 0;
   const download = pane?.remoteSelected.size ?? 0;
   return `<div class="file-selection-actions" aria-label="Copy selected files between panes">
-    <button class="button button-quiet" type="button" data-action="upload-selection"${upload ? "" : " disabled"}>${icon("upload")} <span>Upload${upload ? ` (${upload})` : ""}</span></button>
-    <button class="button button-quiet" type="button" data-action="download-selection"${download && pane?.path ? "" : " disabled"}>${icon("download")} <span>Download${download ? ` (${download})` : ""}</span></button>
+    <button class="button button-quiet" type="button" data-action="upload-selection"${upload ? "" : " disabled"}>${icon("upload")} <span>Upload selected${upload ? ` (${upload})` : ""}</span></button>
+    <button class="button button-quiet" type="button" data-action="download-selection"${download && pane?.path ? "" : " disabled"}>${icon("download")} <span>Download selected${download ? ` (${download})` : ""}</span></button>
     <button class="button button-quiet" type="button" data-action="preview-folder-sync"${pane?.path ? "" : " disabled"}>${icon("refresh")} Sync folder</button>
   </div>`;
 }

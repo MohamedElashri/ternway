@@ -268,6 +268,22 @@ def connected(h):
 
 def tool_buttons(h):
     click, wait, read, view = (h[key] for key in ('click', 'wait', 'read', 'select_server_view'))
+
+    def assert_pinned_actions(selector):
+        wait(lambda: h['shown'](selector), 'tool row actions appear')
+        geometry = read("""
+            return [...document.querySelectorAll(arguments[0])].map(button => {
+                const table = button.closest('.table-scroll');
+                const port = table.getBoundingClientRect();
+                const rect = button.getBoundingClientRect();
+                return {name: button.getAttribute('aria-label'), scrollLeft: table.scrollLeft,
+                    hiddenWidth: table.scrollWidth - table.clientWidth,
+                    fits: rect.left >= port.left && rect.right <= port.right};
+            });
+        """, selector)
+        assert geometry and all(button['name'] and button['scrollLeft'] == 0
+                                and button['hiddenWidth'] > 0 and button['fits'] for button in geometry), geometry
+
     h['execute']("""
         const trace = window.__ternwayActionTrace = {calls: [], original: window.fetch};
         window.fetch = (input, options) => {
@@ -280,6 +296,7 @@ def tool_buttons(h):
     """)
     try:
         view('services')
+        assert_pinned_actions('[data-service-row="fixture.service"] .row-action')
         click('[data-service-details="fixture.service"]')
         wait(lambda: read("return document.querySelector('.modal-service .service-properties')?.textContent.includes('Fixture service');"),
              'service details show real fixture data')
@@ -289,6 +306,7 @@ def tool_buttons(h):
         cancel_confirmation(h, 'fixture.service')
 
         view('processes')
+        assert_pinned_actions('[data-process-action][data-pid="42"]')
         for action in ('term', 'kill'):
             click(f'[data-process-action="{action}"][data-pid="42"]')
             cancel_confirmation(h, '42')
@@ -329,6 +347,8 @@ def tool_buttons(h):
         close_dialog(h)
 
     view('logs')
+    wait(lambda: read("""return document.querySelector('.logs-control-group [data-logs-source].active')
+        ?.getAttribute('aria-pressed') === 'true';"""), 'the active Logs source is marked as pressed')
     click('[data-action="load-log-viewer"][data-log-scope="workspace"]')
     output = '[data-log-output="workspace"]'
     wait(lambda: read('return document.querySelector(arguments[0])?.textContent.includes("fixture service started");', output),
@@ -354,12 +374,29 @@ def dock_buttons(h):
     folder = '.local-files .file-name-button[data-path$="/folder-00"]'
     h['wait'](lambda: h['shown'](folder), 'local fixture appears in the dock')
     for position, orientation in (('bottom', 'horizontal'), ('right', 'vertical')):
-        click('.terminal-dock [data-action="dock-position"]')
+        click('.workspace-nav [aria-label="Dock layout"]')
+        click('.workspace-menu [data-action="dock-position"]')
         painted_layout(h, lambda: h['shown'](f'.dock-layout.dock-{position} [data-dock-divider][aria-orientation="{orientation}"]'),
                       f'dock moves {position}')
         assert read("return document.querySelector('.term-tab.active').dataset.terminalTab;") == terminal
         h['check_layout']('.dock-main', f'files-dock-{position}')
         h['check_layout']('.terminal-dock', f'terminal-dock-{position}')
+        divider = '[data-dock-divider]'
+        assert h['execute']("""
+            const divider = document.querySelector(arguments[0]);
+            divider.focus();
+            return document.activeElement === divider;
+        """, divider)
+        value = lambda: int(read("return document.activeElement.getAttribute('aria-valuenow');"))
+        start = value()
+        keys = ('\ue015', '\ue013') if position == 'bottom' else ('\ue014', '\ue012')
+        for key, expected in zip(keys, (start + 5, start), strict=True):
+            h['request']('POST', f"/session/{h['session']}/actions", {'actions': [
+                {'type': 'key', 'id': 'dock-resize', 'actions': [
+                    {'type': phase, 'value': key} for phase in ('keyDown', 'keyUp')
+                ]},
+            ]})
+            assert value() == expected
     click(folder)
     h['wait'](lambda: read("return document.querySelector('.local-files [data-local-file-rows]').textContent.includes('fixture.txt');"),
               'folder button loads its local contents')
@@ -374,11 +411,11 @@ def dock_buttons(h):
               'Forward returns to the fixture subfolder')
     click(f'.local-files .breadcrumbs [data-path="{h["root"] / "local-files"}"]')
     h['wait'](lambda: h['shown'](folder), 'the path breadcrumb restores the local fixture listing')
-    click('.terminal-dock [data-action="toggle-dock"]')
-    painted_layout(h, lambda: h['shown']('[data-file-drop]') and not h['shown']('.dock-layout'), 'Expand view leaves Files open')
+    click('.workspace-nav [data-view="files"]')
+    painted_layout(h, lambda: h['shown']('[data-file-drop]') and not h['shown']('.dock-layout'), 'Files expands the file browser')
     h['select_server_view']('terminal')
     assert read("return document.querySelector('.term-tab.active').dataset.terminalTab;") == terminal
-    h['check']('Dock buttons move and expand Files, retain the terminal session, and navigate local folders')
+    h['check']('Dock controls reposition and resize both orientations by keyboard, expand Files and retain the terminal session')
 
 
 def populated_monitor(h):
