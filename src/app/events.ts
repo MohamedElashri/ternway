@@ -58,7 +58,7 @@ import { dismissToast, setInterfaceScale, stepInterfaceScale } from "./toasts";
 import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, LogSource, LogTarget, LogViewerState, View } from "./types";
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
 import { filterFileRows } from "./views/system";
-import { applyFolderSync, changeFileSelection, chooseLocalFolder, filterLocalFiles, loadLocalFiles, previewFolderSync, showHiddenLocalFiles, transferFileSelection } from "./file-panes";
+import { applyFolderSync, changeFileSelection, chooseLocalFolder, filterLocalFiles, goToLocalDirectory, loadLocalFiles, previewFolderSync, showHiddenLocalFiles, transferFileSelection } from "./file-panes";
 import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, dockFiles, loadActiveView, loadAdministrationTab, loadLibraryTunnels, openSelectedHostSplits, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showFullWorkspaceView, showWorkspaceHome } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
@@ -848,6 +848,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "file-back": await navigateFiles(-1); break;
     case "file-forward": await navigateFiles(1); break;
     case "choose-local-folder": await chooseLocalFolder(); break;
+    case "go-to-local-directory": await goToLocalDirectory(); break;
     case "local-folder": if (target.dataset.path) await loadLocalFiles(target.dataset.path); break;
     case "local-back": await loadLocalFiles(-1); break;
     case "local-forward": await loadLocalFiles(1); break;

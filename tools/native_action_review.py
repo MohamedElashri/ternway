@@ -261,6 +261,7 @@ def connected(h):
     set_text_size(h, '130')
     tool_buttons(h)
     dock_buttons(h)
+    dock_find_keeps_focus(h)
     populated_monitor(h)
     set_text_size(h, '100')
     resize(h, rect['width'], rect['height'])
@@ -411,11 +412,49 @@ def dock_buttons(h):
               'Forward returns to the fixture subfolder')
     click(f'.local-files .breadcrumbs [data-path="{h["root"] / "local-files"}"]')
     h['wait'](lambda: h['shown'](folder), 'the path breadcrumb restores the local fixture listing')
+    click('.local-files [aria-label="Go to local folder"]')
+    h['type_into']('[data-form="input-prompt"] [name="value"]', str(h['root'] / 'local-files' / 'folder-00'))
+    click('[data-form="input-prompt"] button[type="submit"]')
+    h['wait'](lambda: read("return document.querySelector('.local-files .breadcrumbs [aria-current=location]')?.textContent === 'folder-00';"),
+              'the direct local path control opens a folder inside the dock')
+    click('.local-files [data-action="local-back"]')
+    h['wait'](lambda: h['shown'](folder), 'direct local path visits are recorded in history')
     click('.workspace-nav [data-view="files"]')
     painted_layout(h, lambda: h['shown']('[data-file-drop]') and not h['shown']('.dock-layout'), 'Files expands the file browser')
     h['select_server_view']('terminal')
     assert read("return document.querySelector('.term-tab.active').dataset.terminalTab;") == terminal
     h['check']('Dock controls reposition and resize both orientations by keyboard, expand Files and retain the terminal session')
+
+
+def dock_find_keeps_focus(h):
+    click, wait, read = (h[key] for key in ('click', 'wait', 'read'))
+    h['select_server_view']('processes')
+    click('[data-action="command-search"]')
+    h['type_into']('.palette input', 'Terminals beside this view')
+    click('.palette [role="option"]')
+    wait(lambda: h['shown']('.terminal-dock') and h['shown']('.dock-main .table-scroll'), 'processes and docked terminal are ready')
+    click('.terminal-dock [data-action="find-terminal"]')
+    search = '.terminal-search:not([hidden]) input'
+    h['type_into'](search, 'CI_REFRESH_FIND')
+    h['execute']("""
+        const input = document.querySelector(arguments[0]);
+        input.focus();
+        input.setSelectionRange(3, 5);
+        window.__findProcessTable = document.querySelector('.dock-main .table-scroll');
+    """, search)
+    wait(lambda: read("""
+        const table = document.querySelector('.dock-main .table-scroll');
+        return table && table !== window.__findProcessTable;
+    """), 'automatic Processes refresh redraws the dock workspace')
+    assert read("""
+        const input = document.querySelector(arguments[0]);
+        return input === document.activeElement && input.value === 'CI_REFRESH_FIND' &&
+            input.selectionStart === 3 && input.selectionEnd === 5;
+    """, search), 'live refresh keeps input and caret in Find'
+    click('[data-search="close"]')
+    assert read("return document.activeElement.matches('.terminal-host:not([hidden]) .ghostty-input');")
+    click('.workspace-nav [data-view="terminal"]')
+    h['check']('background Processes refresh preserves docked terminal Find focus and caret')
 
 
 def populated_monitor(h):

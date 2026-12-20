@@ -6,6 +6,7 @@ import { DirectoryHistory } from "./directory-history";
 import { errorText, OperationCancelledError } from "./command-client";
 import { filterFileTable } from "./file-row-filter";
 import { escapeHtml, formatBytes, formatDate } from "./format";
+import { requestTextInput } from "./modals";
 import { render } from "./render";
 import { enqueueTransfer, refreshTransferQueue, runQueue } from "./transfer-queue";
 import { FILE_PAGE_SIZE, root, state } from "./state";
@@ -115,6 +116,14 @@ export async function chooseLocalFolder(): Promise<void> {
   } catch (error) { showToast(errorText(error), "info"); }
 }
 
+export async function goToLocalDirectory(): Promise<void> {
+  const workspaceId = state.activeWorkspaceTabId;
+  const path = await requestTextInput({
+    title: "Go to local folder", label: "Absolute local path", defaultValue: active()?.path ?? "",
+  }, true);
+  if (path && state.activeWorkspaceTabId === workspaceId && state.activeView === "files") await loadLocalFiles(path);
+}
+
 function localRows(pane: LocalPane): string {
   const query = pane.query.trim().toLowerCase();
   let visible = 0;
@@ -159,6 +168,7 @@ function localPathControls(pane: LocalPane): string {
       return index === crumbs.length ? `<span aria-current="location">${label}</span>`
         : `<button type="button" data-action="local-folder" data-path="/${escapeHtml(crumbs.slice(0, index).join("/"))}">${label}</button>${icon("chevron")}`;
     }).join("") : ""}</nav>
+    <button type="button" class="icon-button" data-action="go-to-local-directory" aria-label="Go to local folder" title="Go to local folder">${icon("edit")}</button>
     <button type="button" class="icon-button file-parent" data-action="local-folder" data-path="${escapeHtml(upPath(pane.path ?? "/"))}" aria-label="Parent local directory" title="Parent folder"${!pane.path || pane.path === "/" ? " disabled" : ""}>${icon("down")}</button>
   </div>`;
 }

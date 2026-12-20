@@ -139,6 +139,7 @@ export function renderFiles(): string {
         <button type="button" class="icon-button" data-action="file-back" aria-label="Back one remote directory" title="Back"${history?.target(-1) ? "" : " disabled"}>${icon("back")}</button>
         <button type="button" class="icon-button" data-action="file-forward" aria-label="Forward one remote directory" title="Forward"${history?.target(1) ? "" : " disabled"}>${icon("chevron")}</button>
         <nav class="breadcrumbs" aria-label="Remote path">${crumbs}</nav>
+        <button type="button" class="icon-button" data-action="go-to-directory" aria-label="Go to remote folder" title="Go to remote folder">${icon("edit")}</button>
         <button type="button" class="icon-button file-parent" data-file-path="${escapeHtml(parentPath(state.remotePath))}" aria-label="Parent remote directory" title="Parent folder"${state.remotePath === "/" ? " disabled" : ""}>${icon("down")}</button>
       </div>
       <div class="files-toolbar-actions">${state.activeServerId ? renderDirectoryMenu(state.activeServerId, state.remotePath) : ""}<button type="button" class="button button-quiet" data-action="run-file-script">${icon("play")} Run script</button><button class="button button-quiet" data-action="new-folder">${icon("plus")} New folder</button>${upload}</div>

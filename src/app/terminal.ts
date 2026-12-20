@@ -850,6 +850,7 @@ export function mountTerminal(): void {
   const surface = placeholder ? focusedSurface() : undefined;
   if (!surface) return;
   const focused = document.activeElement;
+  if (!searchBar.hidden && searchBar.contains(focused)) return;
   if (!state.modal && (!focused || focused === document.body || terminalLayer.contains(focused))) surface.focus();
 }
 

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Search for a terminal pane by its host, profile, or reported directory. Open Terminal, Files, or Dock Files from the command palette.
+- Type `ssh user@host:port` in the command palette to start an ad hoc SSH session.
+- Enter a folder path directly from either Files pane, and keep Terminal Find focused while a docked server view refreshes.
 - Match the app's background and text colors in the terminal by default, including when the system appearance changes. Keep explicit terminal themes and color overrides.
 - Put the terminal theme and font controls first in Settings. Choose a built-in or Ghostty theme, open individual color overrides as needed, and manage profiles in Profiles & files.
 - Keep the custom theme field open while switching Terminal settings sections, restore picker focus after config reloads, and report unavailable themes next to Save.

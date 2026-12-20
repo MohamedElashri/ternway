@@ -409,6 +409,28 @@ try:
         return panes[0].classList.contains('focused-split') && panes[0].contains(document.activeElement)
             && !panes[1].classList.contains('focused-split');
     """), 'the focus border follows keyboard input'
+    execute("""const input=document.querySelector('.terminal-host.focused-split .ghostty-input');
+      const data=new DataTransfer();data.setData('text/plain',arguments[0]);
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));""",
+      r"printf '\033]7;file://localhost/tmp/CI_PALETTE_PANE\007'")
+    request('POST', f'/session/{session}/actions', {'actions':[{'type':'key','id':'palette-split-directory','actions':[
+        {'type':'keyDown','value':'\ue007'}, {'type':'keyUp','value':'\ue007'}]}]})
+    wait(lambda: read("return document.querySelector('.terminal-pane-heading.active')?.textContent.includes('CI_PALETTE_PANE');"),
+         'first pane reports its directory')
+    click('.terminal-pane-heading:not(.active)')
+    click('[data-action="command-search"]')
+    type_into('.palette input', 'CI_PALETTE_PANE')
+    wait(lambda: read("return [...document.querySelectorAll('.palette [role=option]')].filter(el=>el.textContent.includes('CI_PALETTE_PANE')).length === 1;"),
+         'command palette finds one pane by its working directory')
+    click('.palette [role="option"]')
+    assert read("""const panes=[...document.querySelectorAll('.terminal-host:not([hidden])')];
+        return panes.length===2 && panes[0].classList.contains('focused-split') && panes[0].contains(document.activeElement);""")
+    click('[data-action="command-search"]')
+    type_into('.palette input', 'ssh qa@127.0.0.1:2222')
+    assert read("return document.querySelector('.palette [role=option] .palette-title').textContent === 'Connect to qa@127.0.0.1:2222';")
+    execute("document.querySelector('.palette input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));")
+    assert not shown('.palette input')
+    check('the command palette finds and focuses a split pane by directory and offers a direct SSH connection')
     click('.terminal-pane-heading:not(.active)')
     click('[aria-label="Terminal actions"]')
     click('[data-action="close-terminal-pane"]')

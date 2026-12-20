@@ -166,14 +166,20 @@ export async function loadLibraryTunnels(): Promise<void> {
   }
 }
 
+export function filesUnavailableReason(server = activeServer()): string | undefined {
+  if (server?.authMethod !== "openSsh") return;
+  if (server.openSsh?.shareConnection === false) return "Enable OpenSSH connection sharing to open Files.";
+  if (!connectedServerIds.has(server.id)) return "Finish authenticating in Terminal to open Files.";
+}
+
 export async function dockFiles(serverId = state.activeServerId): Promise<void> {
   if (!serverId) return;
   if (state.activeServerId !== serverId) await selectServer(serverId);
   const workspaceId = state.activeWorkspaceTabId;
   if (!workspaceId || state.activeServerId !== serverId) return;
-  const server = activeServer();
-  if (server?.authMethod === "openSsh" && (server.openSsh?.shareConnection === false || !connectedServerIds.has(serverId))) {
-    showToast(server.openSsh?.shareConnection === false ? "Enable OpenSSH connection sharing to open Files." : "Finish authenticating in Terminal to open Files.", "info");
+  const unavailable = filesUnavailableReason();
+  if (unavailable) {
+    showToast(unavailable, "info");
     return;
   }
   const previous = terminalDocks.get(workspaceId);

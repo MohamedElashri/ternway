@@ -154,7 +154,9 @@ def run(h, server_id):
         click('[data-form="input-prompt"] button[type="submit"]')
 
     wait(lambda: at('/'), 'root SFTP listing')
-    directory_action('go-to-directory', path)
+    click('.remote-files [aria-label="Go to remote folder"]')
+    h['type_into']('[data-form="input-prompt"] [name="value"]', path)
+    click('[data-form="input-prompt"] button[type="submit"]')
     wait(lambda: at(path), 'Go to Path opens a remote folder with spaces and Unicode')
     assert h['shown']('.file-name-button[data-file-edit$="/directory-marker.txt"]')
     directory_action('bookmark-directory', 'Fixture bookmark')
