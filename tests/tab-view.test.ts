@@ -123,7 +123,17 @@ test("redrawing workspace navigation restores the open menu and its focused item
   try {
     const root = dom.window.document.querySelector("main")!;
     installWorkspaceMenus(root, () => undefined);
-    root.querySelector<HTMLButtonElement>("[data-workspace-menu]")!.click();
+    const toolbarButton = root.querySelector<HTMLButtonElement>("[data-workspace-menu]")!;
+    toolbarButton.focus();
+    const beforeOpening = workspaceNavigationMenuState(root);
+    assert.ok(beforeOpening);
+    root.innerHTML = html;
+    const newToolbarButton = root.querySelector<HTMLButtonElement>("[data-workspace-menu]")!;
+    Object.defineProperty(newToolbarButton, "getClientRects", { value: () => [{ width: 20, height: 20 }] });
+    restoreWorkspaceNavigationMenu(root, beforeOpening);
+    assert.equal(dom.window.document.activeElement, newToolbarButton);
+    assert.equal(newToolbarButton.getAttribute("aria-expanded"), "false");
+    newToolbarButton.click();
     root.querySelector<HTMLButtonElement>('.workspace-menu [data-view="disk"]')!.focus();
     const previous = workspaceNavigationMenuState(root);
     assert.ok(previous);
