@@ -475,6 +475,16 @@ def populated_monitor(h):
     click('.monitor-detail [data-action="monitor-close"]')
     click(watch)
     assert h['shown'](watch + '[aria-pressed="false"]')
-    click('.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]')
+    workspace = '.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]'
+    assert h['execute']("""
+        const tab = document.querySelector(arguments[0]);
+        tab.scrollIntoView({block:'nearest', inline:'nearest'});
+        const close = tab.querySelector('.workspace-tab-close');
+        return [tab, close].every(control => {
+            const rect = control.getBoundingClientRect();
+            return control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        });
+    """, workspace), 'the workspace tab and Close remain clickable from Monitor at 130% text'
+    click(workspace)
     h['select_server_view']('terminal')
     h['check']('Monitor Watch, Auto-check and detail buttons operate on the loopback SSH host')

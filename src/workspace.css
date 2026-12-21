@@ -133,7 +133,7 @@
 .workspace-home-tab { display: flex; flex: none; align-items: center; gap: 5px; padding: 5px 7px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); font-size: .72rem; cursor: pointer; }
 .workspace-home-tab[aria-current="page"], .workspace-home-tab:hover { color: var(--ink); background: var(--workspace-hover); }
 .workspace-home-tab .icon { width: 13px; height: 13px; }
-@container (max-width: 650px) {
+@container (max-width: 40.625rem) {
   .workspace-command kbd { display: none; }
   .workspace-transfers > span:not(.transfer-badge) { display: none; }
   .workspace-header .workspace-tab { max-width: 155px; }
