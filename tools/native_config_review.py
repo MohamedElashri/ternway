@@ -77,13 +77,20 @@ def run(g):
         assert g['shown'](theme_input), 'the custom theme field remains open across sections before typing'
         choose_theme('')
         g['click'](f'{theme_picker} .custom-select-trigger')
+        g['request']('POST', f"/session/{g['session']}/actions", {'actions': [{'type': 'key', 'id': 'theme-picker', 'actions': [
+            {'type': 'keyDown', 'value': '\ue015'}, {'type': 'keyUp', 'value': '\ue015'}]}]})
+        option = f'{theme_picker} [data-value="@custom"]'
+        assert g['read']("return document.activeElement.matches(arguments[0]);", option)
         config_file.write_text(original + 'font-size = 15\n')
         g['wait'](lambda: g['read']("return document.querySelector('[data-config-key=font-size]')?.value === '15';"), 'settings refreshed after an external edit')
         assert g['read']("""
             return document.activeElement.matches(arguments[0]) &&
-                document.activeElement.getAttribute('aria-expanded') === 'false';
-        """, f'{theme_picker} .custom-select-trigger'), 'config reload returns keyboard focus to the theme picker'
-        choose_theme('@custom')
+                document.activeElement.closest('.custom-select').querySelector('.custom-select-trigger')
+                    .getAttribute('aria-expanded') === 'true';
+        """, option), 'config reload keeps the theme picker open and preserves its focused option'
+        g['request']('POST', f"/session/{g['session']}/actions", {'actions': [{'type': 'key', 'id': 'theme-picker', 'actions': [
+            {'type': 'keyDown', 'value': '\ue007'}, {'type': 'keyUp', 'value': '\ue007'}]}]})
+        assert g['read']("return document.activeElement.matches(arguments[0]);", theme_input)
         missing_theme = 'CI native unavailable palette fixture'
         g['type_into'](theme_input, missing_theme)
         select_section('behavior')

@@ -50,7 +50,7 @@ import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServ
 import { saveFolderDefaults, syncFolderInheritance } from "./folder-defaults";
 import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
 import { groupKey, render, renderConnectionSidebar, renderSettingsDialog, updateHostsResults, updateSelectedHost } from "./render";
-import { closeCustomSelects, syncCustomSelect } from "./select-controls";
+import { closeCustomSelects, openCustomSelect, syncCustomSelect } from "./select-controls";
 import { cancelCurrentOperation, finishHostKeyPrompt, finishSshPasswordPrompt, setError } from "./session";
 import { activeCapabilities, activeTerminalTabByWorkspace, appWindow, createLogViewer, DEFAULT_INTERFACE_SCALE, dockShown, root, state } from "./state";
 import { clearActiveTerminal, closeTerminalGroup, focusPane, openNewTerminal, reconnectTerminal, runTerminalAction, toggleDockPosition, toggleTerminalDock } from "./terminal";
@@ -134,14 +134,9 @@ export async function handleClick(event: MouseEvent): Promise<void> {
   const customTrigger = clickedElement.closest<HTMLButtonElement>(".custom-select-trigger");
   if (customTrigger) {
     const picker = customTrigger.closest<HTMLElement>(".custom-select");
-    const options = picker?.querySelector<HTMLElement>(".custom-select-options");
-    if (picker && options) {
-      const opening = !picker.classList.contains("open");
-      closeCustomSelects(root, opening ? picker : undefined);
-      picker.classList.toggle("open", opening);
-      customTrigger.setAttribute("aria-expanded", String(opening));
-      options.hidden = !opening;
-      if (opening) picker.querySelector<HTMLButtonElement>(".custom-select-option.selected")?.focus();
+    if (picker) {
+      if (picker.classList.contains("open")) closeCustomSelects(root);
+      else openCustomSelect(root, picker);
     }
     return;
   }

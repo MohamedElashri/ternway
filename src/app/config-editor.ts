@@ -1,4 +1,4 @@
-import { enhanceSelects } from "./select-controls";
+import { enhanceSelects, openCustomSelect } from "./select-controls";
 import { invoke } from "@tauri-apps/api/core";
 import { parseConfig, themeName, type ConfigEntry, type TerminalConfig } from "./config";
 import { CONFIG_SETTINGS, MAIN_ONLY_SETTINGS, TERMINAL_SECTIONS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields, updateTerminalThemeChoice, type TerminalSection } from "./config-settings";
@@ -217,7 +217,9 @@ export function refreshConfigEditor(): void {
     return;
   }
   const focused = form.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
-  const select = focused?.closest(".custom-select")?.querySelector("select");
+  const picker = focused?.closest(".custom-select");
+  const select = picker?.querySelector("select");
+  const optionsScroll = picker?.querySelector<HTMLElement>(".custom-select-options:not([hidden])")?.scrollTop;
   const { configKey, field } = (select ?? focused)?.dataset ?? {};
   const start = focused?.selectionStart;
   const end = focused?.selectionEnd;
@@ -229,9 +231,17 @@ export function refreshConfigEditor(): void {
   if (configKey || field) {
     const control = [...next.querySelectorAll<HTMLInputElement>("[data-config-key], [data-field]")].find(control =>
       configKey ? control.dataset.configKey === configKey : control.dataset.field === field);
-    const target = select ? control?.closest(".custom-select")?.querySelector<HTMLButtonElement>(".custom-select-trigger") : control;
-    target?.focus({ preventScroll: true });
-    if (control && !select && start != null && end != null) {
+    const nextPicker = select ? control?.closest<HTMLElement>(".custom-select") : null;
+    if (nextPicker) {
+      if (optionsScroll != null) {
+        openCustomSelect(root, nextPicker, focused?.dataset.value);
+        const options = nextPicker.querySelector<HTMLElement>(".custom-select-options");
+        if (options && (document.activeElement as HTMLElement)?.dataset.value === focused?.dataset.value) {
+          options.scrollTop = optionsScroll;
+        }
+      } else nextPicker.querySelector<HTMLButtonElement>(".custom-select-trigger")?.focus({ preventScroll: true });
+    } else control?.focus({ preventScroll: true });
+    if (control && !nextPicker && start != null && end != null) {
       try { control.setSelectionRange(start, end); } catch { /* Number inputs have no caret. */ }
     }
   }

@@ -10,6 +10,21 @@ export function closeCustomSelects(root: HTMLElement, except?: HTMLElement): voi
   });
 }
 
+export function openCustomSelect(root: HTMLElement, picker: HTMLElement, focusedValue?: string): void {
+  const trigger = picker.querySelector<HTMLButtonElement>(".custom-select-trigger");
+  const list = picker.querySelector<HTMLElement>(".custom-select-options");
+  if (!trigger || trigger.disabled || !list) return;
+  closeCustomSelects(root, picker);
+  picker.classList.add("open");
+  trigger.setAttribute("aria-expanded", "true");
+  list.hidden = false;
+  const options = [...list.querySelectorAll<HTMLButtonElement>(".custom-select-option:not(:disabled)")];
+  const target = options.find(option => option.dataset.value === focusedValue)
+    ?? options.find(option => option.classList.contains("selected"))
+    ?? trigger;
+  target.focus();
+}
+
 export function syncCustomSelect(picker: HTMLElement): void {
   const select = picker.querySelector<HTMLSelectElement>("select");
   const label = picker.querySelector<HTMLElement>(".custom-select-label");
