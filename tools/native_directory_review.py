@@ -4,6 +4,7 @@ import time
 
 from native_page_layout_review import assert_layout, resize, set_text_size
 from native_sidebar_review import painted_layout
+from native_workspace_actions_review import press_key
 
 
 def prepare(root):
@@ -63,6 +64,11 @@ def review_workspace(h, server_id):
     """, file_actions), 'remote row actions stay on screen before horizontal scrolling'
     click(file_actions)
     wait(lambda: h['shown']('.workspace-menu [data-file-edit="/qa-files/renamed.txt"]'), 'visible row menu opens')
+    # In a short dock the open menu can cover the editor tab. Dismiss it the
+    # same way a user would after inspecting the row actions.
+    press_key(h, '\ue00c')
+    assert not h['shown']('.workspace-menu')
+    assert read("return document.activeElement.matches(arguments[0]);", file_actions), 'Escape returns focus to the row actions button'
     click('.dock-main [data-action="file-editor-tab"]')
     wait(lambda: read("return document.querySelector('.dock-main #file-editor-content')?.value === 'editor conflict'"),
          'editor tab restores the conflict draft in the narrow dock')
