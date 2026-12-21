@@ -11,6 +11,36 @@ export function workspaceMenuItem(label: string, glyph: string, attributes: stri
 
 export type OpenContextMenu = (anchor: HTMLElement, items: string, label: string, position?: { x: number; y: number }) => void;
 
+const NAVIGATION_MENU = ".workspace-nav button[data-workspace-menu]";
+
+export function workspaceNavigationMenuState(root: HTMLElement) {
+  const focused = root.ownerDocument.activeElement;
+  const focusedTrigger = focused?.closest(NAVIGATION_MENU);
+  if (focusedTrigger && root.contains(focusedTrigger)) {
+    return { label: focusedTrigger.getAttribute("aria-label"), index: -1, scrollTop: 0 };
+  }
+  const trigger = root.querySelector(`${NAVIGATION_MENU}[aria-expanded="true"]`);
+  const panel = root.querySelector<HTMLElement>(".workspace-menu");
+  if (!trigger || !panel) return;
+  const index = [...panel.querySelectorAll("button")].findIndex(button => button === focused);
+  if (index >= 0) return { label: trigger.getAttribute("aria-label"), index, scrollTop: panel.scrollTop };
+}
+
+export function restoreWorkspaceNavigationMenu(root: HTMLElement, menu: ReturnType<typeof workspaceNavigationMenuState>): void {
+  if (!menu) return;
+  const trigger = [...root.querySelectorAll<HTMLButtonElement>(NAVIGATION_MENU)].find(button => button.getAttribute("aria-label") === menu.label);
+  if (!trigger?.getClientRects().length || trigger.disabled) return;
+  if (menu.index < 0) {
+    trigger.focus({ preventScroll: true });
+    return;
+  }
+  trigger.click();
+  const panel = root.querySelector<HTMLElement>(".workspace-menu");
+  const item = panel?.querySelectorAll<HTMLButtonElement>("button")[menu.index];
+  if (item && !item.disabled && item.getAttribute("aria-disabled") !== "true") item.focus({ preventScroll: true });
+  if (panel) panel.scrollTop = menu.scrollTop;
+}
+
 export function installWorkspaceMenus(root: HTMLElement, itemsForButton: (button: HTMLButtonElement) => string | undefined): OpenContextMenu {
   let trigger: HTMLElement | undefined;
   let panel: HTMLElement | undefined;

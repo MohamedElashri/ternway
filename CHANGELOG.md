@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.8.4 - 2026-12-21
+
+- Search for a terminal pane by its host, profile, or reported directory. Open Terminal, Files, or Dock Files from the command palette.
+- Type `ssh user@host:port` in the command palette to start an ad hoc SSH session.
+- Enter a folder path directly from either Files pane, and keep Terminal Find focused while a docked server view refreshes.
+- Match the app's background and text colors in the terminal by default, including when the system appearance changes. Keep explicit terminal themes and color overrides.
+- Put the terminal theme and font controls first in Settings. Choose a built-in or Ghostty theme, open individual color overrides as needed, and manage profiles in Profiles & files.
+- Keep the custom theme field open while switching Terminal settings sections, preserve open pickers and keyboard focus during config reloads, and report unavailable themes next to Save.
+- Keep Terminal, Files, and Dock Files in the same toolbar. Switch to either full view without restarting the shell.
+- Move dock placement to the workspace toolbar and resize the split with the arrow keys. Keep terminal controls and Find reachable in short windows, including while Files loads.
+- Keep the docked terminal inside its pane at maximum zoom while Files loads.
+- Connect to a saved host with one click. Open host actions with right-click, Shift+F10, or the actions button.
+- Keep host actions in view in short windows.
+- Label Hosts in the compact header and Transfers in the desktop toolbar. Keep open menus available during automatic Processes and Network updates.
+- Keep workspace tabs and their Close buttons reachable as interface text grows. Keep workspace menus open while file listings and other background requests finish.
+- Keep file and server table actions visible while scrolling horizontally. Keep editor Save and Transfers controls above the scrolling content.
+- Clarify file selection transfers and Docker create and inspect actions. Show which Logs source is selected.
+
 ## 0.8.3 - 2026-12-18
 
 - Keep Manage and Utilities button borders and labels visible at larger interface text sizes.

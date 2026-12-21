@@ -6,8 +6,9 @@ from native_sidebar_review import painted_layout
 from native_ui_review import select_preference, select_theme
 
 
-DOCK_FILES = '[data-action="dock-files"]'
-DOCK_TOGGLE = '.workspace-nav [data-action="toggle-dock"]'
+DOCK_FILES = '.workspace-nav [data-action="dock-files"]'
+TERMINAL_VIEW = '.workspace-nav [data-view="terminal"]'
+FILES_VIEW = '.workspace-nav [data-view="files"]'
 RECONNECT = '[data-action="reconnect-terminal"]'
 OPEN_TERMINAL = '.terminal-empty [data-action="new-terminal"]'
 MANAGE = '.library-navigation[aria-label="Manage"] button'
@@ -239,30 +240,41 @@ def review_desktop(h):
     terminal_id = h['read']("return document.querySelector('[data-terminal-surface]').dataset.terminalSurface;")
     keyboard_focus(h, '.workspace-nav .workspace-tools', DOCK_FILES)
     press_key(h, '\ue007')
-    h['wait'](lambda: h['shown']('[data-file-drop]') and h['shown'](DOCK_TOGGLE + '[aria-pressed="true"]'),
-              'keyboard Dock Files opens the Files view with the terminal dock pressed')
-    pressed, = quality(h, DOCK_TOGGLE, boundary=False)
-    h['click'](DOCK_TOGGLE)
-    h['wait'](lambda: h['shown'](DOCK_TOGGLE + '[aria-pressed="false"]'), 'terminal dock reports its unpressed state')
-    released, = quality(h, DOCK_TOGGLE, boundary=False)
-    assert pressed['name'] == released['name'] == 'Dock terminal', (pressed, released)
+    h['wait'](lambda: h['shown']('.dock-files [data-file-drop]') and h['shown'](DOCK_FILES + '[aria-pressed="true"]'),
+              'keyboard Dock Files opens both panes and keeps the button pressed')
+    pressed, = quality(h, DOCK_FILES, boundary=False)
+    assert pressed['focused'], pressed
+    press_key(h, '\ue007')
+    h['wait'](lambda: h['shown'](TERMINAL_VIEW + '[aria-current="page"]') and not h['shown']('.dock-layout'),
+              'keyboard activation on the same button returns to full Terminal')
+    released, = quality(h, DOCK_FILES + '[aria-pressed="false"]', boundary=False)
+    assert pressed['name'] == released['name'] == 'Dock Files', (pressed, released)
     evidence['dock-pressed'] = pressed
     evidence['dock-released'] = released
-    h['click']('.workspace-nav [data-view="terminal"]')
+    h['click'](FILES_VIEW)
+    h['wait'](lambda: h['shown']('[data-file-drop]') and not h['shown']('.dock-layout'), 'Files opens without a dock')
+    h['click'](DOCK_FILES)
+    h['wait'](lambda: h['shown']('.dock-files [data-file-drop]'), 'Dock Files also opens from full Files')
+    h['click'](FILES_VIEW)
+    h['wait'](lambda: h['shown'](FILES_VIEW + '[aria-current="page"]') and not h['shown']('.dock-layout'),
+              'Files expands from the split with one click')
+    h['click'](DOCK_FILES)
+    h['wait'](lambda: h['shown']('.dock-files [data-file-drop]'), 'Dock Files reopens both panes')
+    h['click'](TERMINAL_VIEW)
     h['wait'](lambda: h['read']("return document.querySelector('[data-terminal-surface]')?.dataset.terminalSurface;") == terminal_id,
               'dock toggle retains the same terminal session')
 
     (h['artifacts'] / 'workspace-actions.json').write_text(json.dumps(evidence, indent=2))
     h['check']('workspace actions retain contrast, stable hover geometry, visible keyboard focus and complete labels in light and dark themes and enlarged text')
-    h['check']('keyboard Dock Files opens the dock, announces its pressed state and preserves the terminal session')
+    h['check']('Terminal, Files and Dock Files stay reachable with pointer and keyboard and preserve the terminal session')
 
 
 def review_compact(h):
     manage = '.compact-library ' + MANAGE + '[data-library-page="hosts"]'
     utilities = '.compact-library ' + UTILITIES + '[data-library-page="snippets"]'
     painted_layout(h, lambda: h['shown'](manage) and h['shown'](utilities), 'compact sidebar and its actions have repainted')
-    buttons = quality(h, manage, utilities, DOCK_FILES, text=False)
+    buttons = quality(h, manage, utilities, text=False) + quality(h, DOCK_FILES)
     assert [button['name'] for button in buttons] == ['Hosts', 'Snippets', 'Dock Files'], buttons
     quality(h, RECONNECT)
     h['screenshot']('workspace-actions-compact.png')
-    h['check']('compact workspace keeps named icon controls and reconnect reachable without clipping')
+    h['check']('compact workspace keeps named icon controls, the Dock Files label and reconnect reachable without clipping')

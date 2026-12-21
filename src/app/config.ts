@@ -1,4 +1,4 @@
-import { themePreset, DEFAULT_THEME_ID, parseCustomTheme, themeMode, type CustomThemes } from "./theme-presets.ts";
+import { themePreset, matchingTerminalTheme, DEFAULT_THEME_ID, parseCustomTheme, themeMode, type CustomThemes } from "./theme-presets.ts";
 import { ANSI_NAMES } from "./theme-colors.ts";
 import { DEFAULT_INTERFACE_FONT, findInterfaceFont, type InterfaceFont } from "./interface-font.ts";
 import { INTERFACE_DENSITIES, INTERFACE_MOTION, INTERFACE_SCALE_LEVELS, INTERFACE_TEXT_SIZES } from "./interface-preferences.ts";
@@ -474,7 +474,7 @@ export function themeName(value: string, dark: boolean): string {
 }
 
 /** The built-in dark palette supplies the initial fallback until preferences load. */
-export const DEFAULT_THEME: TerminalTheme = { ...themePreset(DEFAULT_THEME_ID).terminal };
+export const DEFAULT_THEME: TerminalTheme = matchingTerminalTheme(themePreset(DEFAULT_THEME_ID));
 
 export interface TerminalTheme {
   background?: string; foreground?: string; cursor?: string; cursorAccent?: string;

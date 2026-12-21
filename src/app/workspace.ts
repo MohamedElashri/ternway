@@ -9,7 +9,7 @@ import { loadDashboard, loadDockerSection, loadFiles } from "./actions/remote";
 import { errorText, OperationCancelledError } from "./command-client";
 import { render } from "./render";
 import { cancelCurrentOperation, invokeCommand, setError } from "./session";
-import { activeServer, activeCapabilities, activeTerminalTabByWorkspace, activeTerminalTabs, activeWorkspaceTab, connectedServerIds, hostHealth, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, createLogViewer, dashboardSnapshots, directoryHistories, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, root, serverTabViews, SERVICE_PAGE_SIZE, state, terminalDocks } from "./state";
+import { activeServer, activeCapabilities, activeDock, activeTerminalTabByWorkspace, activeTerminalTabs, activeWorkspaceTab, connectedServerIds, hostHealth, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, createLogViewer, dashboardSnapshots, directoryHistories, PORT_PAGE_SIZE, PROCESS_PAGE_SIZE, root, serverTabViews, SERVICE_PAGE_SIZE, state, terminalDocks } from "./state";
 import { closeTerminalPanes, disposeTerminalSurfaces, openNewTerminal, splitTerminalOnHost } from "./terminal";
 import type { View } from "./types";
 import { ensureLocalFiles, forgetFilePanes } from "./file-panes";
@@ -166,24 +166,40 @@ export async function loadLibraryTunnels(): Promise<void> {
   }
 }
 
+export function filesUnavailableReason(server = activeServer()): string | undefined {
+  if (server?.authMethod !== "openSsh") return;
+  if (server.openSsh?.shareConnection === false) return "Enable OpenSSH connection sharing to open Files.";
+  if (!connectedServerIds.has(server.id)) return "Finish authenticating in Terminal to open Files.";
+}
+
 export async function dockFiles(serverId = state.activeServerId): Promise<void> {
   if (!serverId) return;
   if (state.activeServerId !== serverId) await selectServer(serverId);
   const workspaceId = state.activeWorkspaceTabId;
   if (!workspaceId || state.activeServerId !== serverId) return;
-  const server = activeServer();
-  if (server?.authMethod === "openSsh" && (server.openSsh?.shareConnection === false || !connectedServerIds.has(serverId))) {
-    showToast(server.openSsh?.shareConnection === false ? "Enable OpenSSH connection sharing to open Files." : "Finish authenticating in Terminal to open Files.", "info");
+  const unavailable = filesUnavailableReason();
+  if (unavailable) {
+    showToast(unavailable, "info");
     return;
   }
   const previous = terminalDocks.get(workspaceId);
   terminalDocks.set(workspaceId, {
     open: true, terminalFirst: true, position: previous?.position ?? "right", ratio: previous?.ratio ?? 0.48,
   });
-  await setView("files");
+  if (state.activeView === "files") render();
+  else await setView("files");
   if (state.activeWorkspaceTabId === workspaceId && state.activeView === "files" && !activeTerminalTabs().length) {
     await openNewTerminal();
   }
+}
+
+export async function showFullWorkspaceView(view: "terminal" | "files"): Promise<void> {
+  const dock = activeDock();
+  if (dock?.open) {
+    dock.open = false;
+    if (state.activeView === view) { render(); return; }
+  }
+  if (state.activeView !== view) await setView(view);
 }
 
 /** Switches to the local workspace, starting a shell if none is open. */
@@ -406,6 +422,13 @@ export async function setView(view: View, startShell = true): Promise<void> {
   await loadActiveView(!reuseDashboardSnapshot && !reuseContainerSnapshot);
 }
 
+function scheduleViewRefresh(interval: number): void {
+  state.refreshTimer = window.setInterval(() => {
+    if (!state.activeOperation && !state.modal && !state.appDialogPrompt
+      && !root.querySelector(".workspace-menu, .custom-select.open")) void loadActiveView();
+  }, interval);
+}
+
 export async function loadActiveView(showTransition = false, forceRefresh = false): Promise<void> {
   if (!state.activeServerId || state.activeView === "terminal") { render(); return; }
   const serverId = state.activeServerId;
@@ -423,7 +446,7 @@ export async function loadActiveView(showTransition = false, forceRefresh = fals
       case "processes": {
         const nextProcesses = await invokeCommand<Page<ProcessInfo>>("get_processes", { serverId, offset: 0, limit: Math.max(PROCESS_PAGE_SIZE, state.processes.length) });
         if (!viewRequestIsCurrent(serverId, view, version)) return;
-        state.processes = nextProcesses.items; state.processesHasMore = nextProcesses.hasMore; state.refreshTimer = window.setInterval(() => { if (!state.activeOperation) void loadActiveView(); }, 5_000); break;
+        state.processes = nextProcesses.items; state.processesHasMore = nextProcesses.hasMore; scheduleViewRefresh(5_000); break;
       }
       case "services": {
         const nextServices = await invokeCommand<Page<ServiceInfo>>("get_services", { serverId, offset: 0, limit: Math.max(SERVICE_PAGE_SIZE, state.services.length) });
@@ -477,7 +500,7 @@ export async function loadActiveView(showTransition = false, forceRefresh = fals
       case "network": {
         const nextPorts = await invokeCommand<Page<PortInfo>>("get_ports", { serverId, offset: 0, limit: Math.max(PORT_PAGE_SIZE, state.ports.length) });
         if (!viewRequestIsCurrent(serverId, view, version)) return;
-        state.ports = nextPorts.items; state.portsHaveMore = nextPorts.hasMore; state.refreshTimer = window.setInterval(() => { if (!state.activeOperation) void loadActiveView(); }, 8_000); break;
+        state.ports = nextPorts.items; state.portsHaveMore = nextPorts.hasMore; scheduleViewRefresh(8_000); break;
       }
       case "cron": {
         const next = await invokeCommand<CronJob[]>("get_cron_jobs", { serverId });

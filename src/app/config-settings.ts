@@ -18,7 +18,7 @@ export interface SettingDefinition {
   fallback?: string;
 }
 export const TERMINAL_SECTIONS = [
-  { id: "display", label: "Text & colors", groups: ["Text", "Cursor", "Colors"] },
+  { id: "display", label: "Text & colors", groups: ["Text", "Colors", "Cursor", "Text adjustments"] },
   { id: "behavior", label: "Behavior", groups: ["Shell", "Session", "Clipboard", "Privacy", "Keyboard", "Notifications"] },
   { id: "layout", label: "Window & layout", groups: ["Workspace", "Window", "Quick terminal"] },
   { id: "files", label: "Profiles & files", groups: ["Profiles", "Updates"] },
@@ -46,14 +46,14 @@ export const CONFIG_SETTINGS: readonly SettingDefinition[] = [
   bool("sidebar-tree-collapsed", "Hide the connection list", "sidebarTreeCollapsed", "Workspace", "Manage and Utilities stay visible when the list is hidden."),
   number("tools-sidebar-width", "Connection tools width (pixels)", "toolsSidebarWidth", "Workspace", 140, 400),
   bool("tools-sidebar-collapsed", "Collapse connection tools", "toolsSidebarCollapsed", "Workspace"),
-  lines("font-family", "Font families", "fontFamily", "Text", "One font per line, in fallback order. Empty uses bundled JetBrains Mono."),
+  text("theme", "Terminal theme", "theme", "Text"),
   number("font-size", "Font size (points)", "fontSize", "Text", 0, 200),
-  text("theme", "Terminal palette override", "theme", "Text", "Leave blank to follow Ternway’s workspace theme. Enter a built-in or Ghostty theme name to override it."),
+  lines("font-family", "Font families", "fontFamily", "Text", "One font per line, in fallback order. Empty uses bundled JetBrains Mono."),
   ...Object.entries({ background: "Background", foreground: "Foreground", "cursor-color": "Cursor", "cursor-text": "Cursor text", "selection-background": "Selection background", "selection-foreground": "Selection text" }).map(([key, label]) => ({ key, label, group: "Colors", kind: "color" as const })),
   lines("palette", "ANSI palette", "colors.palette", "Colors", "One index=#rrggbb per line; indices 0–255. Empty restores theme colors."),
   select("cursor-style", "Cursor shape", "cursorStyle", "Cursor", ["block", "bar", "underline"]),
   select("cursor-style-blink", "Cursor blinking", "cursorBlink", "Cursor", ["", "true", "false"]),
-  number("adjust-underline-position", "Underline offset (pixels)", "adjustUnderlinePosition", "Text", -100, 100),
+  number("adjust-underline-position", "Underline offset (pixels)", "adjustUnderlinePosition", "Text adjustments", -100, 100),
   select("copy-on-select", "Copy selection", "copyOnSelect", "Clipboard", ["false", "true", "clipboard"]),
   select("clipboard-read", "Terminal clipboard reads", "clipboardRead", "Clipboard", ["deny", "ask", "allow"]),
   select("clipboard-write", "Terminal clipboard writes", "clipboardWrite", "Clipboard", ["deny", "ask", "allow"]),
@@ -64,7 +64,7 @@ export const CONFIG_SETTINGS: readonly SettingDefinition[] = [
   bool("save-scrollback", "Save scrollback between launches", "saveScrollback", "Privacy", "Saved output may contain secrets. Disabled by default."),
   number("scrollback-limit", "Scrollback limit (bytes)", "scrollbackLimit", "Session", 0, Number.MAX_VALUE, "0 disables history. Runtime caps history at 1 GB per pane."),
   number("image-storage-limit", "Inline image limit (bytes)", "imageStorageLimit", "Session", 0, Number.MAX_VALUE, "0 disables images. Runtime caps storage at 1 GB."),
-  number("click-repeat-interval", "Repeated click interval (milliseconds)", "clickRepeatInterval", "Text", 0, 10000),
+  number("click-repeat-interval", "Repeated click interval (milliseconds)", "clickRepeatInterval", "Text adjustments", 0, 10000),
   text("command", "Shell command", "command", "Shell", "Local terminals only. Empty uses your login shell. New sessions only."),
   text("working-directory", "Starting directory", "workingDirectory", "Shell", "inherit, home, or a directory path. New sessions only."),
   select("shell-integration", "Shell integration", "shellIntegration", "Shell", ["detect", "none", "bash", "zsh", "fish"]),
@@ -144,7 +144,7 @@ function optionLabel(value: string): string {
 }
 
 export function ghosttyConfigFields(entries: readonly ConfigEntry[], includeColors: boolean): Map<string, string> {
-  const behavior = new Set(["Text", "Cursor", "Clipboard", "Shell", "Session", "Keyboard", "Notifications"]);
+  const behavior = new Set(["Text", "Text adjustments", "Cursor", "Clipboard", "Shell", "Session", "Keyboard", "Notifications"]);
   const result = new Map<string, string>();
   for (const setting of CONFIG_SETTINGS) {
     if (setting.key === "theme" || MAIN_ONLY_SETTINGS.has(setting.key) || !(behavior.has(setting.group) || includeColors && setting.group === "Colors")) continue;
@@ -157,20 +157,56 @@ export function ghosttyConfigFields(entries: readonly ConfigEntry[], includeColo
   return result;
 }
 
-export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<string, string>, profile = false, section?: TerminalSection): string {
+const CUSTOM_TERMINAL_THEME = "@custom";
+
+function renderTerminalTheme(value: string, attrs: string, profile: boolean, enteringThemeName: boolean): string {
+  const custom = enteringThemeName || (Boolean(value) && !THEME_PRESETS.some(theme => theme.id === value));
+  const reset = profile ? "Use inherited theme" : "Reset theme";
+  return `<div class="config-setting field field-wide">
+    <div class="config-setting-label"><label for="config-theme-choice">Terminal theme</label><button type="button" class="button button-quiet config-reset-field" data-action="config-inherit" data-config-reset="theme">${reset}</button></div>
+    <select id="config-theme-choice" data-field="config-terminal-theme">
+      <option value="" ${value || custom ? "" : "selected"}>Match app theme</option>
+      <option value="${CUSTOM_TERMINAL_THEME}" ${custom ? "selected" : ""}>Theme name or light/dark pair</option>
+      ${THEME_PRESETS.map(theme => `<option value="${escapeHtml(theme.id)}" ${!custom && theme.id === value ? "selected" : ""}>${escapeHtml(theme.name)}</option>`).join("")}
+    </select>
+    <small>Individual color overrides still apply.</small>
+    <div class="field" data-config-theme-name ${custom ? "" : "hidden"}>
+      <label for="config-field-theme">Theme name</label>
+      <input ${attrs} type="text" value="${escapeHtml(value)}" placeholder="light:GitHub Light,dark:Dracula" aria-describedby="config-theme-name-help"/>
+      <small id="config-theme-name-help">Use a Ghostty theme name or a light/dark pair. Clear the name to match the app theme.</small>
+    </div>
+  </div>`;
+}
+
+export function updateTerminalThemeChoice(select: HTMLSelectElement): HTMLInputElement | null {
+  const customField = select.closest(".config-setting")?.querySelector<HTMLElement>("[data-config-theme-name]");
+  const input = customField?.querySelector<HTMLInputElement>("[data-config-key=theme]");
+  if (!input || !customField) return null;
+  const custom = select.value === CUSTOM_TERMINAL_THEME;
+  customField.hidden = !custom;
+  if (custom) {
+    input.focus();
+    return null;
+  }
+  input.value = select.value;
+  return input;
+}
+
+export function renderConfigFields(config: TerminalConfig, values?: ReadonlyMap<string, string>, profile = false, section?: TerminalSection, enteringThemeName = false): string {
   const settings = CONFIG_SETTINGS.filter(field => !field.key.startsWith("tools-sidebar-"));
   const groups: readonly string[] = TERMINAL_SECTIONS.find(current => current.id === section)?.groups ?? [...new Set(settings.map(field => field.group))];
-  return groups.map(group => `<details class="config-setting-group" ${["Text", "Workspace"].includes(group) ? "open" : ""}><summary>${escapeHtml(group)}</summary><div class="config-setting-grid">${settings.filter(field => field.group === group).map(field => {
+  return groups.map(group => `<details class="config-setting-group" ${["Text", "Workspace"].includes(group) ? "open" : ""}><summary>${escapeHtml(group === "Text" ? "Theme & font" : group === "Colors" ? "Color overrides" : group)}</summary><div class="config-setting-grid">${settings.filter(field => field.group === group).map(field => {
     const value = values?.get(field.key) ?? settingValue(field, config);
     const name = `config:${field.key}`;
     const global = profile && MAIN_ONLY_SETTINGS.has(field.key);
     const id = `config-field-${field.key}`;
     const attrs = `id="${id}" name="${name}" data-config-key="${field.key}" title="${field.key}" spellcheck="false" ${global ? "disabled" : ""}`;
+    if (field.key === "theme") return renderTerminalTheme(value, attrs, profile, enteringThemeName);
     const available = settingOptions(field, config);
     const options = available && !available.includes(value) ? [value, ...available] : available;
     const control = field.kind === "lines" ? `<textarea ${attrs} rows="3">${escapeHtml(value)}</textarea>`
       : options ? `<select ${attrs}>${options.map(option => `<option value="${escapeHtml(option)}" ${option === value ? "selected" : ""}>${escapeHtml(optionLabel(option))}</option>`).join("")}</select>`
-      : `<input ${attrs} type="${field.kind === "number" ? "number" : "text"}" value="${escapeHtml(value)}" ${field.kind === "number" ? `min="${field.min}" max="${field.max}" step="${field.step}"` : ""} ${field.kind === "color" ? 'placeholder="Theme default"' : field.key === "theme" ? 'placeholder="Follow workspace theme"' : ""}/>`;
-    return `<div class="config-setting field ${field.kind === "lines" ? "field-wide" : ""}"><div class="config-setting-label"><label for="${id}">${escapeHtml(field.label)}</label>${global ? "" : `<button type="button" class="button button-quiet config-reset-field" data-action="config-inherit" data-config-reset="${field.key}" aria-label="Reset ${escapeHtml(field.label)} to its default or inherited value">Reset</button>`}</div>${control}${global ? `<small>Set this in Main configuration.</small>` : field.help ? `<small>${escapeHtml(field.help)}</small>` : ""}</div>`;
+      : `<input ${attrs} type="${field.kind === "number" ? "number" : "text"}" value="${escapeHtml(value)}" ${field.kind === "number" ? `min="${field.min}" max="${field.max}" step="${field.step}"` : ""} ${field.kind === "color" ? 'placeholder="Theme default"' : ""}/>`;
+    return `<div class="config-setting field ${field.kind === "lines" && field.key !== "font-family" ? "field-wide" : ""}"><div class="config-setting-label"><label for="${id}">${escapeHtml(field.label)}</label>${global ? "" : `<button type="button" class="button button-quiet config-reset-field" data-action="config-inherit" data-config-reset="${field.key}" aria-label="Reset ${escapeHtml(field.label)} to its default or inherited value">Reset</button>`}</div>${control}${global ? `<small>Set this in Main configuration.</small>` : field.help ? `<small>${escapeHtml(field.help)}</small>` : ""}</div>`;
   }).join("")}</div></details>`).join("");
 }

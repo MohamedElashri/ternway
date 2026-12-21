@@ -4,7 +4,7 @@ import { JSDOM } from "jsdom";
 import { installTabNavigation, renderTerminalTab, renderWorkspaceTab, updateWorkspaceTabAppearance } from "../src/app/tab-view.ts";
 import { installTabMenus, itemsForTabActions, renderTabActions } from "../src/app/tab-menu.ts";
 import { remainingTab, tabsToClose } from "../src/app/tab-order.ts";
-import { installWorkspaceMenus } from "../src/app/workspace-menu.ts";
+import { installWorkspaceMenus, restoreWorkspaceNavigationMenu, workspaceMenu, workspaceMenuItem, workspaceNavigationMenuState } from "../src/app/workspace-menu.ts";
 
 test("Local and remote workspace tabs share structure with separate close buttons", () => {
   const document = new JSDOM(renderWorkspaceTab({id:'local',label:'Local',local:true,active:true}) + renderWorkspaceTab({id:'remote',label:'<script>unsafe</script>',active:false})).window.document;
@@ -113,4 +113,38 @@ test("tab menus act within their strip, exclude disabled items and restore keybo
   root.querySelector<HTMLButtonElement>('[data-tab-command="right"]')!.click();
   assert.deepEqual(closed, [["workspace", ["c"]]]);
   dom.window.close();
+});
+
+test("redrawing workspace navigation restores the open menu and its focused item", () => {
+  const items = workspaceMenuItem("Processes", "processes", 'data-view="processes"')
+    + workspaceMenuItem("Disk usage", "disk", 'data-view="disk"');
+  const html = `<nav class="workspace-nav">${workspaceMenu("Server tools", "activity", items)}</nav>`;
+  const dom = new JSDOM(`<main>${html}</main>`);
+  try {
+    const root = dom.window.document.querySelector("main")!;
+    installWorkspaceMenus(root, () => undefined);
+    const toolbarButton = root.querySelector<HTMLButtonElement>("[data-workspace-menu]")!;
+    toolbarButton.focus();
+    const beforeOpening = workspaceNavigationMenuState(root);
+    assert.ok(beforeOpening);
+    root.innerHTML = html;
+    const newToolbarButton = root.querySelector<HTMLButtonElement>("[data-workspace-menu]")!;
+    Object.defineProperty(newToolbarButton, "getClientRects", { value: () => [{ width: 20, height: 20 }] });
+    restoreWorkspaceNavigationMenu(root, beforeOpening);
+    assert.equal(dom.window.document.activeElement, newToolbarButton);
+    assert.equal(newToolbarButton.getAttribute("aria-expanded"), "false");
+    newToolbarButton.click();
+    root.querySelector<HTMLButtonElement>('.workspace-menu [data-view="disk"]')!.focus();
+    const previous = workspaceNavigationMenuState(root);
+    assert.ok(previous);
+
+    root.dispatchEvent(new dom.window.Event("workspace-menu-reset"));
+    root.innerHTML = html;
+    const trigger = root.querySelector<HTMLButtonElement>("[data-workspace-menu]")!;
+    Object.defineProperty(trigger, "getClientRects", { value: () => [{ width: 20, height: 20 }] });
+    restoreWorkspaceNavigationMenu(root, previous);
+
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    assert.equal(dom.window.document.activeElement, root.querySelector('.workspace-menu [data-view="disk"]'));
+  } finally { dom.window.close(); }
 });

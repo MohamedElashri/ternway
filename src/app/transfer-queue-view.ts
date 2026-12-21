@@ -22,15 +22,15 @@ const transferButton = (label: string, action: string, disabled = false) =>
 
 export function renderTransferQueue(jobs: TransferJob[], notice?: string | null, history?: boolean, serverName: (id: string) => string = id => id): string {
   const shown = history === undefined ? jobs : jobs.filter(job => (job.status === "complete") === history);
-  return `<div class="transfer-queue-jobs">
-    ${notice ? `<p class="transfer-queue-notice" role="status">${escapeHtml(notice)}</p>` : ""}
-    ${shown.map(job => renderJob(job, serverName(job.serverId))).join("") || `<p class="transfer-queue-notice">${history ? "No completed transfers." : "No pending transfers."}</p>`}
-  </div>
-  <div class="transfer-queue-actions">
+  return `<div class="transfer-queue-actions" role="group" aria-label="Transfer queue actions">
     ${history === undefined ? "" : transferButton(history ? "Pending transfers" : "View history", "transfer-queue-history")}
     ${history ? "" : transferButton("Run queued jobs", "run-transfer-queue", !jobs.some(job => job.status === "queued") || jobs.some(job => job.status === "running"))}
     ${transferButton("Refresh", "refresh-transfer-queue")}
-  </div>${history ? '<p class="transfer-queue-notice">Removing a transfer from history keeps any partial files.</p>' : ""}`;
+  </div><div class="transfer-queue-jobs" data-transfer-history="${Boolean(history)}">
+    ${notice ? `<p class="transfer-queue-notice" role="status">${escapeHtml(notice)}</p>` : ""}
+    ${shown.map(job => renderJob(job, serverName(job.serverId))).join("") || `<p class="transfer-queue-notice">${history ? "No completed transfers." : "No pending transfers."}</p>`}
+    ${history ? '<p class="transfer-queue-notice">Removing a transfer from history keeps any partial files.</p>' : ""}
+  </div>`;
 }
 
 function renderJob(job: TransferJob, server: string): string {

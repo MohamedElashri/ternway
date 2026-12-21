@@ -96,7 +96,7 @@ export async function openEternalTerminal(): Promise<void> {
   } catch (error) { setError(error); }
 }
 
-function parseDestination(input: string): { endpoint: string; port?: string } | undefined {
+export function parseSshDestination(input: string): { endpoint: string; port?: string } | undefined {
   const match = input.trim().match(/^(?:([a-zA-Z0-9_][a-zA-Z0-9_.-]*)@)?(\[[a-fA-F0-9:.%a-zA-Z_-]+\]|[a-zA-Z0-9_][a-zA-Z0-9_.-]*)(?::([0-9]+))?$/);
   if (match) {
     const [, user, host, port] = match;
@@ -113,7 +113,7 @@ function parseDestination(input: string): { endpoint: string; port?: string } | 
 export async function quickConnect(target?: string): Promise<void> {
   const input = target ?? await requestTextInput({ title: "Quick connect", label: "SSH destination", defaultValue: "", placeholder: "user@host:port" });
   if (!input) return;
-  const destination = parseDestination(input);
+  const destination = parseSshDestination(input);
   if (!destination) { showToast("Enter an SSH host, an alias, or user@host:port.", "info"); return; }
   await selectLocalWorkspace(false);
   await openLocalTool(`/usr/bin/ssh${destination.port ? ` -p ${destination.port}` : ""} -- ${quoteShell(destination.endpoint)}`, destination.endpoint);

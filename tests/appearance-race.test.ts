@@ -22,7 +22,8 @@ function fixture() {
   const storage = dom.window.localStorage;
   themes.rememberTheme(storage, themes.themePreset('github-dark-dimmed'));
   const state = { themeId: 'github-dark-dimmed', darkMode: true, interfaceScale: 1,
-    terminalConfig: { config: structuredClone(config.DEFAULT_CONFIG), profiles: new Map(), errors: [] } };
+    terminalConfig: { config: structuredClone(config.DEFAULT_CONFIG), theme: {} as config.TerminalTheme,
+      profiles: new Map<string, { theme: config.TerminalTheme }>(), errors: [] } };
   const root = dom.window.document.querySelector<HTMLElement>('main')!;
   const mediaQuery = () => Object.assign(new dom.window.EventTarget(), { matches: false });
   const colorScheme = mediaQuery(), motion = mediaQuery();
@@ -38,11 +39,12 @@ function fixture() {
   const writes: { key: string; value: string; finish: ReturnType<typeof deferred> }[] = [];
   const reads: string[] = [], renders: string[] = [];
   const settings = new Map([['app-theme', state.themeId], ['interface-font', 'system']]);
+  const profiles: { name: string; revision: string; includes: string[]; entries: config.ConfigEntry[] }[] = [];
   let desktopDark: boolean | null = null;
-  const invoke = async (command: string, args?: { key: string; value: string }) => {
+  const invoke = async (command: string, args?: { key: string; value: string; name?: string }) => {
     if (command === 'load_config') {
       reads.push(settings.get('app-theme')!);
-      return { path: 'fixture', revision: String(writes.length), includes: [], errors: [], profiles: [],
+      return { path: 'fixture', revision: String(writes.length), includes: [], errors: [], profiles,
         entries: [...settings].map(([key, value], i) => ({ file: 'fixture', line: i + 1, key, value })) };
     }
     if (command === 'save_workspace_preference') {
@@ -54,6 +56,9 @@ function fixture() {
       return;
     }
     if (command === 'system_prefers_dark') return desktopDark;
+    if (command === 'load_theme' && args?.name === 'External theme') {
+      return [{ file: 'theme fixture', line: 1, key: 'background', value: '#123456' }];
+    }
     throw Error(`Unexpected IPC: ${command}`);
   };
   const dependencies: Record<string, unknown> = {
@@ -80,7 +85,7 @@ function fixture() {
   const terminal = load('terminal-config');
   dependencies['./terminal-config'] = terminal;
   const appearance = load('appearance');
-  return { dom, state, root, writes, reads, renders, storage, terminal, appearance, settings, setSystemDark, setSystemReducedMotion,
+  return { dom, state, root, writes, reads, renders, storage, terminal, appearance, settings, profiles, setSystemDark, setSystemReducedMotion,
     setDesktopDark: (value: boolean) => { desktopDark = value; void appearance.refreshSystemTheme(); },
     savedTheme: () => settings.get('app-theme'), savedFont: () => settings.get('interface-font') };
 }
@@ -94,11 +99,11 @@ test('system theme switches live between preferred palettes and keeps the manual
     f.appearance.watchAppearance();
     await f.terminal.loadTerminalConfig();
     assert.equal(f.state.themeId, 'github-light-high-contrast');
-    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('github-light-high-contrast').terminal.background);
+    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('github-light-high-contrast').chrome.canvas);
     f.setSystemDark(true);
     await tick();
     assert.equal(f.root.dataset.colorTheme, 'dracula');
-    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('dracula').terminal.background);
+    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('dracula').chrome.canvas);
     assert.equal(f.storage.getItem(themes.THEME_STORAGE_KEY), 'github-dark-dimmed');
     const manual = f.appearance.setAppearancePreference('theme-mode', 'manual');
     await tick();
@@ -108,6 +113,28 @@ test('system theme switches live between preferred palettes and keeps the manual
     await tick();
     assert.equal(f.root.dataset.colorTheme, 'dracula');
     assert.equal(f.savedTheme(), 'dracula');
+  } finally { f.dom.window.close(); }
+});
+
+test('named and per-color overrides take priority and a profile can reset the inherited theme', async () => {
+  const f = fixture();
+  try {
+    f.settings.set('theme', 'light:External theme,dark:GitHub Dark');
+    f.profiles.push({
+      name: 'Match', revision: '1', includes: [],
+      entries: [{ file: 'profile fixture', line: 1, key: 'theme', value: '' }],
+    });
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.terminalConfig.theme.background, themes.themePreset('github-dark').terminal.background);
+    assert.equal(f.state.terminalConfig.profiles.get('Match')?.theme.background, themes.themePreset('github-dark-dimmed').chrome.canvas);
+    f.settings.set('app-theme', 'ternway-light');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.terminalConfig.theme.background, '#123456');
+    assert.equal(f.state.terminalConfig.profiles.get('Match')?.theme.background, themes.themePreset('ternway-light').chrome.canvas);
+    f.settings.set('background', '#101820');
+    await f.terminal.loadTerminalConfig();
+    assert.equal(f.state.terminalConfig.theme.background, '#101820');
+    assert.equal(f.state.terminalConfig.profiles.get('Match')?.theme.background, '#101820');
   } finally { f.dom.window.close(); }
 });
 

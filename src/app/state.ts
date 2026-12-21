@@ -5,7 +5,7 @@ import type { AppearancePage, CustomThemeEditor } from "./appearance-view";
 import type { ScriptRun } from "./saved-scripts";
 import { initialHostsView, type HostsView } from "./workspace-home";
 
-import { restoredTheme, themePreset } from "./theme-presets";
+import { matchingTerminalTheme, restoredTheme, themePreset } from "./theme-presets";
 import { type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -29,6 +29,8 @@ export const isLocalWorkspace = (): boolean => state.activeWorkspaceTabId === LO
 
 /** A server's terminals docked beside its other views (Files, Logs, …). */
 export interface TerminalDock { open: boolean; position: "right" | "bottom"; ratio: number; terminalFirst?: boolean }
+export const DOCK_MIN_PERCENT = 15;
+export const DOCK_MAX_PERCENT = 85;
 export const terminalDocks = new Map<string, TerminalDock>();
 export const activeDock = (): TerminalDock | undefined =>
   state.activeWorkspaceTabId && !isLocalWorkspace() ? terminalDocks.get(state.activeWorkspaceTabId) : undefined;
@@ -43,6 +45,7 @@ export { DEFAULT_INTERFACE_SCALE, INTERFACE_SCALE_LEVELS } from "./interface-pre
 export interface ResolvedProfile {
   config: TerminalConfig;
   theme: TerminalTheme;
+  themeError?: string;
 }
 
 export interface LoadedTerminalConfig extends ResolvedProfile {
@@ -168,7 +171,7 @@ export class AppState {
   terminalTabs: TerminalTab[] = [];
   activeTerminalTabId: string | null = null;
   terminalGroups: TerminalGroup[] = [];
-  terminalConfig: LoadedTerminalConfig = { path: "", revision: "", includes: [], sources: new Map(), config: DEFAULT_CONFIG, theme: themePreset(this.themeId).terminal, profiles: new Map(), ignored: [], errors: [] };
+  terminalConfig: LoadedTerminalConfig = { path: "", revision: "", includes: [], sources: new Map(), config: DEFAULT_CONFIG, theme: matchingTerminalTheme(themePreset(this.themeId)), profiles: new Map(), ignored: [], errors: [] };
   keybindings: Keybinding[] = parseKeybindings(platform === "macos" ? MACOS_DEFAULTS : LINUX_DEFAULTS);
   terminalUnlisteners: UnlistenFn[] = [];
   navigationVersion = 0;

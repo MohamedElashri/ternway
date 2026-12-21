@@ -46,7 +46,7 @@ function renderThemes(): string {
     ${appearanceRow("theme-mode", "Theme mode", "Follow your system with a theme for each mode, or keep one theme active.", ["manual", "system"], ["Choose a theme", "Follow system"])}
   </div>
   ${renderThemePicker(selectedAppearanceThemes(config, state.themeId, followsSystem), followsSystem, activeMode, config.customThemes)}
-  <p class="appearance-note">Themes apply to the workspace and default terminal colors. Terminal config and profile colors take priority.</p>`;
+  <p class="appearance-note">The terminal follows these colors by default. Choose a separate theme in Terminal settings.</p>`;
 }
 
 function renderInterface(): string {
@@ -86,12 +86,15 @@ function renderInterface(): string {
 
 function renderCustomThemeEditor({ mode, draft, saving }: CustomThemeEditor): string {
   const colors = customThemeColors(draft);
+  const preset = customThemePreset(mode, draft);
+  colors.background = preset.terminal.background ?? colors.background;
+  colors.foreground = preset.terminal.foreground ?? colors.foreground;
   const paint = (key: CustomThemeColor, label: string) => `<label class="theme-color-field">
     <input type="color" data-theme-color="${key}" value="${colors[key]}"><span>${label}</span>
   </label>`;
   return `<form class="custom-theme-editor" data-form="custom-theme">
     <div class="custom-theme-header"><h4 tabindex="-1" data-theme-editor-heading>${customThemeName(mode)}</h4></div>
-    ${renderThemePreview(customThemePreset(mode, draft))}
+    ${renderThemePreview(preset)}
     <fieldset class="custom-theme-fields" data-theme-editor-fields${saving ? " disabled" : ""}>
       <label class="field custom-theme-base"><span>Start from a preset</span>
         <select data-theme-base aria-describedby="custom-theme-base-hint">${THEME_PRESETS.filter(theme => theme.mode === mode).map(theme => `<option value="${theme.id}" ${theme.id === draft.base ? "selected" : ""}>${theme.name}</option>`).join("")}</select>

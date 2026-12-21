@@ -42,6 +42,18 @@ function activeDocument(): RemoteDocument | undefined {
   return tabs?.documents.find(file => file.id === tabs.activeId);
 }
 
+export function hasActiveFileEditor(): boolean { return Boolean(activeDocument()); }
+
+export function revealActiveFileEditorTab(): void {
+  const active = root.querySelector<HTMLElement>('.file-tab:has([data-action="file-editor-tab"][aria-pressed="true"])');
+  if (!active) return;
+  const strip = active.parentElement!;
+  const tab = active.getBoundingClientRect();
+  const port = strip.getBoundingClientRect();
+  if (tab.left < port.left) strip.scrollLeft += tab.left - port.left;
+  else if (tab.right > port.right) strip.scrollLeft += tab.right - port.right;
+}
+
 export async function openEditor(path: string): Promise<void> {
   const { activeServerId: serverId, activeWorkspaceTabId: workspaceId, navigationVersion } = state;
   if (!serverId || !workspaceId) return;
@@ -76,6 +88,10 @@ export function selectEditorTab(id: string | null): void {
   if (!tabs || (id && !tabs.documents.some(file => file.id === id))) return;
   tabs.activeId = id;
   render();
+  if (id) {
+    const body = root.querySelector<HTMLElement>(".dock-main") ?? root.querySelector<HTMLElement>(".content-area");
+    if (body?.querySelector("[data-form=editor]")) body.scrollTop = 0;
+  }
   const focus = id ? '[data-field="editor-content"]' : '[data-action="file-browser-tab"]';
   root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
 }
@@ -185,11 +201,16 @@ export function renderFileTabs(content: () => string): string {
   if (!tabs?.documents.length) return content();
   const file = activeDocument();
   return `<div class="file-tab-strip" role="group" aria-label="Files and editors">
-    <button class="button button-quiet" data-action="file-browser-tab" aria-pressed="${!file}">${icon("folder")} Files</button>
-    ${tabs.documents.map(document => `<span class="file-tab">
-      <button class="button button-quiet${document.draft === document.content ? "" : " dirty"}" data-action="file-editor-tab" data-editor-id="${document.id}" title="${escapeHtml(document.path)}" aria-pressed="${document.id === file?.id}">${icon("file")} ${escapeHtml(document.path.split("/").at(-1) ?? document.path)}</button>
-      <button type="button" class="icon-button" data-action="close-editor" data-editor-id="${document.id}" aria-label="Close ${escapeHtml(document.path)}"${document.saving ? " disabled" : ""}>${icon("close")}</button>
-    </span>`).join("")}</div>${file ? `<form class="file-editor" data-form="editor">
+    <button type="button" class="button button-quiet" data-action="file-browser-tab" aria-pressed="${!file}">${icon("folder")} Files</button>
+    <div class="file-editor-tabs" data-tab-scroll>${tabs.documents.map(document => `<span class="file-tab">
+      <button type="button" class="button button-quiet${document.draft === document.content ? "" : " dirty"}" data-action="file-editor-tab" data-editor-id="${document.id}" title="${escapeHtml(document.path)}" aria-pressed="${document.id === file?.id}">${icon("file")} <span>${escapeHtml(document.path.split("/").at(-1) ?? document.path)}</span></button>
+      <button type="button" class="icon-button" data-action="close-editor" data-editor-id="${document.id}" aria-label="Close ${escapeHtml(document.path)}" title="Close editor"${document.saving ? " disabled" : ""}>${icon("close")}</button>
+    </span>`).join("")}</div></div>${file ? `<form class="file-editor" data-form="editor">
+      <div class="editor-toolbar">
+        <button type="submit" class="button button-primary"${file.saving || file.reviewing || file.reviewed || file.draft === file.content ? " disabled" : ""}>${icon("check")} Save remotely</button>
+        ${!file.reviewed && (file.error || file.reviewing) ? `<button type="button" class="button button-quiet" data-action="editor-review-remote"${file.reviewing ? " disabled" : ""}>${file.reviewing ? "Loading server version…" : "Review server version"}</button>` : ""}
+        <span class="editor-status" role="status">${editorStatus(file)}</span>
+      </div>
       <label class="editor-path" for="file-editor-content">${escapeHtml(file.path)}</label>
       <textarea id="file-editor-content" data-field="editor-content" data-editor-id="${file.id}" spellcheck="false"${file.saving ? " readonly" : ""}>
 ${escapeHtml(file.draft)}</textarea>
@@ -204,8 +225,5 @@ ${escapeHtml(file.reviewed.content)}</textarea>
           <button type="button" class="button button-quiet" data-action="editor-resolve-review" data-editor-choice="reload">Use server version</button>
           <button type="button" class="button button-primary" data-action="editor-resolve-review" data-editor-choice="keep">Keep my draft</button>
         </div></section>` : ""}
-      <div class="editor-footer"><span class="editor-status" role="status">${editorStatus(file)}</span>
-      ${!file.reviewed && (file.error || file.reviewing) ? `<button type="button" class="button button-quiet" data-action="editor-review-remote"${file.reviewing ? " disabled" : ""}>${file.reviewing ? "Loading server version…" : "Review server version"}</button>` : ""}
-      <button type="submit" class="button button-primary"${file.saving || file.reviewing || file.reviewed || file.draft === file.content ? " disabled" : ""}>${icon("check")} Save remotely</button></div>
     </form>` : content()}`;
 }

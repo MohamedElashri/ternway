@@ -121,10 +121,13 @@ function emptyHostsMessage(servers: ServerProfile[]): string {
 }
 
 function renderHostCell(server: ServerProfile, connected: boolean, selected: boolean, health: HostHealth | undefined, model: HostsResults): string {
-  const card = renderHostCard(server, connected, selected, health);
-  if (!model.selectedIds) return card;
-  const checked = model.selectedIds.includes(server.id);
-  return `<div class="host-card-selection"><input type="checkbox" data-select-library-host="${escapeHtml(server.id)}" aria-label="Select ${escapeHtml(server.name)}"${checked ? " checked" : ""}${!checked && model.selectedCount >= 4 ? " disabled" : ""}/>${card}</div>`;
+  const selecting = Boolean(model.selectedIds);
+  const checked = model.selectedIds?.includes(server.id) ?? false;
+  const input = selecting ? `<input type="checkbox" data-select-library-host="${escapeHtml(server.id)}" aria-label="Select ${escapeHtml(server.name)}"${checked ? " checked" : ""}${!checked && model.selectedCount >= 4 ? " disabled" : ""}/>` : "";
+  const actionsLabel = `Actions for ${server.name}`;
+  return `<div class="host-card-cell">${input}<div class="host-card-entry">${renderHostCard(server, connected, selecting, health)}
+    <button type="button" class="icon-button host-card-actions" data-action="inspect-library-host" data-library-host="${escapeHtml(server.id)}" aria-label="${escapeHtml(actionsLabel)}" title="${escapeHtml(actionsLabel)}" aria-haspopup="dialog" aria-expanded="${selected}"${selected ? ' aria-controls="hosts-inspector"' : ""}>${icon("more")}</button>
+  </div></div>`;
 }
 
 export function renderHostsResults(servers: ServerProfile[], connected: (server: ServerProfile) => boolean, view: HostsView): string {
@@ -166,7 +169,7 @@ export class HostsGrid {
     for (const card of results.querySelectorAll<HTMLElement>(".host-card")) {
       const server = byId.get(card.dataset.libraryHost!);
       if (!server) continue;
-      const node = card.closest<HTMLElement>(".host-card-selection") ?? card;
+      const node = card.closest<HTMLElement>(".host-card-cell")!;
       this.cards.set(server.id, { node, server, connected: connected(server), health: healthLabel(view.health?.get(server.id)), selecting: Boolean(model.selectedIds) });
     }
     this.groups = renderHostGroups(model);
@@ -229,11 +232,10 @@ export class HostsGrid {
 export function updateHostInspector(root: HTMLElement, host: ServerProfile | undefined, connected: (server: ServerProfile) => boolean): void {
   const layout = root.querySelector<HTMLElement>(".hosts-library-layout");
   if (!layout) return;
-  const current = host ? layout.querySelector<HTMLElement>(`.host-card[data-library-host="${CSS.escape(host.id)}"]`) : null;
-  for (const previous of layout.querySelectorAll<HTMLElement>('.host-card[aria-expanded="true"]')) {
+  const current = host ? layout.querySelector<HTMLElement>(`.host-card-actions[data-library-host="${CSS.escape(host.id)}"]`) : null;
+  for (const previous of layout.querySelectorAll<HTMLElement>('.host-card-actions[aria-expanded="true"]')) {
     if (previous === current) continue;
     previous.setAttribute("aria-expanded", "false");
-    previous.setAttribute("aria-pressed", "false");
     previous.removeAttribute("aria-controls");
   }
   const inspector = layout.querySelector<HTMLElement>(".hosts-inspector");
@@ -243,7 +245,6 @@ export function updateHostInspector(root: HTMLElement, host: ServerProfile | und
   }
   if (current.getAttribute("aria-expanded") !== "true") {
     current.setAttribute("aria-expanded", "true");
-    current.setAttribute("aria-pressed", "true");
     current.setAttribute("aria-controls", "hosts-inspector");
   }
   if (inspector?.dataset.host !== host.id) {
@@ -253,10 +254,12 @@ export function updateHostInspector(root: HTMLElement, host: ServerProfile | und
   positionHostInspector(root);
 }
 
-function renderHostCard(server: ServerProfile, connected: boolean, selected: boolean, health?: HostHealth): string {
+function renderHostCard(server: ServerProfile, connected: boolean, selecting: boolean, health?: HostHealth): string {
   const activity = healthLabel(health);
-  return `<button type="button" class="host-card" data-action="inspect-library-host" data-library-host="${escapeHtml(server.id)}"
-    aria-pressed="${selected}" aria-expanded="${selected}"${selected ? ' aria-controls="hosts-inspector"' : ""}${connectionAccent(server.appearance)}>
+  const action = selecting ? "Toggle selection for" : connected ? "Open workspace for" : "Connect to";
+  const label = escapeHtml(`${action} ${server.name} (${hostEndpoint(server)})`);
+  return `<button type="button" class="host-card" data-action="connect-library-host" data-library-host="${escapeHtml(server.id)}"
+    aria-label="${label}" title="${label}" aria-keyshortcuts="Shift+F10"${connectionAccent(server.appearance)}>
     <span class="home-connection-icon">${icon(server.favorite ? "star" : "server")}</span>
     <span class="home-connection-copy"><span class="host-card-caption"><strong>${escapeHtml(server.name)}</strong>${renderConnectionLabel(server.appearance)}${activity ? `<span class="hosts-health" title="Last observed from Overview">${activity}</span>` : ""}</span><small>${escapeHtml(hostEndpoint(server))}</small></span>
     ${connected ? '<span class="connection-dot online" role="img" aria-label="Connected"></span>' : ""}
@@ -271,7 +274,7 @@ function renderHostInspector(server: ServerProfile, connected: boolean): string 
     <div class="hosts-inspector-heading"><h2 id="hosts-inspector-title">${escapeHtml(server.name)}</h2><button type="button" class="icon-button" data-action="close-library-host" aria-label="Close host details">${icon("close")}</button></div>
     <code>${escapeHtml(hostEndpoint(server))}</code>
     <div class="hosts-inspector-actions">
-      <button type="button" class="button button-primary" data-server-id="${id}">${icon("terminal")} ${connected ? "Open terminal" : "Connect"}</button>
+      <button type="button" class="button button-primary" data-action="connect-library-host" data-library-host="${id}">${icon("terminal")} ${connected ? "Open workspace" : "Connect"}</button>
       <button type="button" class="button button-quiet" data-action="library-host-files" data-library-host="${id}">${icon("folder")} Files</button>
       <button type="button" class="button button-quiet" data-action="open-mosh" data-library-host="${id}">${icon("terminalSmall")} Mosh</button>
       <button type="button" class="button button-quiet" data-server-action="edit" data-server-id="${id}">${icon("edit")} Edit</button>
@@ -287,7 +290,7 @@ function renderHostInspector(server: ServerProfile, connected: boolean): string 
 
 export function positionHostInspector(root: HTMLElement): void {
   const inspector = root.querySelector<HTMLElement>(".hosts-inspector");
-  const anchor = root.querySelector<HTMLElement>('.host-card[aria-expanded="true"]');
+  const anchor = root.querySelector('.host-card-actions[aria-expanded="true"]')?.closest<HTMLElement>(".host-card-entry");
   const content = inspector?.closest(".content-area");
   if (!inspector || !anchor || !content) return;
   const bounds = content.getBoundingClientRect();
@@ -296,13 +299,14 @@ export function positionHostInspector(root: HTMLElement): void {
   if (!origin) return;
   const gap = 6;
   const width = Math.min(290, bounds.width - gap * 2);
+  inspector.style.width = `${width}px`;
   const left = Math.max(bounds.left + gap, Math.min(card.left, bounds.right - width - gap));
   const above = card.top - bounds.top - gap * 2;
   const below = bounds.bottom - card.bottom - gap * 2;
   const opensAbove = below < inspector.scrollHeight && above > below;
-  const height = Math.min(inspector.scrollHeight + 2, Math.max(100, opensAbove ? above : below));
-  const top = opensAbove ? card.top - gap - height : card.bottom + gap;
-  inspector.style.width = `${width}px`;
+  const height = Math.min(inspector.scrollHeight + 2, bounds.height - gap * 2, Math.max(100, opensAbove ? above : below));
+  const anchorTop = opensAbove ? card.top - gap - height : card.bottom + gap;
+  const top = Math.max(bounds.top + gap, Math.min(anchorTop, bounds.bottom - height - gap));
   inspector.style.maxHeight = `${height}px`;
   inspector.style.left = `${left - origin.left}px`;
   inspector.style.top = `${top - origin.top}px`;

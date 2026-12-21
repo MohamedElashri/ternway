@@ -143,7 +143,10 @@ function syncDrawer(): void {
   if (state.transferQueueOpen) {
     const active = root.ownerDocument.activeElement as HTMLElement | null;
     const previous = active && content.contains(active) ? { ...active.dataset } : null;
+    const listSelector = `[data-transfer-history="${history}"]`;
+    const scrollTop = content.querySelector<HTMLElement>(listSelector)?.scrollTop ?? 0;
     content.innerHTML = drawerContent();
+    if (scrollTop) content.querySelector<HTMLElement>(listSelector)!.scrollTop = scrollTop;
     if (previous?.action) {
       const replacement = [...content.querySelectorAll<HTMLElement>("button:not(:disabled)")].find(candidate => Object.entries(previous).every(([key, value]) => candidate.dataset[key] === value));
       (replacement ?? drawer.querySelector<HTMLElement>('[data-action="close-transfer-queue"]'))?.focus({ preventScroll: true });

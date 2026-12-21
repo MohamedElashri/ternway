@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { DEFAULT_THEME, parseConfig, terminalTheme } from "../src/app/config.ts";
 import { preferredSystemTheme } from "../src/app/interface-preferences.ts";
-import { THEME_PRESETS, THEME_STORAGE_KEY, applyThemeTokens, findTheme, namedTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset } from "../src/app/theme-presets.ts";
+import { ANSI_NAMES } from "../src/app/theme-colors.ts";
+import { THEME_PRESETS, THEME_STORAGE_KEY, applyThemeTokens, findTheme, matchingTerminalTheme, namedTheme, oppositeTheme, rememberTheme, restoredTheme, themePreset } from "../src/app/theme-presets.ts";
 import { installThemePreview, renderThemePicker, showThemePickerMode, syncThemePicker } from "../src/app/theme-picker.ts";
 
 function contrast(a: string, b: string): number {
@@ -18,8 +19,8 @@ const read = (key: string, value: string) => ({ key, value, file: "config", line
 
 test("Ternway Dark and Light use the Graphite and Daylight palettes", () => {
   assert.equal(restoredTheme(store()).id, "ternway-dark");
-  assert.equal(DEFAULT_THEME.background, "#0a0a0b");
-  assert.equal(DEFAULT_THEME.foreground, "#d6d1c4");
+  assert.equal(DEFAULT_THEME.background, "#0f1115");
+  assert.equal(DEFAULT_THEME.foreground, "#e9e7e2");
   assert.equal(themePreset("github-light").terminal.background, "#ffffff");
   assert.equal(themePreset("github-dark").terminal.red, "#ff7b72");
   assert.equal(namedTheme("GitHub Dark")?.id, "github-dark");
@@ -36,6 +37,23 @@ test("Ternway Dark and Light use the Graphite and Daylight palettes", () => {
     assert.ok(contrast(preset.chrome["accent-strong"], canvas) >= 4.5);
   }
   assert.equal(findTheme("unknown"), undefined);
+});
+
+test("the matching terminal uses app colors and preserves ANSI contrast", () => {
+  for (const preset of THEME_PRESETS) {
+    const theme = matchingTerminalTheme(preset);
+    assert.equal(theme.background, preset.chrome.canvas, preset.id);
+    assert.equal(theme.foreground, preset.chrome.ink, preset.id);
+    const minimum = preset.id.endsWith("-high-contrast") ? 7 : 4.5;
+    for (const key of ANSI_NAMES) {
+      const original = String(preset.terminal[key]);
+      if (contrast(original, preset.terminal.background!) >= minimum && contrast(original, theme.background!) < minimum) {
+        assert.ok(contrast(String(theme[key]), theme.background!) >= minimum, `${preset.id}: ${key}`);
+      } else {
+        assert.equal(theme[key], original, `${preset.id}: ${key}`);
+      }
+    }
+  }
 });
 
 test("saved default selections pick up the new palettes across manual and system mode", () => {
@@ -63,12 +81,12 @@ test("saved default selections pick up the new palettes across manual and system
   assert.equal(preferredSystemTheme(systemCustom, false), "github-light");
 });
 
-test("all light ANSI colors remain legible on the default terminal background", () => {
-  for (const theme of THEME_PRESETS.filter(theme => theme.mode === "light")) {
-    const threshold = theme.id.includes("high-contrast") ? 7 : 4.5;
-    for (const color of ["black","red","green","yellow","blue","magenta","cyan","white"]) {
-      for (const key of [color, `bright${color[0].toUpperCase()}${color.slice(1)}`]) {
-        assert.ok(contrast(String(theme.terminal[key]), theme.terminal.background!) >= threshold, `${theme.id}: ${key}`);
+test("all light ANSI colors remain legible on the original and matching terminal backgrounds", () => {
+  for (const preset of THEME_PRESETS.filter(theme => theme.mode === "light")) {
+    const threshold = preset.id.includes("high-contrast") ? 7 : 4.5;
+    for (const theme of [preset.terminal, matchingTerminalTheme(preset)]) {
+      for (const key of ANSI_NAMES) {
+        assert.ok(contrast(String(theme[key]), theme.background!) >= threshold, `${preset.id}: ${key}`);
       }
     }
   }
@@ -147,12 +165,23 @@ test("custom palettes validate colors and inherit their preset before terminal o
   const preset = themePreset(config.appThemeLight, config.customThemes);
   assert.equal(preset.chrome.accent, "#663399");
   assert.equal(preset.chrome["term-bg"], "#ffffff");
+  assert.equal(matchingTerminalTheme(preset).background, "#ffffff");
   assert.equal(preset.terminal.red, "#aa2222");
   assert.equal(preset.terminal.blue, themePreset("catppuccin-latte").terminal.blue);
   assert.equal(terminalTheme(preset.terminal, { background: "#eeeeee", palette: { 1: "#993322" } }).red, "#993322");
   assert.equal(parseConfig([read("app-custom-theme-dark", value)]).errors.length, 1);
   assert.equal(parseConfig([read("app-custom-theme-light", value.replace("#663399", "red;display:none"))]).errors.length, 1);
   assert.equal(themePreset("custom-light").id, "ternway-light");
+});
+
+test("custom app surface and text colors carry through unless the custom theme sets them separately", () => {
+  const custom = { dark: { base: "ternway-dark", colors: { canvas: "#20242c", ink: "#eeeeee" } } };
+  const preset = themePreset("custom-dark", custom);
+  assert.equal(matchingTerminalTheme(preset).background, preset.chrome.canvas);
+  assert.equal(matchingTerminalTheme(preset).foreground, preset.chrome.ink);
+  const styled = themePreset("custom-dark", { dark: { ...custom.dark, colors: { ...custom.dark.colors, background: "#121212" } } });
+  assert.equal(matchingTerminalTheme(styled).background, "#121212");
+  assert.equal(matchingTerminalTheme(styled).foreground, "#eeeeee");
 });
 
 test("the picker updates its custom card and preview when the saved palette changes", () => {

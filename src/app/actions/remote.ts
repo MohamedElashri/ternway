@@ -205,7 +205,7 @@ export async function navigateFiles(destination: string | -1 | 1): Promise<void>
 
 export async function goToDirectory(): Promise<void> {
   const workspaceId = state.activeWorkspaceTabId;
-  const path = await requestTextInput({ title: "Go to directory", label: "Absolute remote path", defaultValue: state.remotePath }, true);
+  const path = await requestTextInput({ title: "Go to remote folder", label: "Absolute remote path", defaultValue: state.remotePath }, true);
   if (!path || state.activeWorkspaceTabId !== workspaceId || state.activeView !== "files") return;
   if (!path.startsWith("/") || /[\u0000-\u001f]/.test(path)) {
     showToast("Enter an absolute remote path beginning with /.", "info");

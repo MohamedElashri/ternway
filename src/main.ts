@@ -4,6 +4,7 @@ import { refreshDirectoryBookmarks } from "./app/directory-bookmarks";
 import { installSidebarLayout, searchConnections } from "./app/sidebar-layout";
 import { refreshConfigEditor } from "./app/config-editor";
 import { positionHostInspector } from "./app/workspace-home";
+import { installHostContextMenus } from "./app/host-menu";
 import { installConnectionSidebar, refreshConnectionLibrary } from "./app/connection-sidebar";
 import { installTabNavigation, installTabScrolling } from "./app/tab-view";
 import { installTabMenus, itemsForTabActions } from "./app/tab-menu";
@@ -34,7 +35,7 @@ import { closeModal } from "./app/actions/admin";
 import { appendLogOutput } from "./app/actions/logs";
 import { transferUpload } from "./app/actions/remote";
 import { errorText } from "./app/command-client";
-import { handleChange, handleClick, renameWorkspaceTab, handleInput, handleKeydown, handleSubmit, runAction, workspaceTabDrag } from "./app/events";
+import { handleChange, handleClick, renameWorkspaceTab, handleInput, handleKeydown, handleSubmit, runAction, showLibraryHostActions, workspaceTabDrag } from "./app/events";
 import { render, renderConnectionSidebar, renderRowMenu, syncConnectionTree } from "./app/render";
 import { composingText, matchKeybinding } from "./app/keybindings";
 import { appWindow, DEFAULT_INTERFACE_SCALE, platform, quickMode, root, state } from "./app/state";
@@ -162,12 +163,22 @@ function fileDropTarget(position: { x: number; y: number }): Element | null {
 }
 
 if (!quickMode) installSidebarLayout(root, { persist: persistWorkspaceSetting, error: setError, onTreeVisibilityChange: syncConnectionTree });
-const openTabMenu = installWorkspaceMenus(root, button => itemsForTabActions(root, button) ?? renderRowMenu(button));
+const openContextMenu = installWorkspaceMenus(root, button => itemsForTabActions(root, button) ?? renderRowMenu(button));
+installHostContextMenus(root, (host, position) => {
+  if (host.dataset.libraryHost) {
+    root.dispatchEvent(new Event("workspace-menu-reset"));
+    showLibraryHostActions(host);
+    return;
+  }
+  const items = renderRowMenu(host);
+  const label = host.querySelector(".server-action")?.getAttribute("aria-label");
+  if (items && label) openContextMenu(host, items, label, position);
+});
 const selectTerminalTab = (id: string) => {
   const group = state.terminalGroups.find(group => group.id === id && group.workspaceTabId === state.activeWorkspaceTabId);
   if (group) focusPane(group.focusedId, false);
 };
-installTabMenus(root, openTabMenu, {
+installTabMenus(root, openContextMenu, {
   workspace: { select: selectWorkspaceTab, close: closeWorkspaceTabs, rename: renameWorkspaceTab },
   terminal: { select: selectTerminalTab, close: closeTerminalGroups, rename: renameTab },
 });

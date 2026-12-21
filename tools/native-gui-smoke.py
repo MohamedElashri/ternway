@@ -113,6 +113,59 @@ def click(selector):
                 raise
     raise AssertionError(f'Continuously replaced click target: {selector}')
 
+def right_click(selector):
+    def pointer(actions):
+        request('POST', f'/session/{session}/actions', {'actions': [
+            {'type': 'pointer', 'id': 'host-context-click', 'parameters': {'pointerType': 'mouse'}, 'actions': actions},
+        ]})
+
+    def move_to_target():
+        target = execute("""
+            const element = [...document.querySelectorAll(arguments[0])].find(el => el.getClientRects().length);
+            element?.scrollIntoView({block: 'center'});
+            return element ?? null;
+        """, selector, idempotent=True)
+        if not target:
+            return False
+        pointer([{'type': 'pointerMove', 'duration': 0, 'origin': target, 'x': 0, 'y': 0}])
+        return shown(f'{selector}:hover')
+
+    # A Hosts refresh can replace the card while moving the pointer. Only retry
+    # the move; send the secondary press and release exactly once.
+    wait(move_to_target, f'hover {selector} before right click')
+    pointer([{'type': 'pointerDown', 'button': 2}, {'type': 'pointerUp', 'button': 2}])
+    request('DELETE', f'/session/{session}/actions')
+    activations['pointer'] += 1
+
+def review_host_right_clicks():
+    # WebKitWebDriver can deliver secondary pointerUp as a primary mouseup,
+    # leaving the secondary button pressed. Run these checks after all drags.
+    row = '.server-item.active'
+    wait(lambda: shown(row), 'the restored host is visible in the sidebar')
+    right_click(row)
+    wait(lambda: shown('.workspace-menu [data-server-action="edit"]'), 'right click opens the sidebar host menu')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    assert read("return document.activeElement?.matches('.server-item.active');")
+    click('[data-action="workspace-home"]')
+    wait(lambda: shown('.host-card'), 'saved host cards on the Hosts page')
+    menu_positions = []
+    for card in ['.host-card-cell:first-child .host-card', '.host-card-cell:last-child .host-card']:
+        right_click(card)
+        wait(lambda: shown('.hosts-inspector[data-positioned]'), 'right click opens the host card actions')
+        check_layout('.hosts-inspector', 'host-actions')
+        geometry = read("""
+          const card = document.querySelector('.host-card-actions[aria-expanded=true]').previousElementSibling.getBoundingClientRect();
+          const actions = document.querySelector('.hosts-inspector').getBoundingClientRect();
+          return {left: actions.left, adjacent: Math.abs(actions.top-card.bottom) <= 8 || Math.abs(card.top-actions.bottom) <= 8,
+            overlapsCard: actions.left < card.right && actions.right > card.left, fits: actions.right <= innerWidth};
+        """)
+        assert geometry['adjacent'] and geometry['overlapsCard'] and geometry['fits'], geometry
+        menu_positions.append(geometry['left'])
+        click('[data-action="close-library-host"]')
+        assert read("return document.activeElement?.classList.contains('host-card');")
+    assert menu_positions[1] > menu_positions[0] + 30, menu_positions
+    check('right click opens actions for sidebar hosts and anchors each Hosts menu beside its card')
+
 def type_into(selector, text):
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
@@ -356,6 +409,28 @@ try:
         return panes[0].classList.contains('focused-split') && panes[0].contains(document.activeElement)
             && !panes[1].classList.contains('focused-split');
     """), 'the focus border follows keyboard input'
+    execute("""const input=document.querySelector('.terminal-host.focused-split .ghostty-input');
+      const data=new DataTransfer();data.setData('text/plain',arguments[0]);
+      input.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));""",
+      r"printf '\033]7;file://localhost/tmp/CI_PALETTE_PANE\007'")
+    request('POST', f'/session/{session}/actions', {'actions':[{'type':'key','id':'palette-split-directory','actions':[
+        {'type':'keyDown','value':'\ue007'}, {'type':'keyUp','value':'\ue007'}]}]})
+    wait(lambda: read("return document.querySelector('.terminal-pane-heading.active')?.textContent.includes('CI_PALETTE_PANE');"),
+         'first pane reports its directory')
+    click('.terminal-pane-heading:not(.active)')
+    click('[data-action="command-search"]')
+    type_into('.palette input', 'CI_PALETTE_PANE')
+    wait(lambda: read("return [...document.querySelectorAll('.palette [role=option]')].filter(el=>el.textContent.includes('CI_PALETTE_PANE')).length === 1;"),
+         'command palette finds one pane by its working directory')
+    click('.palette [role="option"]')
+    assert read("""const panes=[...document.querySelectorAll('.terminal-host:not([hidden])')];
+        return panes.length===2 && panes[0].classList.contains('focused-split') && panes[0].contains(document.activeElement);""")
+    click('[data-action="command-search"]')
+    type_into('.palette input', 'ssh qa@127.0.0.1:2222')
+    assert read("return document.querySelector('.palette [role=option] .palette-title').textContent === 'Connect to qa@127.0.0.1:2222';")
+    execute("document.querySelector('.palette input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));")
+    assert not shown('.palette input')
+    check('the command palette finds and focuses a split pane by directory and offers a direct SSH connection')
     click('.terminal-pane-heading:not(.active)')
     click('[aria-label="Terminal actions"]')
     click('[data-action="close-terminal-pane"]')
@@ -385,10 +460,10 @@ try:
     assert sections == ['Appearance', 'Terminal', 'Connections', 'Security', 'Updates', 'About'], sections
     assert read("return document.querySelectorAll('.settings-group').length===1 && !!document.querySelector('#settings-appearance') && !document.querySelector('#settings-terminal');")
     click('[data-settings-page="terminal"]')
-    assert read("return !!document.querySelector('[data-native-terminal]') && !document.querySelector('#settings-appearance');")
+    assert read("return !!document.querySelector('#settings-terminal [data-form=config-settings]') && !document.querySelector('#settings-appearance');")
     assert read("return window.__settingsWorkspace===document.querySelector('.main-area');"), 'Settings open and page changes retain the main workspace'
     click('[data-settings-page="security"]')
-    assert read("return !!document.querySelector('[data-action=lock-vault]') && !document.querySelector('[data-native-terminal]');")
+    assert read("return !!document.querySelector('[data-action=lock-vault]') && !document.querySelector('#settings-terminal');")
     click('[data-settings-page="about"]')
     wait(lambda: read("return !!document.querySelector('.settings-content .about-details') && !document.querySelector('#settings-security');"), 'About settings page')
     assert read("return document.querySelector('.about-details')?.textContent.includes('libghostty-vt 1.0.1 (native)');")
@@ -431,7 +506,17 @@ try:
 
     assert sections[-1] == "About", sections
     assert read("return document.querySelector('#app').dataset.colorTheme;") == 'ternway-dark'
-    theme_backgrounds = [('ternway-dark','#0a0a0b'), ('ternway-light','#f5f5f5'), ('github-light','#ffffff'), ('github-dark','#0d1117'), ('github-dark-dimmed','#22272e'), ('github-light-high-contrast','#ffffff'), ('github-dark-high-contrast','#0a0c10'), ('github-light-colorblind','#ffffff'), ('github-dark-colorblind','#0d1117'), ('dracula','#282a36')]
+    theme_ids = ['ternway-dark', 'ternway-light', 'github-light', 'github-dark', 'github-dark-dimmed',
+                 'github-light-high-contrast', 'github-dark-high-contrast', 'github-light-colorblind',
+                 'github-dark-colorblind', 'dracula']
+    def terminal_matches_app(theme_id):
+        return read("""
+          const style = getComputedStyle(document.documentElement);
+          const color = key => style.getPropertyValue(key).trim();
+          return document.querySelector('#app').dataset.colorTheme === arguments[0]
+            && color('--terminal-background') === color('--canvas')
+            && color('--terminal-foreground') === color('--ink');
+        """, theme_id)
     def saved_theme_is(theme_id):
         values = [line.partition('=')[2].strip().strip('"') for line in (config / 'config').read_text().splitlines()
                   if line.partition('=')[0].strip() == 'app-theme']
@@ -449,9 +534,9 @@ try:
         """)
     def hover_point(x,y):
         request('POST', f'/session/{session}/actions', {'actions':[{'type':'pointer','id':'button-hover','parameters':{'pointerType':'mouse'},'actions':[{'type':'pointerMove','duration':0,'origin':'viewport','x':int(x),'y':int(y)}]}]})
-    for theme_id, background in theme_backgrounds:
+    for theme_id in theme_ids:
         native_ui_review.select_theme(globals(), theme_id)
-        wait(lambda: read("return document.querySelector('#app').dataset.colorTheme===arguments[0] && getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()===arguments[1];", theme_id, background), f'live {theme_id} workspace and terminal palette')
+        wait(lambda: terminal_matches_app(theme_id), f'live {theme_id} terminal matches app background and text')
         assert read("return document.querySelector('.terminal-layer').textContent.includes(arguments[0]);", terminal_theme_marker), 'Theme changes preserve terminal output'
         hover_point(5,5)
         normal=wait(lambda: (value if (value:=primary_button_metrics())['background']==value['accent'] else None), 'normal button palette')
@@ -464,6 +549,42 @@ try:
     # Theme previews update immediately. External file edits must wait for the
     # preference write rather than racing its revision-checked save.
     wait_saved_theme('dracula')
+    def choose_terminal_theme(value):
+        click('[data-settings-page="terminal"]')
+        picker = '.custom-select:has([data-field="config-terminal-theme"])'
+        click(f'{picker} .custom-select-trigger')
+        click(f'{picker} [data-value="{value}"]')
+        click('[data-form="config-settings"] button[type="submit"]')
+        wait(lambda: read("return document.querySelector('[data-config-notice]')?.textContent === 'Settings saved.';"), 'terminal theme saved')
+    def terminal_uses_separate_theme():
+        return read("""
+          const style = getComputedStyle(document.documentElement);
+          return style.getPropertyValue('--terminal-background').trim() === '#0a0a0b'
+            && style.getPropertyValue('--terminal-foreground').trim() === '#d6d1c4';
+        """)
+    def terminal_canvas_matches_background():
+        return read("""
+          const canvas = document.querySelector('.terminal-host:not([hidden]) canvas');
+          if (!canvas || canvas.width < 2 || canvas.height < 2) return false;
+          const background = getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim();
+          const rgba = canvas.getContext('2d').getImageData(canvas.width - 2, canvas.height - 2, 1, 1).data;
+          const color = '#' + [...rgba.slice(0, 3)].map(channel => channel.toString(16).padStart(2, '0')).join('');
+          return rgba[3] === 255 && color === background;
+        """)
+    choose_terminal_theme('ternway-dark')
+    wait(lambda: terminal_uses_separate_theme() and terminal_canvas_matches_background(), 'explicit terminal preset colors painted')
+    assert any(line.strip() == 'theme = ternway-dark' for line in (config / 'config').read_text().splitlines())
+    click('[data-settings-page="appearance"]')
+    native_ui_review.select_theme(globals(), 'github-light')
+    wait_saved_theme('github-light')
+    assert terminal_uses_separate_theme()
+    choose_terminal_theme('')
+    wait(lambda: terminal_matches_app('github-light') and terminal_canvas_matches_background(), 'terminal settings restore and paint app matching')
+    assert read("return document.querySelector('.terminal-layer').textContent.includes(arguments[0]);", terminal_theme_marker)
+    check('Terminal settings can save an independent palette and restore Match app theme without replacing the live shell')
+    click('[data-settings-page="appearance"]')
+    native_ui_review.select_theme(globals(), 'dracula')
+    wait_saved_theme('dracula')
     original_config = (config / 'config').read_text()
     (config / 'config').write_text(original_config + 'background = #123456\n')
     wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#123456';"), 'explicit terminal color applied')
@@ -474,11 +595,11 @@ try:
     # color override so the current workspace theme remains selected.
     current_config = (config / 'config').read_text()
     (config / 'config').write_text('\n'.join(line for line in current_config.splitlines() if line.partition('=')[0].strip() != 'background') + '\n')
-    wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#ffffff';"), 'terminal returns to preset after removing color override')
+    wait(lambda: terminal_matches_app('github-light'), 'terminal matches app again after removing color override')
     native_ui_review.select_theme(globals(), 'github-dark-dimmed')
-    wait(lambda: read("return getComputedStyle(document.documentElement).getPropertyValue('--terminal-background').trim()==='#22272e';"), 'dimmed palette restored')
+    wait(lambda: terminal_matches_app('github-dark-dimmed'), 'dimmed palette restored')
     wait_saved_theme('github-dark-dimmed')
-    check('all built-in themes apply live; primary buttons retain text contrast and stable hover geometry in every theme')
+    check('terminal background and text match 10 app themes live, and primary buttons retain contrast and geometry')
     click('[data-action="close-modal"]')
     switch_theme()
     wait(lambda: read("return document.querySelector('#app').dataset.colorTheme==='github-light';") and saved_theme_is('github-light'), 'global toggle applies and saves the light theme')
@@ -663,24 +784,36 @@ try:
     check('saved connection labels and accents appear in the library and workspace tab, and search matches the label')
     click('[data-action="workspace-home"]')
     wait(lambda: shown('.host-card'), 'saved host cards on the Hosts page')
-    menu_positions = []
-    for card in ['.host-card:first-child', '.host-card:last-child']:
-        click(card)
-        wait(lambda: shown('.hosts-inspector[data-positioned]'), 'host actions are positioned')
-        check_layout('.hosts-inspector', 'host-actions')
-        geometry = read("""
-          const card = document.querySelector('.host-card[aria-expanded=true]').getBoundingClientRect();
-          const actions = document.querySelector('.hosts-inspector').getBoundingClientRect();
-          return {left: actions.left, adjacent: Math.abs(actions.top-card.bottom) <= 8 || Math.abs(card.top-actions.bottom) <= 8,
-            overlapsCard: actions.left < card.right && actions.right > card.left, fits: actions.right <= innerWidth};
-        """)
-        assert geometry['adjacent'] and geometry['overlapsCard'] and geometry['fits'], geometry
-        menu_positions.append(geometry['left'])
-        click('[data-action="close-library-host"]')
-        assert read("return document.activeElement?.classList.contains('host-card');")
-    assert menu_positions[1] > menu_positions[0] + 30, menu_positions
-    click('.workspace-tab:not(.workspace-tab-local)[data-workspace-tab]')
-    check('host actions open beside each clicked card and return focus when closed')
+    click('.host-card-cell:first-child .host-card-actions')
+    wait(lambda: shown('.hosts-inspector[data-positioned]'), 'host actions button opens the same controls')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    assert read("return document.activeElement?.classList.contains('host-card-actions');")
+    fixture_host = next(row for row in invoke('get_state')['servers'] if row['name'] == 'CI fixture SSH')
+    fixture_card = f'.host-card[data-library-host="{fixture_host["id"]}"]'
+    assert execute("document.querySelector(arguments[0]).focus(); return true;", fixture_card)
+    native_workspace_actions_review.press_key(globals(), '\ue03a', backwards=True)
+    wait(lambda: shown('.hosts-inspector[data-positioned]'), 'Shift-F10 opens the focused host actions')
+    assert read("return document.querySelector('.hosts-inspector [data-action=connect-library-host]').textContent.trim() === 'Open workspace';")
+    assert execute("document.querySelector('[data-field=hosts-search]').focus(); return true;")
+    type_into('[data-field="hosts-search"]', 'no QA host matches this')
+    assert not shown('.hosts-inspector') and not shown(fixture_card)
+    type_into('[data-field="hosts-search"]', 'CI fixture SSH')
+    assert shown(fixture_card) and not shown('.hosts-inspector')
+    assert read("return document.activeElement?.dataset.field === 'hosts-search';")
+    type_into('[data-field="hosts-search"]', '')
+    click(fixture_card)
+    wait(lambda: read("return document.querySelector('.terminal-layer')?.textContent.includes('fixture-terminal-ready');"), 'primary host click returns to its SSH terminal')
+    row = f'.server-item[data-server-id="{fixture_host["id"]}"]'
+    assert execute("document.querySelector(arguments[0]).focus(); return true;", row)
+    native_workspace_actions_review.press_key(globals(), '\ue03a', backwards=True)
+    wait(lambda: shown('.workspace-menu [data-server-action="edit"]'), 'Shift-F10 opens the sidebar host context menu')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    native_workspace_actions_review.press_key(globals(), '\ue004')
+    assert read("return document.activeElement?.classList.contains('server-action');")
+    native_workspace_actions_review.press_key(globals(), '\ue007')
+    wait(lambda: shown('.workspace-menu [data-server-action="edit"]'), 'Enter on the sidebar actions button opens its menu')
+    native_workspace_actions_review.press_key(globals(), '\ue00c')
+    check('host cards connect directly, and keyboard and action buttons expose host controls')
     select_server_view('logs')
     wait(lambda: read("return document.querySelector('[data-log-output=workspace]')?.textContent.includes('fixture service started');"), 'Logs works before opening Overview')
     select_server_view('dashboard')
@@ -1149,6 +1282,7 @@ try:
     screenshot("restored-layout.png")
     check("all native windows save and reopen dormant with opted-in history and no command replay")
     native_sidebar_review.verify_restart(globals())
+    review_host_right_clicks()
     (config / 'config').write_text(sidebar_restart_config)
     sidebar_restart_config = None
     (artifacts / "results.json").write_text(json.dumps({"backend": os.environ.get("GDK_BACKEND"), "checks": checks}, indent=2))

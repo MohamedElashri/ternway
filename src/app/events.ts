@@ -50,16 +50,16 @@ import { changeMasterPasswordForm, createGroup, createUserForm, deleteActiveServ
 import { saveFolderDefaults, syncFolderInheritance } from "./folder-defaults";
 import { confirm, requestTextInput, finishAppDialog, finishTextInput, message, renderAuthFieldsForForm, syncPasswordSource } from "./modals";
 import { groupKey, render, renderConnectionSidebar, renderSettingsDialog, updateHostsResults, updateSelectedHost } from "./render";
-import { closeCustomSelects, syncCustomSelect } from "./select-controls";
+import { closeCustomSelects, openCustomSelect, syncCustomSelect } from "./select-controls";
 import { cancelCurrentOperation, finishHostKeyPrompt, finishSshPasswordPrompt, setError } from "./session";
-import { activeCapabilities, activeTerminalTabByWorkspace, appWindow, createLogViewer, DEFAULT_INTERFACE_SCALE, root, state } from "./state";
+import { activeCapabilities, activeTerminalTabByWorkspace, appWindow, createLogViewer, DEFAULT_INTERFACE_SCALE, dockShown, root, state } from "./state";
 import { clearActiveTerminal, closeTerminalGroup, focusPane, openNewTerminal, reconnectTerminal, runTerminalAction, toggleDockPosition, toggleTerminalDock } from "./terminal";
 import { dismissToast, setInterfaceScale, stepInterfaceScale } from "./toasts";
 import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, LogSource, LogTarget, LogViewerState, View } from "./types";
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
 import { filterFileRows } from "./views/system";
-import { applyFolderSync, changeFileSelection, chooseLocalFolder, filterLocalFiles, loadLocalFiles, previewFolderSync, showHiddenLocalFiles, transferFileSelection } from "./file-panes";
-import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, dockFiles, loadActiveView, loadAdministrationTab, loadLibraryTunnels, openSelectedHostSplits, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showWorkspaceHome } from "./workspace";
+import { applyFolderSync, changeFileSelection, chooseLocalFolder, filterLocalFiles, goToLocalDirectory, loadLocalFiles, previewFolderSync, showHiddenLocalFiles, transferFileSelection } from "./file-panes";
+import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, dockFiles, loadActiveView, loadAdministrationTab, loadLibraryTunnels, openSelectedHostSplits, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showFullWorkspaceView, showWorkspaceHome, viewRequestIsCurrent } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -84,12 +84,36 @@ const tailscaleImport = new TailscaleImportController({
   current: form => state.modal === "tailscale-import" && root.contains(form),
 });
 
+let libraryHostActionsFromButton = false;
+
+export function showLibraryHostActions(target: HTMLElement, toggle = false): void {
+  const id = target.dataset.libraryHost;
+  if (!id) return;
+  libraryHostActionsFromButton = target.classList.contains("host-card-actions");
+  if (toggle && id === state.hostsView.selectedId) {
+    closeLibraryHostActions(true);
+    return;
+  }
+  state.hostsView.selectedId = id;
+  updateSelectedHost();
+  root.querySelector<HTMLElement>('.hosts-inspector [data-action="connect-library-host"]')?.focus({ preventScroll: true });
+}
+
+function closeLibraryHostActions(restoreFocus = false): void {
+  const id = state.hostsView.selectedId;
+  if (!id) return;
+  state.hostsView.selectedId = null;
+  updateSelectedHost();
+  if (restoreFocus) {
+    const selector = libraryHostActionsFromButton ? ".host-card-actions" : ".host-card";
+    const trigger = root.querySelector<HTMLElement>(`${selector}[data-library-host="${CSS.escape(id)}"]`);
+    (trigger ?? root.querySelector<HTMLElement>('[data-field="hosts-search"]'))?.focus({ preventScroll: true });
+  }
+}
+
 export async function handleClick(event: MouseEvent): Promise<void> {
   const clickedElement = event.target as HTMLElement;
-  if (state.hostsView.selectedId && root.querySelector(".hosts-inspector") && !clickedElement.closest(".hosts-inspector, .host-card")) {
-    state.hostsView.selectedId = null;
-    updateSelectedHost();
-  }
+  if (state.hostsView.selectedId && !clickedElement.closest(".hosts-inspector, .host-card-actions")) closeLibraryHostActions();
   if (workspaceTabDrag.suppressesClick() && clickedElement.closest(".workspace-tab[data-workspace-tab]")) {
     event.preventDefault();
     return;
@@ -110,14 +134,9 @@ export async function handleClick(event: MouseEvent): Promise<void> {
   const customTrigger = clickedElement.closest<HTMLButtonElement>(".custom-select-trigger");
   if (customTrigger) {
     const picker = customTrigger.closest<HTMLElement>(".custom-select");
-    const options = picker?.querySelector<HTMLElement>(".custom-select-options");
-    if (picker && options) {
-      const opening = !picker.classList.contains("open");
-      closeCustomSelects(root, opening ? picker : undefined);
-      picker.classList.toggle("open", opening);
-      customTrigger.setAttribute("aria-expanded", String(opening));
-      options.hidden = !opening;
-      if (opening) picker.querySelector<HTMLButtonElement>(".custom-select-option.selected")?.focus();
+    if (picker) {
+      if (picker.classList.contains("open")) closeCustomSelects(root);
+      else openCustomSelect(root, picker);
     }
     return;
   }
@@ -179,7 +198,9 @@ export async function handleClick(event: MouseEvent): Promise<void> {
     return;
   }
   if (target.dataset.view) {
-    if (target.dataset.view !== state.activeView) await setView(target.dataset.view as View);
+    const view = target.dataset.view as View;
+    if (view === "terminal" || view === "files") await showFullWorkspaceView(view);
+    else if (view !== state.activeView) await setView(view);
     return;
   }
   if (target.dataset.serverId) {
@@ -259,9 +280,13 @@ export async function handleClick(event: MouseEvent): Promise<void> {
     return;
   }
   if (target.dataset.logsSource) {
+    const serverId = state.activeServerId;
+    if (!serverId) return;
     cancelCurrentOperation();
-    state.navigationVersion += 1;
+    const version = ++state.navigationVersion;
+    const current = () => viewRequestIsCurrent(serverId, "logs", version);
     await stopLogViewer(state.logsViewer, "idle");
+    if (!current()) return;
     const source = target.dataset.logsSource as LogSource;
     const lines = state.logsViewer.lines;
     const targetBySource: Record<"system" | "container" | "file", LogTarget> = {
@@ -274,15 +299,15 @@ export async function handleClick(event: MouseEvent): Promise<void> {
     state.errorMessage = "";
     clearRefreshTimer();
     render();
-    if ((source === "container" || source === "file") && state.activeServerId) {
+    if (source === "container" || source === "file") {
       try {
         if (source === "container" || (source === "file" && Boolean(activeCapabilities()?.docker || activeCapabilities()?.podman))) {
-          await ensureDockerContainersForLogs(state.activeServerId, state.navigationVersion);
+          await ensureDockerContainersForLogs(serverId, version);
         }
-        if (source === "file") await loadLogFileChoices(state.activeServerId, state.navigationVersion);
-        render();
+        if (source === "file" && current()) await loadLogFileChoices(serverId, version);
+        if (current()) render();
       } catch (error) {
-        setError(error);
+        if (current()) setError(error);
       }
     }
     return;
@@ -433,18 +458,22 @@ export async function runAction(action: string, target: HTMLElement = document.c
       break;
     }
     case "open-host-splits": await openSelectedHostSplits(); break;
-    case "inspect-library-host":
-    case "close-library-host": {
-      const id = target.dataset.libraryHost ?? state.hostsView.selectedId;
-      state.hostsView.selectedId = target.dataset.libraryHost === state.hostsView.selectedId ? null : target.dataset.libraryHost ?? null;
-      updateSelectedHost();
-      const card = id ? root.querySelector<HTMLButtonElement>(`.host-card[data-library-host="${CSS.escape(id)}"]`) : null;
-      if (state.hostsView.selectedId) root.querySelector<HTMLButtonElement>(".hosts-inspector [data-server-id]")?.focus({ preventScroll: true });
-      else (card ?? root.querySelector<HTMLInputElement>('[data-field="hosts-search"]'))?.focus({ preventScroll: true });
+    case "connect-library-host": {
+      const checkbox = target.closest(".host-card-cell")?.querySelector<HTMLInputElement>("[data-select-library-host]");
+      if (checkbox) checkbox.click();
+      else if (target.dataset.libraryHost) {
+        closeLibraryHostActions();
+        await selectServer(target.dataset.libraryHost);
+      }
       break;
     }
+    case "inspect-library-host": showLibraryHostActions(target, true); break;
+    case "close-library-host": closeLibraryHostActions(true); break;
     case "library-host-files":
-      if (target.dataset.libraryHost) await dockFiles(target.dataset.libraryHost);
+      if (target.dataset.libraryHost) {
+        closeLibraryHostActions();
+        await dockFiles(target.dataset.libraryHost);
+      }
       break;
     case "find-connection":
       state.connectionFilter = "all";
@@ -785,7 +814,10 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "interface-scale-increase": await stepInterfaceScale(1); break;
     case "interface-scale-reset": await setInterfaceScale(DEFAULT_INTERFACE_SCALE); break;
     case "open-local": await selectLocalWorkspace(); break;
-    case "dock-files": await dockFiles(); break;
+    case "dock-files":
+      if (state.activeView === "files" && dockShown()) await showFullWorkspaceView("terminal");
+      else await dockFiles();
+      break;
     case "toggle-dock": await toggleTerminalDock(); break;
     case "dock-position": toggleDockPosition(); break;
     case "open-config": await invoke("open_config_file").catch(setError); break;
@@ -815,6 +847,7 @@ export async function runAction(action: string, target: HTMLElement = document.c
     case "file-back": await navigateFiles(-1); break;
     case "file-forward": await navigateFiles(1); break;
     case "choose-local-folder": await chooseLocalFolder(); break;
+    case "go-to-local-directory": await goToLocalDirectory(); break;
     case "local-folder": if (target.dataset.path) await loadLocalFiles(target.dataset.path); break;
     case "local-back": await loadLocalFiles(-1); break;
     case "local-forward": await loadLocalFiles(1); break;
@@ -889,6 +922,7 @@ export function handleInput(event: Event): void {
     if (root.querySelector(".server-list")) renderConnectionSidebar();
     else render();
   } else if (input.dataset.field === "hosts-search") {
+    closeLibraryHostActions();
     state.hostsView.query = input.value;
     updateHostsResults();
   } else if (input.dataset.field === "snippet-search") {
@@ -920,10 +954,19 @@ export function handleInput(event: Event): void {
 
 function updateCustomThemeColor(input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): void {
   const editor = state.customThemeEditor;
-  const preview = input.closest("form")?.querySelector<HTMLElement>("[data-theme-preview]");
+  const form = input.closest("form");
+  const preview = form?.querySelector<HTMLElement>("[data-theme-preview]");
   if (!editor || editor.saving || !preview || !HEX_COLOR.test(input.value)) return;
-  editor.draft.colors[input.dataset.themeColor as CustomThemeColor] = input.value.toLowerCase();
-  previewTheme(preview, customThemePreset(editor.mode, editor.draft));
+  const color = input.dataset.themeColor as CustomThemeColor;
+  editor.draft.colors[color] = input.value.toLowerCase();
+  const preset = customThemePreset(editor.mode, editor.draft);
+  const linked = color === "canvas" ? "background" : color === "ink" ? "foreground" : undefined;
+  if (linked && !editor.draft.colors[linked]) {
+    const field = form?.querySelector<HTMLInputElement>(`[data-theme-color="${linked}"]`);
+    const value = preset.terminal[linked];
+    if (field && value) field.value = value;
+  }
+  previewTheme(preview, preset);
 }
 
 function resetCustomThemeBase(select: HTMLSelectElement): void {
@@ -1183,11 +1226,9 @@ export function handleKeydown(event: KeyboardEvent): void {
   }
   if (event.key !== "Enter" && event.key !== " ") return;
   const target = event.target as HTMLElement;
-  if (target.closest("[data-server-action]")) return;
-  const serverItem = target.closest<HTMLElement>(".server-item[data-server-id]");
-  if (!serverItem?.dataset.serverId) return;
+  if (!target.matches(".server-item[data-server-id]")) return;
   event.preventDefault();
-  void selectServer(serverItem.dataset.serverId);
+  void selectServer(target.dataset.serverId!);
 }
 
 export const workspaceTabDrag = createWorkspaceTabDragController(

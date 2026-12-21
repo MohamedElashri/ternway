@@ -1,5 +1,7 @@
 """Check native WebKit layout and record the surfaces exercised by the suite."""
 
+import time
+
 from native_sidebar_review import painted_layout
 from native_ui_review import activate_by_keyboard, select_preference
 from native_workspace_actions_review import press_key
@@ -280,7 +282,8 @@ def review_connected(h):
         painted_layout(h, lambda: h['read']("""
             const active = '[data-view="' + arguments[0] + '"][aria-current="page"]';
             return (!!document.querySelector('.workspace-nav ' + active) || !!document.querySelector(
-                '.workspace-tools + template')?.content.querySelector(active)) &&
+                '.workspace-tools + template')?.content.querySelector(active) ||
+                (arguments[0] === 'files' && !!document.querySelector('.workspace-nav [data-action="dock-files"][aria-pressed="true"]'))) &&
                 !document.querySelector('.content-area .view-loading');
         """, page), f'{page} view is ready')
         if page == 'administration':
@@ -297,6 +300,12 @@ def review_connected(h):
     for page in CONNECTED_VIEWS:
         view(page, '.content-area')
     review_tool_tabs(h, view)
+    view('processes', '.content-area')
+    h['click']('.workspace-nav [aria-label="Server tools"]')
+    h['wait'](lambda: h['shown']('.workspace-menu [data-view="processes"]'), 'Tools menu opens over Processes')
+    time.sleep(5.2)  # Cross a full automatic refresh interval with the menu open.
+    assert h['shown']('.workspace-menu [data-view="processes"]'), 'automatic refresh leaves the Tools menu open'
+    press_key(h, '\ue00c')
     set_zoom(h, '2', 320)
     workspace_shell(h)
     assert h['read']("""
@@ -307,10 +316,53 @@ def review_connected(h):
         view(page, '.content-area', keyboard=True)
         if page == 'terminal':
             h['screenshot']('layout-remote-terminal-max-zoom.png')
+
+    def compact_dock_controls(position):
+        painted_layout(h, lambda: h['shown'](f'.dock-files.dock-{position}'), f'Files are docked {position} at maximum zoom')
+        assert h['shown']('.workspace-dock-short'), 'Dock retains a text label at maximum zoom'
+        controls = h['read']("""
+            return [...document.querySelectorAll(
+                '.terminal-dock .terminal-session-controls button, .terminal-dock .term-tab.active .term-tab-close, .workspace-dock-layout, .operation-cancel'
+            )].map(button => {
+                const rect = button.getBoundingClientRect();
+                return {label: button.getAttribute('aria-label'),
+                    reachable: button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))};
+            });
+        """)
+        assert len(controls) >= 5 and all(button['reachable'] for button in controls), (position, controls)
+        assert h['read']("""
+            const terminal = document.querySelector('.terminal-dock');
+            return terminal.querySelector('.terminal-surface').getBoundingClientRect().bottom
+                <= terminal.getBoundingClientRect().bottom;
+        """), f'the {position} terminal surface stays inside its pane'
+
+    view('terminal', '.content-area', keyboard=True)
+    activate_by_keyboard(h, '.workspace-nav [data-action="dock-files"]')
+    compact_dock_controls('right')
+    activate_by_keyboard(h, '.workspace-nav [aria-label="Dock layout"]')
+    activate_by_keyboard(h, '.workspace-menu [data-action="dock-position"]')
+    compact_dock_controls('bottom')
+    activate_by_keyboard(h, '.terminal-dock [data-action="find-terminal"]')
+    painted_layout(h, lambda: h['shown']('.terminal-search input'), 'Find opens in the stacked dock')
+    assert h['read']("""
+        const search = document.querySelector('.terminal-search').getBoundingClientRect();
+        return search.top >= 0 && search.bottom <= innerHeight;
+    """), 'all Find controls fit in the viewport'
+    press_key(h, '\ue00c')
+    h['screenshot']('layout-stacked-dock-max-zoom.png')
+    activate_by_keyboard(h, '.workspace-nav [aria-label="Dock layout"]')
+    activate_by_keyboard(h, '.workspace-menu [data-action="dock-position"]')
+    activate_by_keyboard(h, '.workspace-nav [data-view="terminal"]')
     set_zoom(h, None, 640)
     resize(h, 850, 640)
-    h['click']('.workspace-nav [data-action="toggle-dock"]')
+    view('files', '.content-area')
+    h['click']('.workspace-nav [data-action="dock-files"]')
+    painted_layout(h, lambda: h['shown']('.dock-files [data-file-drop]'), 'Files and Terminal are docked')
+    assert_layout(h, '.dock-main', 'files-docked')
+    assert_layout(h, '.workspace-nav', 'files-docked-navigation')
     for page in CONNECTED_VIEWS[1:]:
+        if page == 'files':
+            continue
         view(page, '.dock-main')
     h['click']('.workspace-nav [data-action="toggle-dock"]')
     h['select_server_view']('terminal')

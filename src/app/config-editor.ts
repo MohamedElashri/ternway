@@ -1,15 +1,15 @@
-import { enhanceSelects } from "./select-controls";
+import { enhanceSelects, openCustomSelect } from "./select-controls";
 import { invoke } from "@tauri-apps/api/core";
 import { parseConfig, themeName, type ConfigEntry, type TerminalConfig } from "./config";
-import { CONFIG_SETTINGS, MAIN_ONLY_SETTINGS, TERMINAL_SECTIONS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields, type TerminalSection } from "./config-settings";
+import { CONFIG_SETTINGS, MAIN_ONLY_SETTINGS, TERMINAL_SECTIONS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields, updateTerminalThemeChoice, type TerminalSection } from "./config-settings";
 import { escapeHtml } from "./format";
 import { state, root } from "./state";
-import { loadTerminalConfig } from "./terminal-config";
+import { loadTerminalConfig, resolvedProfile } from "./terminal-config";
 import { render, renderSettingsDialog } from "./render";
 import { confirm, requestTextInput } from "./modals";
 import { errorText } from "./command-client";
 
-interface EditorDraft { profile: string; revision: string; baseline: TerminalConfig; values: Map<string, string>; resets: Set<string>; includes: string; originalIncludes: string; saving: boolean; message: string }
+interface EditorDraft { profile: string; revision: string; baseline: TerminalConfig; values: Map<string, string>; resets: Set<string>; includes: string; originalIncludes: string; saving: boolean; message: string; enteringThemeName: boolean }
 let selectedProfile = "";
 let section: TerminalSection = "display";
 let draft: EditorDraft | null = null;
@@ -28,7 +28,8 @@ function editor(): EditorDraft {
     const source = selectedProfile ? state.terminalConfig.sources.get(selectedProfile) : state.terminalConfig;
     const config = structuredClone((selectedProfile ? state.terminalConfig.profiles.get(selectedProfile) : state.terminalConfig)!.config);
     const includes = (source?.includes ?? []).join("\n");
-    draft = { profile: selectedProfile, revision: source?.revision ?? "", baseline: config, values: new Map(CONFIG_SETTINGS.map(field => [field.key, settingValue(field, config)])), resets: new Set(), includes, originalIncludes: includes, saving: false, message: "" };
+    const enteringThemeName = draft?.profile === selectedProfile && draft.enteringThemeName;
+    draft = { profile: selectedProfile, revision: source?.revision ?? "", baseline: config, values: new Map(CONFIG_SETTINGS.map(field => [field.key, settingValue(field, config)])), resets: new Set(), includes, originalIncludes: includes, saving: false, message: "", enteringThemeName };
   }
   return draft;
 }
@@ -37,30 +38,37 @@ function conflictNotice(current: EditorDraft): string | undefined {
   const source = current.profile ? state.terminalConfig.sources.get(current.profile) : state.terminalConfig;
   if (source?.revision !== current.revision) return "The file changed outside this form. Reload before saving; your edits are kept here.";
 }
+function configNotice(current: EditorDraft, message: string): string {
+  const { config, themeError } = resolvedProfile(current.profile);
+  return themeError && !current.resets.has("theme") && current.values.get("theme") === (config.theme ?? "")
+    ? `${message}\nTerminal theme unavailable. ${themeError}` : message;
+}
 export function renderConfigEditor(): string {
   const current = editor();
   const sources = state.terminalConfig.sources;
   const notice = current.message || conflictNotice(current) || (current.saving ? "Saving…" : dirty(current) ? "Unsaved changes"
     : "Changes apply when saved. Shell command, environment and starting directory changes apply to new sessions.");
   const locked = current.saving ? "disabled" : "";
+  const files = section === "files";
+  const profilePicker = sources.size || current.profile ? `<label class="field"><span>Edit settings for</span><select data-field="config-profile" ${locked}>
+    <option value="">Default terminal settings</option>${[...sources.keys()].map(name => `<option value="${escapeHtml(name)}" ${name === selectedProfile ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>` : "";
+  const manageProfiles = files ? `<button type="button" class="button button-quiet" data-action="config-profile-create" ${locked}>New profile</button>
+    ${current.profile ? `<button type="button" class="button button-danger" data-action="config-profile-delete" ${locked}>Delete profile</button>` : ""}` : "";
   const includeFiles = `<details class="config-setting-group"><summary>Included files</summary><label class="field"><span>Config files in load order</span><textarea name="config-includes" data-field="config-includes" rows="3" spellcheck="false">${escapeHtml(current.includes)}</textarea><small>Use one path per line. Prefix a path with ? to make it optional. Relative paths start at this file’s directory.</small></label></details>`;
   return `<form data-form="config-settings" class="config-editor form-stack">
-    <div class="config-profile-toolbar"><label class="field"><span>Edit settings for</span><select data-field="config-profile" ${locked}>
-      <option value="">All terminals</option>${[...sources.keys()].map(name => `<option value="${escapeHtml(name)}" ${name === selectedProfile ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}</select></label>
-      <button type="button" class="button button-quiet" data-action="config-profile-create" ${locked}>New profile</button>
-      ${selectedProfile ? `<button type="button" class="button button-danger" data-action="config-profile-delete" ${locked}>Delete profile</button>` : ""}</div>
     <nav class="config-nav" aria-label="Terminal settings">${TERMINAL_SECTIONS.map(tab => `<button type="button" class="button button-quiet" data-action="config-section" data-config-section="${tab.id}" aria-pressed="${tab.id === section}" ${locked}>${tab.label}</button>`).join("")}</nav>
+    ${profilePicker || manageProfiles ? `<div class="config-profile-toolbar">${profilePicker}${manageProfiles}</div>` : ""}
     <fieldset ${locked}>
-      ${section === "files" ? `<section class="config-import">
+      ${files ? `<section class="config-import">
         <h4>Import from Ghostty</h4>
         <p>Copy compatible preferences into this draft. Saving writes them to Ternway only.</p>
         <label class="config-import-option"><input type="checkbox" data-ghostty-import-colors/> Copy terminal colors for the current appearance</label>
         <button type="button" class="button" data-action="import-ghostty-config">Import Ghostty settings</button>
       </section>` : ""}
-      ${renderConfigFields(current.baseline, current.values, Boolean(current.profile), section)}
-      ${section === "files" ? includeFiles + renderConfigFile() : ""}
+      ${renderConfigFields(current.baseline, current.values, Boolean(current.profile), section, current.enteringThemeName)}
+      ${files ? includeFiles + renderConfigFile() : ""}
     </fieldset>
-    <div class="config-commit"><p data-config-notice role="status" aria-live="polite">${escapeHtml(notice)}</p><div class="config-actions">
+    <div class="config-commit"><p data-config-notice role="status" aria-live="polite">${escapeHtml(configNotice(current, notice))}</p><div class="config-actions">
       <button class="button button-quiet" type="button" data-action="config-discard" ${locked}>Reload / discard changes</button>
       <button class="button button-primary" type="submit" ${current.saving || !current.revision ? "disabled" : ""}>Save settings</button>
     </div></div>
@@ -109,14 +117,21 @@ export async function importGhosttyConfig(): Promise<void> {
 }
 
 export function updateConfigField(input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): boolean {
+  if (input.dataset.field === "config-terminal-theme") {
+    const theme = updateTerminalThemeChoice(input as HTMLSelectElement);
+    editor().enteringThemeName = !theme;
+    if (!theme) return true;
+    input = theme;
+  }
   if (!input.dataset.configKey && input.dataset.field !== "config-includes") return false;
   const current = editor();
   if (current.saving || (current.profile && input.dataset.configKey && MAIN_ONLY_SETTINGS.has(input.dataset.configKey))) return true;
+  if (input.dataset.configKey === "theme") current.enteringThemeName = false;
   if (input.dataset.configKey) { current.resets.delete(input.dataset.configKey); current.values.set(input.dataset.configKey, input.value); }
   else current.includes = input.value;
   current.message = "";
   const notice = root.querySelector<HTMLElement>("[data-config-notice]");
-  if (notice) notice.textContent = conflictNotice(current) ?? (dirty(current) ? "Unsaved changes" : "No changes");
+  if (notice) notice.textContent = configNotice(current, conflictNotice(current) ?? (dirty(current) ? "Unsaved changes" : "No changes"));
   return true;
 }
 export async function selectConfigProfile(profile: string): Promise<void> {
@@ -182,10 +197,11 @@ export function inheritConfigField(key: string): void {
   if (!CONFIG_SETTINGS.some(field => field.key === key)) return;
   const current = editor();
   if (current.saving || (current.profile && MAIN_ONLY_SETTINGS.has(key))) return;
+  if (key === "theme") current.enteringThemeName = false;
   current.resets.add(key);
   current.message = "";
   const notice = root.querySelector<HTMLElement>("[data-config-notice]");
-  if (notice) notice.textContent = conflictNotice(current) ?? `${key}: override will be removed when saved.`;
+  if (notice) notice.textContent = configNotice(current, conflictNotice(current) ?? `${key}: override will be removed when saved.`);
 }
 
 /** Hot reload clean forms; a dirty form keeps every keystroke and reports conflicts. */
@@ -197,11 +213,14 @@ export function refreshConfigEditor(): void {
   if (dirty(current)) {
     const notice = form.querySelector<HTMLElement>("[data-config-notice]");
     const conflict = conflictNotice(current);
-    if (notice && conflict) notice.textContent = conflict;
+    if (notice && conflict) notice.textContent = configNotice(current, conflict);
     return;
   }
   const focused = form.contains(document.activeElement) ? document.activeElement as HTMLInputElement : null;
-  const key = focused?.dataset.configKey;
+  const picker = focused?.closest(".custom-select");
+  const select = picker?.querySelector("select");
+  const optionsScroll = picker?.querySelector<HTMLElement>(".custom-select-options:not([hidden])")?.scrollTop;
+  const { configKey, field } = (select ?? focused)?.dataset ?? {};
   const start = focused?.selectionStart;
   const end = focused?.selectionEnd;
   const opened = [...form.querySelectorAll<HTMLDetailsElement>("details")].map(details => details.open);
@@ -209,9 +228,21 @@ export function refreshConfigEditor(): void {
   const next = root.querySelector<HTMLFormElement>('[data-form="config-settings"]')!;
   next.querySelectorAll<HTMLDetailsElement>("details").forEach((details, i) => details.open = opened[i] ?? details.open);
   enhanceSelects(root, next);
-  if (key) {
-    const target = [...next.querySelectorAll<HTMLInputElement>("[data-config-key]")].find(control => control.dataset.configKey === key);
-    target?.focus({ preventScroll: true });
-    if (target && start !== null && start !== undefined && end !== null && end !== undefined) { try { target.setSelectionRange(start, end); } catch { /* Number/select controls have no caret. */ } }
+  if (configKey || field) {
+    const control = [...next.querySelectorAll<HTMLInputElement>("[data-config-key], [data-field]")].find(control =>
+      configKey ? control.dataset.configKey === configKey : control.dataset.field === field);
+    const nextPicker = select ? control?.closest<HTMLElement>(".custom-select") : null;
+    if (nextPicker) {
+      if (optionsScroll != null) {
+        openCustomSelect(root, nextPicker, focused?.dataset.value);
+        const options = nextPicker.querySelector<HTMLElement>(".custom-select-options");
+        if (options && (document.activeElement as HTMLElement)?.dataset.value === focused?.dataset.value) {
+          options.scrollTop = optionsScroll;
+        }
+      } else nextPicker.querySelector<HTMLButtonElement>(".custom-select-trigger")?.focus({ preventScroll: true });
+    } else control?.focus({ preventScroll: true });
+    if (control && !nextPicker && start != null && end != null) {
+      try { control.setSelectionRange(start, end); } catch { /* Number inputs have no caret. */ }
+    }
   }
 }

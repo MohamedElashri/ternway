@@ -1,29 +1,31 @@
 import { icon } from "../icons";
 import { isParameterizedScript } from "./saved-scripts";
 // Command palette (Ghostty's toggle_command_palette, iTerm2's Open Quickly): fuzzy search over
-// terminal actions, open tabs in every workspace, saved servers and app actions. It is an overlay
+// terminal actions, open panes in every workspace, saved servers and app actions. It is an overlay
 // outside `root`, so re-renders never touch it.
 import { invoke } from "@tauri-apps/api/core";
 import { runAction } from "./events";
 import { escapeHtml } from "./format";
 import { fuzzyFilter } from "./fuzzy";
 import { composingText, shortcutLabel, type KeyAction } from "./keybindings";
-import { LOCAL_WORKSPACE_ID, platform, state } from "./state";
+import { leaves } from "./panes";
+import { parseSshDestination, quickConnect } from "./session-tools";
+import { dockShown, LOCAL_WORKSPACE_ID, platform, state } from "./state";
 import { focusedSurface, focusPane, groupTitle, openNewTerminal, pasteIntoFocused, runTerminalAction } from "./terminal";
 import { showToast } from "./toasts";
 import type { SavedCommand } from "../types";
 import type { TerminalGroup } from "./types";
-import { selectLocalWorkspace, selectServer, selectWorkspaceTab, setView } from "./workspace";
+import { dockFiles, filesUnavailableReason, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showFullWorkspaceView } from "./workspace";
 
 export interface PaletteItem {
   title: string;
   detail?: string;
   shortcut?: string;
-  kind: "Action" | "Tab" | "Server" | "Snippet" | "App" | "Clipboard" | "Word";
+  kind: "Action" | "Tab" | "Pane" | "Server" | "Snippet" | "App" | "Clipboard" | "Word";
   run: () => unknown;
 }
 
-const PALETTE_PLACEHOLDER = "Type a command, tab or server…";
+const PALETTE_PLACEHOLDER = "Search commands, sessions or hosts";
 
 const MAX_RESULTS = 60;
 
@@ -43,12 +45,12 @@ const TERMINAL_ACTIONS: [string, KeyAction][] = [
 ];
 
 const paletteIcons: Record<PaletteItem["kind"], string> = {
-  Action: "terminalSmall", Tab: "layout", Server: "server", Snippet: "file", App: "home", Clipboard: "copy", Word: "terminal",
+  Action: "terminalSmall", Tab: "layout", Pane: "terminalSmall", Server: "server", Snippet: "file", App: "home", Clipboard: "copy", Word: "terminal",
 };
 const backdrop = document.createElement("div");
 backdrop.className = "palette-backdrop";
 backdrop.hidden = true;
-backdrop.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette"><div class="palette-search">${icon("search")}<input type="text" aria-label="Search commands, tabs, or servers" placeholder="Type a command, tab or server…" spellcheck="false" autocomplete="off" role="combobox" aria-controls="palette-results" aria-expanded="true"><kbd>Esc</kbd></div><ul id="palette-results" role="listbox" aria-label="Results"></ul><div class="palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
+backdrop.innerHTML = `<div class="palette" role="dialog" aria-label="Command palette"><div class="palette-search">${icon("search")}<input type="text" aria-label="Search commands, sessions or hosts" spellcheck="false" autocomplete="off" role="combobox" aria-controls="palette-results" aria-expanded="true"><kbd>Esc</kbd></div><ul id="palette-results" role="listbox" aria-label="Results"></ul><div class="palette-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>↵</kbd> Open</span></div></div>`;
 document.body.append(backdrop);
 const input = backdrop.querySelector("input")!;
 const list = backdrop.querySelector("ul")!;
@@ -57,6 +59,7 @@ let items: PaletteItem[] = [];
 let results: PaletteItem[] = [];
 let selected = 0;
 let returnFocus: HTMLElement | null = null;
+let commandPalette = false;
 
 function workspaceName(group: TerminalGroup): string {
   if (group.workspaceTabId === LOCAL_WORKSPACE_ID) return "Local";
@@ -65,13 +68,31 @@ function workspaceName(group: TerminalGroup): string {
   return tab?.label || server?.name || "Server";
 }
 
-async function goToGroup(group: TerminalGroup): Promise<void> {
-  if (group.workspaceTabId === LOCAL_WORKSPACE_ID) await selectLocalWorkspace();
-  else {
-    await selectWorkspaceTab(group.workspaceTabId);
-    await setView("terminal");
-  }
-  focusPane(group.focusedId);
+async function goToPane(workspaceId: string, paneId: string): Promise<void> {
+  await selectWorkspaceTab(workspaceId, false);
+  if (state.activeWorkspaceTabId !== workspaceId) return;
+  if (state.activeView !== "terminal" && !dockShown()) await setView("terminal", false);
+  if (state.activeWorkspaceTabId === workspaceId) focusPane(paneId);
+}
+
+function sessionItems(): PaletteItem[] {
+  const panesById = new Map(state.terminalTabs.map(pane => [pane.id, pane]));
+  const serversById = new Map(state.snapshot.servers.map(server => [server.id, server]));
+  return state.terminalGroups.flatMap(group => {
+    const panes = leaves(group.root);
+    const split = panes.length > 1;
+    const tab = `${workspaceName(group)} › ${groupTitle(group)}`;
+    return panes.flatMap((id, index): PaletteItem[] => {
+      const pane = panesById.get(id);
+      if (!pane) return [];
+      const server = serversById.get(pane.serverId);
+      const detail = [
+        pane.paneTitle ?? pane.title, server && `${server.username}@${server.host}`, pane.profile, pane.cwd,
+      ].filter(Boolean).join(" · ");
+      return [{ title: split ? `${tab} › Pane ${index + 1}` : tab, detail,
+        kind: split ? "Pane" : "Tab", run: () => goToPane(group.workspaceTabId, id) }];
+    });
+  });
 }
 
 function buildItems(): PaletteItem[] {
@@ -81,9 +102,6 @@ function buildItems(): PaletteItem[] {
   }));
   const profiles: PaletteItem[] = [...state.terminalConfig.profiles.keys()].map((name) => ({
     title: `New tab: ${name}`, detail: "profile", kind: "Action", run: async () => { await selectLocalWorkspace(); await openNewTerminal(undefined, undefined, name); },
-  }));
-  const tabs: PaletteItem[] = state.terminalGroups.map((group) => ({
-    title: `${workspaceName(group)} › ${groupTitle(group)}`, kind: "Tab", run: () => goToGroup(group),
   }));
   const servers: PaletteItem[] = state.snapshot.servers.map(server => ({
     title: `Open ${server.name}`, detail: `${server.username}@${server.host}`, kind: "Server", run: () => selectServer(server.id),
@@ -100,21 +118,38 @@ function buildItems(): PaletteItem[] {
     { title: "Workspace home", kind: "App", run: () => runAction("workspace-home") },
     { title: "Snippets", kind: "App", run: () => runAction("open-snippets") },
     { title: "Server monitor", kind: "App", run: () => runAction("open-server-monitor") },
-    { title: "Quick connect", kind: "App", run: () => runAction("quick-connect") },
+    { title: "Quick connect", detail: "Type ssh user@host:port to connect directly", kind: "App", run: () => runAction("quick-connect") },
     { title: "Settings", kind: "App", run: () => runAction("credential-settings") },
     { title: "Check for updates", kind: "App", run: () => runAction("check-updates") },
     { title: "New connection", kind: "App", run: () => runAction("add-server") },
     { title: state.darkMode ? "Switch to light appearance" : "Switch to dark appearance", kind: "App", run: () => runAction("theme") },
   ];
-  return [...actions, ...profiles, ...tabs, ...servers, ...app];
+  if (state.activeServerId) {
+    app.push({ title: "Show Terminal", kind: "App", run: () => showFullWorkspaceView("terminal") });
+    if (!filesUnavailableReason()) app.push(
+      { title: "Show Files", kind: "App", run: () => showFullWorkspaceView("files") },
+      { title: "Dock Files", kind: "App", run: () => dockFiles() },
+    );
+  }
+  return [...actions, ...profiles, ...sessionItems(), ...servers, ...app];
 }
 
 function renderResults(): void {
-  results = fuzzyFilter(input.value, items, (item) => `${item.title} ${item.detail ?? ""}`).slice(0, MAX_RESULTS);
+  const destination = commandPalette ? input.value.trimStart().match(/^ssh\s+(.*)$/i)?.[1].trim() : undefined;
+  const connecting = destination !== undefined;
+  if (connecting) {
+    const query = input.value.trim().toLowerCase();
+    results = items.filter(item => item.title.toLowerCase() === query);
+    if (parseSshDestination(destination)) {
+      results.push({ title: `Connect to ${destination}`, kind: "Server", run: () => quickConnect(destination) });
+    }
+  } else {
+    results = fuzzyFilter(input.value, items, (item) => `${item.title} ${item.detail ?? ""}`).slice(0, MAX_RESULTS);
+  }
   selected = Math.min(selected, Math.max(0, results.length - 1));
   list.innerHTML = results.length
     ? results.map((item, index) => `<li role="option" id="palette-option-${index}" data-index="${index}" aria-selected="${index === selected}" class="${index === selected ? "selected" : ""}"><span class="palette-result-icon">${icon(paletteIcons[item.kind])}</span><span class="palette-result-copy"><span class="palette-title">${escapeHtml(item.title)}</span>${item.detail ? `<span class="palette-detail">${escapeHtml(item.detail)}</span>` : ""}</span><span class="palette-kind">${item.kind}</span>${item.shortcut ? `<kbd>${escapeHtml(item.shortcut)}</kbd>` : ""}</li>`).join("")
-    : `<li class="palette-empty">No matches</li>`;
+    : `<li class="palette-empty">${connecting ? "Enter ssh user@host or ssh user@host:port." : "No matches"}</li>`;
   if (results.length) input.setAttribute("aria-activedescendant", `palette-option-${selected}`);
   else input.removeAttribute("aria-activedescendant");
   list.querySelector(".selected")?.scrollIntoView({ block: "nearest" });
@@ -123,6 +158,7 @@ function renderResults(): void {
 export function isPaletteOpen(): boolean { return !backdrop.hidden; }
 
 export function openPalette(): void {
+  commandPalette = true;
   items = buildItems();
   input.placeholder = PALETTE_PLACEHOLDER;
   input.value = "";
@@ -131,11 +167,12 @@ export function openPalette(): void {
   backdrop.hidden = false;
   renderResults();
   input.focus();
-  void loadSnippets();
+  void loadSnippets(items);
 }
 
 /** The palette overlay as a picker over other items (paste history, completions). */
 export function openPicker(placeholder: string, pickerItems: PaletteItem[]): void {
+  commandPalette = false;
   items = pickerItems;
   input.placeholder = placeholder;
   input.value = "";
@@ -147,9 +184,9 @@ export function openPicker(placeholder: string, pickerItems: PaletteItem[]): voi
 }
 
 /** Saved commands (global, plus the active server's) are typed into the focused pane. */
-async function loadSnippets(): Promise<void> {
+async function loadSnippets(initialItems: PaletteItem[]): Promise<void> {
   const snippets = await invoke<SavedCommand[]>("get_saved_commands", { serverId: state.activeServerId }).catch(() => []);
-  if (backdrop.hidden || !snippets.length) return;
+  if (backdrop.hidden || items !== initialItems || !snippets.length) return;
   items = [...items, ...snippets.filter(snippet => !isParameterizedScript(snippet)).map((snippet): PaletteItem => ({
     title: snippet.name, detail: snippet.command, kind: "Snippet",
     run: () => { if (!pasteIntoFocused(snippet.command)) showToast("Open a terminal to insert the saved command.", "info"); },

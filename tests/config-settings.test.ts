@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
-import { CONFIG_SETTINGS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields } from "../src/app/config-settings.ts";
+import { CONFIG_SETTINGS, ghosttyConfigFields, renderConfigFields, settingValue, updatesFromFields, updateTerminalThemeChoice } from "../src/app/config-settings.ts";
 import { DEFAULT_CONFIG, parseConfig } from "../src/app/config.ts";
 import { applyInterfaceFont, currentInterfaceFont, findInterfaceFont, renderInterfaceFontSelect } from "../src/app/interface-font.ts";
 
@@ -52,6 +52,73 @@ test("saving only changed fields round-trips scalars, repeated fields, and inher
   assert.equal(parsed.config.fontSize, 17);
   fields.set("env", "");
   assert.deepEqual(updatesFromFields(fields, baseline).find(update => update.key === "env")?.values, [""]);
+});
+
+test("the app theme is the default and built-in terminal themes are discoverable before editing colors", () => {
+  const dom = new JSDOM(renderConfigFields(DEFAULT_CONFIG, undefined, false, "display"));
+  const { document } = dom.window;
+  const select = document.querySelector<HTMLSelectElement>('[data-field="config-terminal-theme"]')!;
+  const theme = document.querySelector<HTMLInputElement>('[data-config-key="theme"]')!;
+  assert.equal(select.labels?.[0].textContent, "Terminal theme");
+  assert.equal(select.selectedOptions[0].textContent, "Match app theme");
+  assert.equal(theme.closest<HTMLElement>("[data-config-theme-name]")?.hidden, true);
+  assert.equal(theme.closest("details")?.open, true);
+  assert.equal(document.querySelector('[data-config-key="font-size"]')?.closest("details")?.open, true);
+  assert.equal(document.querySelector('[data-config-key="background"]')?.closest("details")?.open, false);
+  assert.deepEqual(updatesFromFields([["theme", theme.value]], DEFAULT_CONFIG), []);
+  const pending = new JSDOM(renderConfigFields(DEFAULT_CONFIG, undefined, false, "display", true));
+  assert.equal(pending.window.document.querySelector<HTMLSelectElement>('[data-field="config-terminal-theme"]')?.value, "@custom");
+  assert.equal(pending.window.document.querySelector<HTMLElement>("[data-config-theme-name]")?.hidden, false);
+  pending.window.close();
+
+  select.value = "dracula";
+  assert.equal(select.selectedOptions[0].textContent, "Dracula");
+  assert.equal(updateTerminalThemeChoice(select), theme);
+  assert.deepEqual(updatesFromFields([["theme", theme.value]], DEFAULT_CONFIG), [{ key: "theme", values: ["dracula"] }]);
+  dom.window.close();
+});
+
+test("switching terminal themes preserves Ghostty names and separate color overrides", () => {
+  const name = "light:Ghostty & Light,dark:A \"Dark\" Theme";
+  const saved = entries([
+    { key: "theme", values: [name] },
+    { key: "background", values: ["#123456"] },
+    { key: "palette", values: ["42=#abcdef"] },
+  ]);
+  const baseline = parseConfig(saved).config;
+  const dom = new JSDOM(renderConfigFields(baseline, undefined, true, "display"));
+  const { document } = dom.window;
+  const select = document.querySelector<HTMLSelectElement>('[data-field="config-terminal-theme"]')!;
+  const theme = document.querySelector<HTMLInputElement>('[data-config-key="theme"]')!;
+  const customField = theme.closest<HTMLElement>("[data-config-theme-name]")!;
+  assert.equal(select.selectedOptions[0].textContent, "Theme name or light/dark pair");
+  assert.equal(customField.hidden, false);
+  assert.equal(theme.value, name);
+  assert.equal(document.querySelector('[data-config-reset="theme"]')?.textContent, "Use inherited theme");
+  const fields = () => [...document.querySelectorAll<HTMLInputElement>("[data-config-key]")].map<[string, string]>(field => [field.dataset.configKey!, field.value]);
+  assert.deepEqual(updatesFromFields(fields(), baseline), []);
+
+  select.value = "";
+  assert.equal(updateTerminalThemeChoice(select), theme);
+  assert.equal(customField.hidden, true);
+  const updates = updatesFromFields(fields(), baseline);
+  assert.deepEqual(updates, [{ key: "theme", values: [""] }]);
+  const { config } = parseConfig([...saved, ...entries(updates)]);
+  assert.equal(config.theme, null);
+  assert.deepEqual(config.colors, baseline.colors);
+
+  select.selectedIndex = 1;
+  assert.equal(updateTerminalThemeChoice(select), null);
+  assert.equal(customField.hidden, false);
+  assert.equal(document.activeElement, theme);
+  theme.value = "Original Custom Theme";
+  assert.deepEqual(updatesFromFields(fields(), baseline), [{ key: "theme", values: [theme.value] }]);
+  theme.value = "";
+  const draft = new Map(fields());
+  document.body.innerHTML = renderConfigFields(baseline, draft, true, "display");
+  assert.equal(document.querySelector<HTMLSelectElement>('[data-field="config-terminal-theme"]')?.value, "");
+  assert.deepEqual(updatesFromFields(draft, baseline), updates);
+  dom.window.close();
 });
 
 test("GUI edits reject invalid values and newline injection before writing", () => {
@@ -120,8 +187,10 @@ test("installed font family names persist and are escaped in both CSS and the pi
 test("Ghostty import copies compatible values and only opts into color overrides", () => {
   const entries = [
     ["font-size", "18"], ["font-family", "Mono"], ["background", "#fedcba"], ["theme", "Ghostty Dark"],
+    ["adjust-underline-position", "2"], ["click-repeat-interval", "500"],
     ["window-width", "80"], ["app-theme", "dracula"], ["cursor-style", "unsupported"],
   ].map(([key, value]) => ({ key, value, file: "ghostty/config.ghostty", line: 1 }));
-  assert.deepEqual(Object.fromEntries(ghosttyConfigFields(entries, false)), { "font-size": "18", "font-family": "Mono" });
-  assert.deepEqual(Object.fromEntries(ghosttyConfigFields(entries, true)), { "font-size": "18", "font-family": "Mono", background: "#fedcba" });
+  const behavior = { "font-size": "18", "font-family": "Mono", "adjust-underline-position": "2", "click-repeat-interval": "500" };
+  assert.deepEqual(Object.fromEntries(ghosttyConfigFields(entries, false)), behavior);
+  assert.deepEqual(Object.fromEntries(ghosttyConfigFields(entries, true)), { ...behavior, background: "#fedcba" });
 });

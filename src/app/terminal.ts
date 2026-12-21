@@ -25,7 +25,7 @@ import { openPicker, type PaletteItem } from "./palette";
 import { layoutPanes, leaf, leaves, mapLeaves, MIN_RATIO, neighbor, removeLeaf, replaceLeaf, splitLeaf, type Divider, type FocusDirection, type PaneNode, type Rect, type SplitDirection } from "./panes";
 import { render } from "./render";
 import { cancelCurrentOperation, invokeCommand, setError } from "./session";
-import { activeDock, activeTerminalGroup, activeTerminalGroups, activeTerminalTabByWorkspace, connectedServerIds, dockShown, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, quickMode, root, serverTabViews, state, terminalDocks, terminalGroupOf, terminalInputChains, terminalSurfaces } from "./state";
+import { activeDock, activeTerminalGroup, activeTerminalGroups, activeTerminalTabByWorkspace, connectedServerIds, DOCK_MAX_PERCENT, DOCK_MIN_PERCENT, dockShown, isLocalWorkspace, LOCAL_SERVER_ID, LOCAL_WORKSPACE_ID, quickMode, root, serverTabViews, state, terminalDocks, terminalGroupOf, terminalInputChains, terminalSurfaces, type TerminalDock } from "./state";
 import { TerminalSurface, type TerminalAppearance } from "./terminal-surface";
 import { showToast } from "./toasts";
 import { loadTerminalConfig, profileConfig, profileForServer, terminalAppearance } from "./terminal-config";
@@ -674,21 +674,43 @@ export function toggleDockPosition(): void {
   render();
 }
 
-/** Dragging the divider between a view and the dock (only CSS changes; the layer follows). */
+function resizeDock(dock: TerminalDock, divider: HTMLElement, layout: HTMLElement, percent: number): void {
+  const size = Math.min(DOCK_MAX_PERCENT, Math.max(DOCK_MIN_PERCENT, percent));
+  dock.ratio = size / 100;
+  layout.style.setProperty("--dock-ratio", String(dock.ratio));
+  divider.setAttribute("aria-valuenow", String(Math.round(size)));
+}
+
+/** Resize the terminal pane without remounting either side of the dock. */
 export function installDockDivider(): void {
+  root.addEventListener("keydown", (event) => {
+    const divider = (event.target as HTMLElement).closest<HTMLElement>("[data-dock-divider]");
+    const layout = divider?.closest<HTMLElement>(".dock-layout");
+    const dock = activeDock();
+    if (!divider || !layout || !dock || event.altKey || event.ctrlKey || event.metaKey) return;
+    const [backward, forward] = dock.position === "right" ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+    const step = layout.classList.contains("dock-files") ? 5 : -5;
+    let size = Math.round(dock.ratio * 100);
+    if (event.key === backward) size -= step;
+    else if (event.key === forward) size += step;
+    else if (event.key === "Home") size = DOCK_MIN_PERCENT;
+    else if (event.key === "End") size = DOCK_MAX_PERCENT;
+    else return;
+    event.preventDefault();
+    resizeDock(dock, divider, layout, size);
+  });
   root.addEventListener("pointerdown", (event) => {
     const divider = (event.target as HTMLElement).closest<HTMLElement>("[data-dock-divider]");
     const layout = divider?.closest<HTMLElement>(".dock-layout");
     const dock = activeDock();
-    if (!divider || !layout || !dock) return;
+    if (!divider || !layout || !dock || event.button !== 0) return;
     event.preventDefault();
     divider.setPointerCapture(event.pointerId);
     const move = (moveEvent: PointerEvent) => {
       const rect = layout.getBoundingClientRect();
       const trailingFraction = dock.position === "right" ? (rect.right - moveEvent.clientX) / rect.width : (rect.bottom - moveEvent.clientY) / rect.height;
       const fraction = layout.classList.contains("dock-files") ? 1 - trailingFraction : trailingFraction;
-      dock.ratio = Math.min(0.85, Math.max(0.15, fraction));
-      layout.style.setProperty("--dock-ratio", String(dock.ratio));
+      resizeDock(dock, divider, layout, fraction * 100);
     };
     const finish = () => { divider.removeEventListener("pointermove", move); focusedSurface()?.focus(); };
     divider.addEventListener("pointermove", move);
@@ -828,6 +850,7 @@ export function mountTerminal(): void {
   const surface = placeholder ? focusedSurface() : undefined;
   if (!surface) return;
   const focused = document.activeElement;
+  if (!searchBar.hidden && searchBar.contains(focused)) return;
   if (!state.modal && (!focused || focused === document.body || terminalLayer.contains(focused))) surface.focus();
 }
 
@@ -887,9 +910,13 @@ function positionSearchBar(): void {
   const id = [...terminalSurfaces].find(([, surface]) => surface === searchSurface)?.[0];
   const rect = id ? lastPaneRects.get(id) : undefined;
   if (!rect) { closeSearch(false); return; }
-  searchBar.style.top = `${rect.y + (id && paneHeadings.has(id) ? PANE_HEADING_HEIGHT : 0) + 8}px`;
-  searchBar.style.right = `${layerInner.clientWidth - rect.x - rect.width + 8}px`;
-  searchBar.style.maxWidth = `${Math.max(0, rect.width - 16)}px`;
+  const margin = 8;
+  searchBar.style.right = `${layerInner.clientWidth - rect.x - rect.width + margin}px`;
+  searchBar.style.maxWidth = `${Math.max(0, rect.width - margin * 2)}px`;
+  const layerTop = layerInner.getBoundingClientRect().top;
+  const preferredTop = rect.y + (id && paneHeadings.has(id) ? PANE_HEADING_HEIGHT : 0) + margin;
+  const bottomLimit = window.innerHeight - layerTop - searchBar.offsetHeight - margin;
+  searchBar.style.top = `${Math.max(margin - layerTop, Math.min(preferredTop, bottomLimit))}px`;
 }
 
 searchInput.addEventListener("input", () => runSearch(false));

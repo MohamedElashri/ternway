@@ -1,7 +1,7 @@
 import data from "./theme-data.json" with { type: "json" };
 import palettes from "./theme-palettes.json" with { type: "json" };
 import type { TerminalTheme } from "./config.ts";
-import { ANSI_NAMES, HEX_COLOR, readableColor, terminalColors, workspaceAccent, workspaceColors, type ColorMode } from "./theme-colors.ts";
+import { ANSI_NAMES, HEX_COLOR, contrast, readableColor, terminalColors, workspaceAccent, workspaceColors, type ColorMode } from "./theme-colors.ts";
 
 export interface ThemePreset {
   id: string;
@@ -38,6 +38,24 @@ export const LIGHT_THEME_ID = "ternway-light";
 export const THEME_STORAGE_KEY = "ternway-color-theme";
 export const CUSTOM_THEME_IDS = { light: "custom-light", dark: "custom-dark" } as const;
 
+/** Use the app surface and text colors with the selected preset's terminal palette. */
+export function matchingTerminalTheme(preset: ThemePreset): TerminalTheme {
+  if (preset.id === CUSTOM_THEME_IDS.light || preset.id === CUSTOM_THEME_IDS.dark) return preset.terminal;
+  const background = preset.chrome.canvas;
+  const theme: TerminalTheme = { ...preset.terminal, background, foreground: preset.chrome.ink };
+  const previous = preset.terminal.background;
+  if (previous && background !== previous) {
+    const minimum = preset.id.endsWith("-high-contrast") ? 7 : 4.5;
+    for (const key of ANSI_NAMES) {
+      const color = preset.terminal[key];
+      if (typeof color === "string" && contrast(color, previous) >= minimum) {
+        theme[key] = readableColor(color, [background], minimum);
+      }
+    }
+  }
+  return theme;
+}
+
 const CUSTOM_COLOR_KEYS = ["canvas", "ink", "accent", "background", "foreground", ...ANSI_NAMES] as const;
 export type CustomThemeColor = typeof CUSTOM_COLOR_KEYS[number];
 export interface CustomTheme {
@@ -66,14 +84,16 @@ export function customThemeName(mode: ColorMode): string {
 }
 
 export function customThemeColors(theme: CustomTheme): Record<CustomThemeColor, string> {
-  const { chrome, terminal } = themePreset(theme.base);
+  const base = themePreset(theme.base);
+  const { chrome } = base;
+  const terminal = matchingTerminalTheme(base);
   const ansi = Object.fromEntries(ANSI_NAMES.map(key => [key, terminal[key]])) as Record<typeof ANSI_NAMES[number], string>;
   return {
     canvas: chrome.canvas,
     ink: chrome.ink,
     accent: chrome.accent,
-    background: terminal.background!,
-    foreground: terminal.foreground!,
+    background: theme.colors.canvas ?? chrome.canvas,
+    foreground: theme.colors.ink ?? chrome.ink,
     ...ansi,
     ...theme.colors,
   };
@@ -81,20 +101,19 @@ export function customThemeColors(theme: CustomTheme): Record<CustomThemeColor, 
 
 export function customThemePreset(mode: ColorMode, theme: CustomTheme): ThemePreset {
   const base = themePreset(theme.base);
-  const colors = customThemeColors(theme);
-  const { canvas, ink, accent, background, foreground, ...ansi } = colors;
+  const { canvas, ink, accent, ...terminalColorsFromDraft } = customThemeColors(theme);
   const overrides = theme.colors;
   const workspace = overrides.canvas || overrides.ink
     ? workspaceColors(mode, canvas, ink, accent, ANSI_NAMES.map(key => base.terminal[key] as string))
     : overrides.accent ? { ...base.chrome, ...workspaceAccent(accent, canvas, base.chrome.paper, base.chrome["canvas-deep"]) }
     : base.chrome;
-  const terminal = { ...base.terminal, ...ansi, background, foreground };
+  const background = overrides.background ?? workspace.canvas;
+  const foreground = overrides.foreground ?? workspace.ink;
+  const terminal = { ...base.terminal, ...terminalColorsFromDraft, background, foreground };
   if (overrides.background || overrides.foreground) {
     Object.assign(terminal, { cursor: foreground, cursorAccent: background, selectionBackground: foreground, selectionForeground: background });
   }
-  const chrome = overrides.canvas || overrides.ink || overrides.background || overrides.foreground
-    ? { ...workspace, ...terminalColors(workspace, background, foreground) }
-    : workspace;
+  const chrome = { ...workspace, ...terminalColors(workspace, background, foreground) };
   return { id: CUSTOM_THEME_IDS[mode], mode, name: customThemeName(mode), description: `Based on ${base.name}`, chrome, terminal };
 }
 

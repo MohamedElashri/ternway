@@ -161,6 +161,6 @@ export async function loadLogFileChoices(serverId: string, version: number): Pro
       }
     }
   } catch {
-    state.discoveredLogFiles = [];
+    if (viewRequestIsCurrent(serverId, "logs", version)) state.discoveredLogFiles = [];
   }
 }

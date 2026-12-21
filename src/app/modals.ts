@@ -422,7 +422,6 @@ export function renderSecurityModal(): string {
     appearance: renderAppearance,
     terminal: () => `<section class="settings-group" id="settings-terminal" tabindex="-1" aria-labelledby="settings-terminal-title">
           <h3 id="settings-terminal-title">Terminal</h3>
-          <p class="settings-intro" data-native-terminal>Terminal colors follow the workspace theme by default. Choose a palette override to set them separately.</p>
           ${renderConfigEditor()}
         </section>`,
     connections: () => `<section class="settings-group" id="settings-connections" tabindex="-1" aria-labelledby="settings-connections-title">

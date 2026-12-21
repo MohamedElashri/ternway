@@ -22,7 +22,7 @@ function luminance(hex: string): number {
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-function contrast(a: string, b: string): number {
+export function contrast(a: string, b: string): number {
   const first = luminance(a) + 0.05;
   const second = luminance(b) + 0.05;
   return Math.max(first, second) / Math.min(first, second);
@@ -32,8 +32,8 @@ function contrastingText(background: string): string {
   return contrast("#ffffff", background) >= contrast("#000000", background) ? "#ffffff" : "#000000";
 }
 
-export function readableColor(color: string, backgrounds: string[]): string {
-  const readable = (candidate: string) => backgrounds.every(background => contrast(candidate, background) >= 4.5);
+export function readableColor(color: string, backgrounds: string[], minimum = 4.5): string {
+  const readable = (candidate: string) => backgrounds.every(background => contrast(candidate, background) >= minimum);
   if (readable(color)) return color;
   const target = contrastingText(backgrounds[0]);
   for (let step = 1; step < 20; step++) {
