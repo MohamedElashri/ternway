@@ -59,7 +59,7 @@ import type { AdministrationTab, ContainerPlatformTab, DiskTab, DockerSection, L
 import { ensureDiskVarLog, openDiskPathInFiles, selectDiskTab } from "./views/disk";
 import { filterFileRows } from "./views/system";
 import { applyFolderSync, changeFileSelection, chooseLocalFolder, filterLocalFiles, goToLocalDirectory, loadLocalFiles, previewFolderSync, showHiddenLocalFiles, transferFileSelection } from "./file-panes";
-import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, dockFiles, loadActiveView, loadAdministrationTab, loadLibraryTunnels, openSelectedHostSplits, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showFullWorkspaceView, showWorkspaceHome } from "./workspace";
+import { clearCommandResults, clearContainerLogs, clearRefreshTimer, closeWorkspaceTab, dockFiles, loadActiveView, loadAdministrationTab, loadLibraryTunnels, openSelectedHostSplits, selectLocalWorkspace, selectServer, selectWorkspaceTab, setView, showFullWorkspaceView, showWorkspaceHome, viewRequestIsCurrent } from "./workspace";
 import { loadTerminalConfig } from "./terminal-config";
 import { checkForUpdates, RELEASES_URL, updates } from "./updater";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -285,9 +285,13 @@ export async function handleClick(event: MouseEvent): Promise<void> {
     return;
   }
   if (target.dataset.logsSource) {
+    const serverId = state.activeServerId;
+    if (!serverId) return;
     cancelCurrentOperation();
-    state.navigationVersion += 1;
+    const version = ++state.navigationVersion;
+    const current = () => viewRequestIsCurrent(serverId, "logs", version);
     await stopLogViewer(state.logsViewer, "idle");
+    if (!current()) return;
     const source = target.dataset.logsSource as LogSource;
     const lines = state.logsViewer.lines;
     const targetBySource: Record<"system" | "container" | "file", LogTarget> = {
@@ -300,15 +304,15 @@ export async function handleClick(event: MouseEvent): Promise<void> {
     state.errorMessage = "";
     clearRefreshTimer();
     render();
-    if ((source === "container" || source === "file") && state.activeServerId) {
+    if (source === "container" || source === "file") {
       try {
         if (source === "container" || (source === "file" && Boolean(activeCapabilities()?.docker || activeCapabilities()?.podman))) {
-          await ensureDockerContainersForLogs(state.activeServerId, state.navigationVersion);
+          await ensureDockerContainersForLogs(serverId, version);
         }
-        if (source === "file") await loadLogFileChoices(state.activeServerId, state.navigationVersion);
-        render();
+        if (source === "file" && current()) await loadLogFileChoices(serverId, version);
+        if (current()) render();
       } catch (error) {
-        setError(error);
+        if (current()) setError(error);
       }
     }
     return;

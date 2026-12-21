@@ -13,7 +13,7 @@
 - Connect to a saved host with one click. Open host actions with right-click, Shift+F10, or the actions button.
 - Keep host actions in view in short windows.
 - Label Hosts in the compact header and Transfers in the desktop toolbar. Keep open menus available during automatic Processes and Network updates.
-- Keep workspace tabs and their Close buttons reachable as interface text grows.
+- Keep workspace tabs and their Close buttons reachable as interface text grows. Keep the Tools menu open when a previous Logs source finishes loading.
 - Keep file and server table actions visible while scrolling horizontally. Keep editor Save and Transfers controls above the scrolling content.
 - Clarify file selection transfers and Docker create and inspect actions. Show which Logs source is selected.
 
