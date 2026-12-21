@@ -15,7 +15,7 @@ import { folderPath } from "./connection-folders";
 import { settingsFocusKey, restoreSettingsFocus } from "./settings-pages";
 import { shortcutLabel } from "./keybindings";
 import { renderTerminalControls } from "./terminal-controls";
-import { workspaceMenu, workspaceMenuItem } from "./workspace-menu";
+import { restoreWorkspaceNavigationMenu, workspaceMenu, workspaceMenuItem, workspaceNavigationMenuState } from "./workspace-menu";
 import { renderTransferBadge, renderTransferDrawer, syncDrawerProgress } from "./transfer-queue";
 
 import { applyThemeTokens, themePreset } from "./theme-presets";
@@ -76,6 +76,7 @@ function replaceWorkspace(shell: HTMLElement, html: string): void {
 }
 
 export function render(): void {
+  const navigationMenu = workspaceNavigationMenuState(root);
   root.dispatchEvent(new Event("workspace-menu-reset"));
   tabSizeObserver?.disconnect();
   const previousFocus = document.activeElement;
@@ -161,7 +162,8 @@ export function render(): void {
   tabSizeObserver ??= new ResizeObserver(revealActiveTabs);
   root.querySelectorAll(".workspace-tabs, .terminal-tab-list, .file-editor-tabs").forEach(list => tabSizeObserver!.observe(list));
   enhanceSelects(root);
-  const restoreHostFocus = hostFocus && hostsResults && nextLocation === state.renderedLocation;
+  const sameLocation = nextLocation === state.renderedLocation;
+  const restoreHostFocus = hostFocus && hostsResults && sameLocation;
   state.renderedLocation = nextLocation;
   if (!state.modal && !state.appDialogPrompt) {
     restoreTabFocus(root, tabFocus);
@@ -170,6 +172,7 @@ export function render(): void {
     if (restoreHostFocus) focusHostsControl(hostsResults, hostFocus);
   }
   mountTerminal();
+  if (sameLocation && !state.modal && !state.appDialogPrompt) restoreWorkspaceNavigationMenu(root, navigationMenu);
   syncDrawerProgress();
   focusModal(root, previousFocus);
   restoreSettingsFocus(root, settingsFocus);
