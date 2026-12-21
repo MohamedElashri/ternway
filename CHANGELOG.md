@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.4 - 2026-12-21
 
 - Search for a terminal pane by its host, profile, or reported directory. Open Terminal, Files, or Dock Files from the command palette.
 - Type `ssh user@host:port` in the command palette to start an ad hoc SSH session.
