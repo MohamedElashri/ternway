@@ -10,6 +10,7 @@
 - Keep the custom theme field open while switching Terminal settings sections, restore picker focus after config reloads, and report unavailable themes next to Save.
 - Keep Terminal, Files, and Dock Files in the same toolbar. Switch to either full view without restarting the shell.
 - Move dock placement to the workspace toolbar and resize the split with the arrow keys. Keep terminal controls and Find reachable in short windows, including while Files loads.
+- Keep the docked terminal inside its pane at maximum zoom while Files loads.
 - Connect to a saved host with one click. Open host actions with right-click, Shift+F10, or the actions button.
 - Keep host actions in view in short windows.
 - Label Hosts in the compact header and Transfers in the desktop toolbar. Keep open menus available during automatic Processes and Network updates.
